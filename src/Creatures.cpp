@@ -253,6 +253,21 @@ bool patella::TPlayerState::IsInFight() const
 	return (PlayerState >> 7 & 1) != 0;
 }
 
+bool patella::TPlayerState::IsDrowning() const
+{
+	return (PlayerState >> 8 & 1) != 0;
+}
+
+void patella::TPlayerState::SetStamina(int Minutes)
+{
+	PlayerStamina = Minutes;
+}
+
+int patella::TPlayerState::GetStamina() const
+{
+	return PlayerStamina;
+}
+
 void patella::TCreatures::SetAttackID(uint32 CreatureID)
 {
 	AttackID = CreatureID;
@@ -634,6 +649,7 @@ TCreature *patella::TCreatures::AddCreature(uint32 RemoveID, uint32 NewCreatureI
 		Creature->NextOpponent = NOT_AN_OPPONENT;
 	Creature->PKFlag = PK_NONE;
 	Creature->PARTYFlag = PARTY_NONE;
+	Creature->Addons = 0;
 	Creature->SkullTime = 0;
 	Creature->CreatureID = NewCreatureID;
 	return Creature;

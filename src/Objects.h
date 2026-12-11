@@ -79,6 +79,9 @@ enum : int {  // NOLINT(cppcoreguidelines-use-enum-class): int constants ("The o
 	AUTOMAP = 28,  // reads AutomapColor
 	LENSHELP = 29, // reads LensHelp
 	FULLBANK = 30, // ours: a ground that covers the whole field; MapWindow.cpp hides the levels below
+	// Patella-Plus: 8.00's flag 8, a count the object shows (a rune's charges); the item data byte carries it. Tibia.dat
+	// of 8.00 numbers the flags from 8 on one higher than 7.72's (FlagOfByte in Objects.cpp).
+	CHARGES = 31,
 };
 
 // One Tibia.dat entry; the same layout serves objects, outfits,
@@ -135,6 +138,7 @@ public:
 
 	// Object types. Type CREATURE has only UNPASS.
 	[[nodiscard]] bool GetObjectFlag(int Type, int Flag) const;
+	[[nodiscard]] bool IsObjectType(int Type) const; // Patella-Plus: whether Tibia.dat has the object
 	[[nodiscard]] bool GetObjectFlag(const TObject &Obj, int Flag) const { return GetObjectFlag(Obj.Type, Flag); }
 	[[nodiscard]] int GetObjectWaypoints(int Type) const;
 	[[nodiscard]] int GetObjectBrightness(int Type) const;
@@ -166,7 +170,10 @@ public:
 	[[nodiscard]] int GetOutfitHeight(int Number) const;
 	[[nodiscard]] int GetOutfitLayers(int Number) const;
 	[[nodiscard]] int GetOutfitPhases(int Number) const;
-	[[nodiscard]] int GetOutfitSpriteNumber(int Number, int X, int Y, int Layer, int Direction, int Phase) const;
+	// Patella-Plus: PatternY, the outfit's pattern row; rows 2 and 3 are 8.00's addons 1 and 2 (1 without them).
+	[[nodiscard]] int GetOutfitSpriteNumber(int Number, int X, int Y, int Layer, int Direction, int Phase, int PatternY = 1) const;
+	[[nodiscard]] int GetOutfitPatternHeight(int Number) const; // Patella-Plus
+	[[nodiscard]] int GetOutfitPatternWidth(int Number) const;  // Patella-Plus: its directions
 
 	// Effects.
 	[[nodiscard]] bool GetEffectFlag(int Number, int Flag) const;
@@ -193,8 +200,8 @@ public:
 	void GetHangPattern(TObject &Obj, int *PatternX, int *PatternY) const;
 
 	void Release();
-	void Load(const char *FileName);
-	void Init();
+	void Load(const char *FileName, int Version);
+	void Init(int Version);
 	void Exit();
 
 private:
@@ -206,6 +213,7 @@ private:
 
 public:
 	uint32 DatSignature{}; // sent at login
+	int LoadedVersion{};   // Patella-Plus: the client version of the loaded Tibia.dat (Load's Version)
 	TObject NoObject;      // never written
 };
 

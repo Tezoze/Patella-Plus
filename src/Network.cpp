@@ -12,6 +12,7 @@
 #include "Utils.h"
 #include "TXTEA.h"
 #include "Preferences.h"
+#include "ClientVersion.h"
 #include "common.h"
 #include "log/Log.h"
 #include "compat/span.h"
@@ -183,6 +184,7 @@ int patella::TNetwork::GetServerErrorCode()
 void patella::TNetwork::BeginCommand(int CommandType)
 {
 	PATELLA_ASSERT_VALUES(In(CommandType,0,255), CommandType);
+	patella::log::Debug("send 0x{:02x}", CommandType); // Patella-Plus: the desync trace
 	SendBuffer.Position = 0;
 	SendBuffer.PutWord(0);
 	SendBuffer.PutWord(0);
@@ -373,6 +375,195 @@ void patella::TNetwork::CheckConnectionTimeout()
 	}
 }
 
+namespace {
+// Patella-Plus: 8.00's network error texts (Tibia.exe 8.00 DAT_005a63b0): the Windows Sockets error's number and text.
+struct TErrorName {
+	int Code;
+	const char *Text;
+};
+constexpr TErrorName ErrorNames800[] = {
+	// clang-format off
+	{6, "Specified event object handle is invalid."},
+	{8, "Insufficient memory available."},
+	{87, "One or more parameters are invalid."},
+	{995, "Overlapped operation aborted."},
+	{996, "Overlapped I/O event object not in signaled state."},
+	{997, "Overlapped operations will complete later."},
+	{10004, "Interrupted function call."},
+	{10009, "File handle is not valid."},
+	{10013, "Permission denied."},
+	{10014, "Bad address."},
+	{10022, "Invalid argument."},
+	{10024, "Too many open files."},
+	{10035, "Resource temporarily unavailable."},
+	{10036, "Operation now in progress."},
+	{10037, "Operation already in progress."},
+	{10038, "Socket operation on nonsocket."},
+	{10039, "Destination address required."},
+	{10040, "Message too long."},
+	{10041, "Protocol wrong type for socket."},
+	{10042, "Bad protocol option."},
+	{10043, "Protocol not supported."},
+	{10044, "Socket type not supported."},
+	{10045, "Operation not supported."},
+	{10046, "Protocol family not supported."},
+	{10047, "Address family not supported by protocol family."},
+	{10048, "Address already in use."},
+	{10049, "Cannot assign requested address."},
+	{10050, "Network is down."},
+	{10051, "Network is unreachable."},
+	{10052, "Network dropped connection on reset."},
+	{10053, "Software caused connection abort."},
+	{10054, "Connection reset by peer."},
+	{10055, "No buffer space available."},
+	{10056, "Socket is already connected."},
+	{10057, "Socket is not connected."},
+	{10058, "Cannot send after socket shutdown."},
+	{10059, "Too many references."},
+	{10060, "Connection timed out."},
+	{10061, "Connection refused."},
+	{10062, "Cannot translate name."},
+	{10063, "Name too long."},
+	{10064, "Host is down."},
+	{10065, "No route to host."},
+	{10066, "Directory not empty."},
+	{10067, "Too many processes."},
+	{10068, "User quota exceeded."},
+	{10069, "Disk quota exceeded."},
+	{10070, "Stale file handle reference."},
+	{10071, "Item is remote."},
+	{10091, "Network subsystem is unavailable."},
+	{10092, "Winsock.dll version out of range."},
+	{10093, "Successful WSAStartup not yet performed."},
+	{10101, "Graceful shutdown in progress."},
+	{10102, "No more results."},
+	{10103, "Call has been cancelled."},
+	{10104, "Procedure call table is invalid."},
+	{10105, "Service provider is invalid."},
+	{10106, "Service provider failed to initialize."},
+	{10107, "System call failure."},
+	{10108, "Service not found."},
+	{10109, "Class type not found."},
+	{10110, "No more results."},
+	{10111, "Call was cancelled."},
+	{10112, "Database query was refused."},
+	{11001, "Host not found."},
+	{11002, "Nonauthoritative host not found."},
+	{11003, "This is a nonrecoverable error."},
+	{11004, "Valid name, no data record of requested type."},
+	{11005, "QOS receivers."},
+	{11006, "QOS senders."},
+	{11007, "No QOS senders."},
+	{11008, "QOS no receivers."},
+	{11009, "QOS request confirmed."},
+	{11010, "QOS admission error."},
+	{11011, "QOS policy failure."},
+	{11012, "QOS bad style."},
+	{11013, "QOS bad object."},
+	{11014, "QOS traffic control error."},
+	{11015, "QOS generic error."},
+	{11016, "QOS service type error."},
+	{11017, "QOS flowspec error."},
+	{11018, "Invalid QOS provider buffer."},
+	{11019, "Invalid QOS filter style."},
+	{11020, "Invalid QOS filter type."},
+	{11021, "Incorrect QOS filter count."},
+	{11022, "Invalid QOS object length."},
+	{11023, "Incorrect QOS flow count."},
+	{11024, "Unrecognized QOS object."},
+	{11025, "Invalid QOS policy object."},
+	{11026, "Invalid QOS flow descriptor."},
+	{11027, "Invalid QOS provider-specific flowspec."},
+	{11028, "Invalid QOS provider-specific filterspec."},
+	{11029, "Invalid QOS shape discard mode object."},
+	{11030, "Invalid QOS shaping rate object."},
+	{11031, "Reserved policy QOS element type."},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	{0, ""},
+	// clang-format on
+};
+
+// Patella-Plus: 8.00's GetErrorMessage (Tibia.exe 8.00 FUN_004e4c00): each text ends in the error's number, the rest
+// from ErrorNames800 or "Network Error.", no test server, and "servers" and the Support section.
+void GetErrorMessage800(TStringBuffer &Out, int ErrorCode, int ErrorType)
+{
+	TFixedString<100> Text;
+	bool Offline = false;
+	const char *Format = nullptr;
+	switch (ErrorCode) {
+	case patella::platform::socket_error::Invalid:
+	case patella::platform::socket_error::AddressNotAvailable: Format = "Invalid server address."; break;
+	case patella::platform::socket_error::MessageSize: Format = "Connection error, message too long."; break;
+	case patella::platform::socket_error::ConnectionRefused:
+		Format = "Connection refused.";
+		Offline = true;
+		break;
+	case patella::platform::socket_error::HostUnreachable: Format = "Server is unreachable."; break;
+	case patella::platform::socket_error::HostNotFound: Format = "Server name does not exist."; break;
+	case patella::platform::socket_error::TryAgain: Format = "Could not resolve server name, please try again later."; break;
+	case patella::platform::socket_error::NoData: Format = "Could not resolve server name."; break;
+	case ERROR_LOGINSERVER_OVERLOADED: Format = "Login server is overloaded. Please try again later."; break;
+	case ERROR_DISCONNECTED: Format = "Disconnected from server."; break;
+	default:
+		for (const TErrorName &Name : ErrorNames800) {
+			if (Name.Code == ErrorCode) {
+				Text.Format("{} ({})", Name.Text, ErrorCode);
+				break;
+			}
+		}
+		if (Text[0] == 0)
+			Text.Format("Network Error. ({})", ErrorCode);
+		break;
+	}
+	if (Format != nullptr)
+		Text.Format("{} ({})", Format, ErrorCode);
+	if (ErrorType == 1) {
+		Out.Append("Cannot connect to a login server.\n\nError: ");
+		Out.Append(Text);
+		if (Offline) {
+			Out.Append("\n\nAll login servers are offline. Check ");
+			Out.Append(patella::buildconfig::SiteName);
+			Out.Append("\nfor more information.");
+		}
+	} else {
+		if (ErrorType != 2)
+			TERROR1("unknown error type", ErrorType);
+		Out.Append("Cannot connect to the game server.\n\nError: ");
+		Out.Append(Text);
+		if (Offline) {
+			Out.Append("\n\nThe game server is offline. Check ");
+			Out.Append(patella::buildconfig::SiteName);
+			Out.Append("\nfor more information.");
+		}
+	}
+	Out.Append("\n\nFor more information take a look at the FAQs in the ");
+	Out.Append("\nSupport section at ");
+	Out.Append(patella::buildconfig::SiteName);
+	Out.Append(".");
+}
+} // namespace
+
 // ErrorType 1 is the login server, 2 the game server.
 void patella::TNetwork::GetErrorMessage(patella::TSpan<char, ERROR_MESSAGE_SIZE> MessageBuffer, int ErrorCode, int ErrorType)
 {
@@ -383,6 +574,10 @@ void patella::TNetwork::GetErrorMessage(patella::TSpan<char, ERROR_MESSAGE_SIZE>
 	Message[0] = 0;
 	// Every caller passes new char[1024] (ERROR_MESSAGE_SIZE); the longest message has about 300 characters.
 	TStringBuffer Out(Message, MessageBuffer.size());
+	if (Preferences.GetClientVersion() == CLIENT_VERSION_800) {
+		GetErrorMessage800(Out, ErrorCode, ErrorType);
+		return;
+	}
 	switch (ErrorCode) {
 	case platform::socket_error::Invalid:
 	case platform::socket_error::AddressNotAvailable:

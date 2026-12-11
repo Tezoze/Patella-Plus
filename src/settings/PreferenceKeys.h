@@ -20,6 +20,7 @@
 //	OpenChannel=5,7                       the same
 //	ClassicControl, AutoChaseOff, SecureMode
 //	DragFullStacks                        Patella-Plus, not in Tibia.cfg
+//	HeldKeyWalking                        Patella-Plus, not in Tibia.cfg: a held walking key walks on at once (yes)
 //	Antialiasing                          Patella-Plus, not in Tibia.cfg: stretched pictures are smoothed
 //	WasdWalking                           Patella-Plus, not in Tibia.cfg: W, A, S and D walk, Enter opens the console's line
 //	RememberLogin                         Patella-Plus, not in Tibia.cfg: the login dialog fills in the next two
@@ -123,6 +124,8 @@ struct TPreferenceValues {
 	int Engine = -1;
 	std::array<std::string, PreferenceHotkeys> Hotkeys;
 	std::array<bool, PreferenceHotkeys> HotkeyAutoSend{};
+	// Patella-Plus: 8.00's object hotkeys, HotkeyObject<N>=type,data,mode (mode 0 crosshairs, 1 target, 2 yourself).
+	std::array<std::array<int, 3>, PreferenceHotkeys> HotkeyObjects{};
 	std::array<int, 4> WindowedMode{0, 0, 600, 400}; // x, y, width, height
 	bool WindowedMaximized = false;
 	int ConsoleHeight = 0;
@@ -141,12 +144,14 @@ struct TPreferenceValues {
 	bool ClassicControl = false;
 	bool AutoChaseOff = true;
 	bool DragFullStacks = false;
+	bool HeldKeyWalking = true;
 	bool Antialiasing = false;
 	bool WasdWalking = false;
 	bool RememberLogin = false;
 	int LoginAccount = 0;      // with RememberLogin
 	std::string LoginPassword; // with RememberLogin
 	int WalkFrameTime = 0;
+	int ClientVersion = 772; // Patella-Plus: ClientVersion.h's
 	int AttackMode = ATTACK_BALANCED;
 	int ChaseMode = CHASE_STAND;
 	bool SecureMode = true;
@@ -157,6 +162,9 @@ struct TPreferenceValues {
 	bool ShowNewHints = true;
 	bool LevelBar = true;
 	bool MagLevelBar = true;
+	bool StaminaBar = true;      // Patella-Plus: 8.00
+	bool LevelsInConsole = true; // Patella-Plus: 8.00
+	int AmbientLight = 32;       // Patella-Plus: 8.00, 0-128
 	std::array<bool, PreferenceSkills> SkillBars{true, true, true, true, true, true, true};
 
 	bool operator==(const TPreferenceValues &) const = default;
@@ -179,6 +187,10 @@ struct TServerValues {
 
 // Reads the three keys of File into Values; the problems, one line per value it could not use (that value stays as it was).
 std::vector<std::string> ReadServerValues(const TSettingsFile &File, TServerValues &Values);
+
+// Writes ServerAddress and ServerPort of Values into File, or removes the key of an empty address or a port of 0;
+// RsaModulus stays as the file has it (Patella-Plus: the login dialog's server).
+void WriteServerValues(TSettingsFile &File, const TServerValues &Values);
 
 // The file has the options (PreferencesVersionKey).
 [[nodiscard]] bool HasPreferences(const TSettingsFile &File);

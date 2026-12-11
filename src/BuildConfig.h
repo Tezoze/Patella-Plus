@@ -234,6 +234,8 @@ static_assert(check::IsOption(OptionNoStretching, 0, 1), "OptionNoStretching: a 
 static_assert(check::IsOption(OptionAttackMode, 1, 3), "OptionAttackMode: a forced value must be 1 (offensive), 2 (balanced) or 3 (defensive)");
 static_assert(check::IsOption(OptionChaseMode, 0, 1), "OptionChaseMode: a forced value must be 0 (stand) or 1 (chase)");
 static_assert(check::IsOption(OptionWalkFrameTime, 0, MaxWalkFrameTime), "OptionWalkFrameTime: a forced value must be 0 (the original) to 1000 milliseconds");
+static_assert(check::IsOption(OptionAmbientLight, 0, 128), "OptionAmbientLight: a forced value must be 0 to 128");
+static_assert(!OptionClientVersion.has_value() || *OptionClientVersion == 772 || *OptionClientVersion == 800, "OptionClientVersion: a forced value must be 772 or 800");
 
 // An option the developer forced (the player cannot change it, and its control is not shown), and the value the client
 // uses: the forced one, else Value (the player's).

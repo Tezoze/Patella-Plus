@@ -385,6 +385,18 @@ std::vector<std::string> ReadServerValues(const TSettingsFile &File, TServerValu
 	return Problems;
 }
 
+void WriteServerValues(TSettingsFile &File, const TServerValues &Values)
+{
+	if (Values.Address.empty())
+		File.Remove("ServerAddress");
+	else
+		Put(File, "ServerAddress", Values.Address);
+	if (Values.Port == 0)
+		File.Remove("ServerPort");
+	else
+		Put(File, "ServerPort", std::to_string(Values.Port));
+}
+
 void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 {
 	const auto Number = [](int Value) { return std::to_string(Value); };
@@ -412,6 +424,16 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 		Put(File, "Hotkey" + Number(i), QuoteText(Values.Hotkeys[Index]) + "," + YesNo(Values.HotkeyAutoSend[Index]));
 	}
 	RemoveIndexed(File, "Hotkey", Hotkeys);
+	std::vector<bool> HotkeyObjects(PreferenceHotkeys);
+	for (int i = 0; i < PreferenceHotkeys; i++) {
+		const auto Index = static_cast<size_t>(i);
+		const std::array<int, 3> &Object = Values.HotkeyObjects[Index];
+		if (Object[0] == 0)
+			continue;
+		HotkeyObjects[Index] = true;
+		Put(File, "HotkeyObject" + Number(i), Number(Object[0]) + "," + Number(Object[1]) + "," + Number(Object[2]));
+	}
+	RemoveIndexed(File, "HotkeyObject", HotkeyObjects);
 	const std::array<int, 4> &Window = Values.WindowedMode;
 	Put(File, "WindowedMode", Number(Window[0]) + "," + Number(Window[1]) + "," + Number(Window[2]) + "," + Number(Window[3]) + "," + YesNo(Values.WindowedMaximized));
 	Put(File, "ConsoleHeight", Number(Values.ConsoleHeight));
@@ -437,6 +459,7 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	Put(File, "ClassicControl", YesNo(Values.ClassicControl));
 	Put(File, "AutoChaseOff", YesNo(Values.AutoChaseOff));
 	Put(File, "DragFullStacks", YesNo(Values.DragFullStacks));
+	Put(File, "HeldKeyWalking", YesNo(Values.HeldKeyWalking));
 	Put(File, "Antialiasing", YesNo(Values.Antialiasing));
 	Put(File, "WasdWalking", YesNo(Values.WasdWalking));
 	Put(File, "RememberLogin", YesNo(Values.RememberLogin));
@@ -448,6 +471,7 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 		File.Remove("LoginPassword");
 	}
 	Put(File, "WalkFrameTime", Number(Values.WalkFrameTime));
+	Put(File, "ClientVersion", Number(Values.ClientVersion));
 	Put(File, "AttackMode", Number(Values.AttackMode));
 	Put(File, "ChaseMode", Number(Values.ChaseMode));
 	Put(File, "SecureMode", YesNo(Values.SecureMode));
@@ -464,6 +488,9 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	Put(File, "ShowNewHints", YesNo(Values.ShowNewHints));
 	Put(File, "LevelBar", YesNo(Values.LevelBar));
 	Put(File, "MagLevelBar", YesNo(Values.MagLevelBar));
+	Put(File, "StaminaBar", YesNo(Values.StaminaBar));
+	Put(File, "LevelsInConsole", YesNo(Values.LevelsInConsole));
+	Put(File, "AmbientLight", Number(Values.AmbientLight));
 	std::vector<int> Skills;
 	for (int i = 0; i < PreferenceSkills; i++) {
 		if (Values.SkillBars[static_cast<size_t>(i)])
@@ -512,6 +539,14 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 		Values.Hotkeys[Slot] = std::move(Text);
 		Values.HotkeyAutoSend[Slot] = AutoSend;
 	}
+	for (const auto &[Index, Key] : Indexed(File, "HotkeyObject")) {
+		if (Index >= PreferenceHotkeys) {
+			Read.Problem(Key + ": no hotkey " + std::to_string(Index) + " (0 to 35); ignored");
+			continue;
+		}
+		if (const auto Fields = Read.Fields(Key, "nnn"))
+			Values.HotkeyObjects[static_cast<size_t>(Index)] = {(*Fields)[0].Number, (*Fields)[1].Number, (*Fields)[2].Number};
+	}
 	if (const auto Fields = Read.Fields("WindowedMode", "nnnnf")) {
 		for (size_t i = 0; i < 4; i++)
 			Values.WindowedMode[i] = (*Fields)[i].Number;
@@ -547,6 +582,7 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 	Read.Flag("ClassicControl", Values.ClassicControl);
 	Read.Flag("AutoChaseOff", Values.AutoChaseOff);
 	Read.Flag("DragFullStacks", Values.DragFullStacks);
+	Read.Flag("HeldKeyWalking", Values.HeldKeyWalking);
 	Read.Flag("Antialiasing", Values.Antialiasing);
 	Read.Flag("WasdWalking", Values.WasdWalking);
 	Read.Flag("RememberLogin", Values.RememberLogin);
@@ -554,6 +590,7 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 	if (const auto Fields = Read.Fields("LoginPassword", "t"))
 		Values.LoginPassword = (*Fields)[0].Text;
 	Read.Number("WalkFrameTime", Values.WalkFrameTime);
+	Read.Number("ClientVersion", Values.ClientVersion);
 	Read.Number("AttackMode", Values.AttackMode);
 	Read.Number("ChaseMode", Values.ChaseMode);
 	if (Values.ChaseMode == CHASE_OBSOLETE)
@@ -572,6 +609,9 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 	Read.Flag("ShowNewHints", Values.ShowNewHints);
 	Read.Flag("LevelBar", Values.LevelBar);
 	Read.Flag("MagLevelBar", Values.MagLevelBar);
+	Read.Flag("StaminaBar", Values.StaminaBar);
+	Read.Flag("LevelsInConsole", Values.LevelsInConsole);
+	Read.Number("AmbientLight", Values.AmbientLight);
 	if (const auto Fields = Read.Fields("SkillBars", "*n")) {
 		std::array<bool, PreferenceSkills> Bars{};
 		bool Valid = true;

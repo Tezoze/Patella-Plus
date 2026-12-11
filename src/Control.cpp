@@ -17,6 +17,8 @@
 
 #include "ConsoleWindow.h"
 #include "BuildTexts.h"
+#include "ClientVersion.h"
+#include "log/Log.h"
 #include "ContextMenus.h"
 #include "Dialogs.h"
 #include "Help.h"
@@ -365,6 +367,7 @@ void patella::TGUI::LeftButtonUp(int x, int y, int Flags)
 	case ACTIONSTATE_DRAGGING:
 	case ACTIONSTATE_USE_WITH:
 	case ACTIONSTATE_TRADE_WITH:
+	case ACTIONSTATE_HOTKEY_OBJECT: // Patella-Plus
 		MainWindow->LeftButtonUp(x, y, Flags);
 		Interaction.SetActionState(ACTIONSTATE_NONE);
 		break;
@@ -372,7 +375,8 @@ void patella::TGUI::LeftButtonUp(int x, int y, int Flags)
 	case ACTIONSTATE_CONTEXT_MENU:
 		PATELLA_ASSERT(ModalWindow!=nullptr);
 		ModalWindow->LeftButtonUp(x - ModalWindow->OffsetX, y - ModalWindow->OffsetY, Flags);
-		if (Interaction.GetActionState() == ACTIONSTATE_NONE || Interaction.GetActionState() == ACTIONSTATE_USE_WITH || Interaction.GetActionState() == ACTIONSTATE_TRADE_WITH) {
+		if (Interaction.GetActionState() == ACTIONSTATE_NONE || Interaction.GetActionState() == ACTIONSTATE_USE_WITH || Interaction.GetActionState() == ACTIONSTATE_TRADE_WITH
+			|| Interaction.GetActionState() == ACTIONSTATE_HOTKEY_OBJECT) {
 			DeleteComponent(ModalWindow);
 			ModalWindow = nullptr;
 			MainWindow->SetConsoleActive(true);
@@ -407,7 +411,8 @@ void patella::TGUI::LeftButtonDoubleClick(int x, int y, int Flags)
 	case ACTIONSTATE_CONTEXT_MENU:
 		PATELLA_ASSERT(ModalWindow!=nullptr);
 		ModalWindow->LeftButtonDoubleClick(x - ModalWindow->OffsetX, y - ModalWindow->OffsetY, Flags);
-		if (Interaction.GetActionState() == ACTIONSTATE_NONE || Interaction.GetActionState() == ACTIONSTATE_USE_WITH || Interaction.GetActionState() == ACTIONSTATE_TRADE_WITH) {
+		if (Interaction.GetActionState() == ACTIONSTATE_NONE || Interaction.GetActionState() == ACTIONSTATE_USE_WITH || Interaction.GetActionState() == ACTIONSTATE_TRADE_WITH
+			|| Interaction.GetActionState() == ACTIONSTATE_HOTKEY_OBJECT) {
 			DeleteComponent(ModalWindow);
 			ModalWindow = nullptr;
 			MainWindow->SetConsoleActive(true);
@@ -477,6 +482,7 @@ void patella::TGUI::RightButtonUp(int x, int y, int Flags)
 		break;
 	case ACTIONSTATE_USE_WITH:
 	case ACTIONSTATE_TRADE_WITH:
+	case ACTIONSTATE_HOTKEY_OBJECT: // Patella-Plus
 		Interaction.SetActionState(ACTIONSTATE_NONE);
 		break;
 	default:
@@ -617,6 +623,13 @@ void patella::TGUI::ReceivePackets()
 	int Type = -1;
 	while ((Type = Network.GetNextCommand()) != -1) {
 		Communication.LastPacketTypes[Communication.LastPacketIndex] = (uint8)Type;
+		// Patella-Plus: the desync trace, every packet with where the client has the player.
+		if (patella::log::Enabled(patella::log::TLevel::Debug)) {
+			int x = 0, y = 0, z = 0;
+			if (PlayerState().GetID() != 0)
+				PlayerState().GetPosition(&x, &y, &z);
+			patella::log::Debug("receive 0x{:02x}, player at [{},{},{}]", Type, x, y, z);
+		}
 		Communication.LastPacketIndex++;
 		if (Communication.LastPacketIndex >= 10)
 			Communication.LastPacketIndex -= 10;
@@ -723,6 +736,19 @@ void patella::TGUI::ReceivePackets()
 			case GAME_RECEIVE_BUDDY: Communication.ReceiveBuddy(); break;
 			case GAME_RECEIVE_BUDDY_LOGIN: Communication.ReceiveBuddyLogin(); break;
 			case GAME_RECEIVE_BUDDY_LOGOUT: Communication.ReceiveBuddyLogout(); break;
+			// Patella-Plus: 8.00's packets, unknown to a 7.72 server's client as before.
+			case GAME_RECEIVE_DEATH:
+			case GAME_RECEIVE_QUEST_LOG:
+			case GAME_RECEIVE_QUEST_LINE:
+				if (Preferences().GetClientVersion() != patella::CLIENT_VERSION_800)
+					TERROR1("unknown packet type during game", Type);
+				if (Type == GAME_RECEIVE_DEATH)
+					Communication.ReceiveDeath();
+				else if (Type == GAME_RECEIVE_QUEST_LOG)
+					Communication.ReceiveQuestLog();
+				else
+					Communication.ReceiveQuestLine();
+				break;
 			default:
 				TERROR1("unknown packet type during game", Type);
 			}
@@ -913,8 +939,18 @@ void patella::TGUI::ProcessEvents()
 			break;
 		case MESSAGE_OUTFIT_DIALOG:
 			Communication.OutfitRequested = false;
-			ModalWindow = CreateOutfitDialog(reinterpret_cast<int *>(Param1));
+			ModalWindow = CreateOutfitDialog(reinterpret_cast<int *>(Param1), reinterpret_cast<const char *>(Param2));
 			delete[] reinterpret_cast<char *>(Param1);
+			delete[] reinterpret_cast<char *>(Param2); // Patella-Plus: 8.00's outfit names, else none
+			break;
+		case MESSAGE_QUEST_LOG_DIALOG:                       // Patella-Plus
+			ModalWindow = CreateQuestLogDialog((int)Param1); // the quest to select, -1 none
+			break;
+		case MESSAGE_QUEST_LINE_DIALOG:                       // Patella-Plus
+			ModalWindow = CreateQuestLineDialog((int)Param1); // the quest
+			break;
+		case MESSAGE_DEATH_DIALOG: // Patella-Plus
+			ModalWindow = CreateDeathDialog();
 			break;
 		case MESSAGE_BUG_REPORT_DIALOG:
 			ModalWindow = CreateBugReportDialog();
@@ -948,11 +984,12 @@ void patella::TGUI::ProcessEvents()
 			break;
 		case MESSAGE_TEMPORARY_IGNORE:
 			Talk.AddTemporaryIgnore(reinterpret_cast<const char *>(Param1));
-			delete[] reinterpret_cast<char *>(Param1);
+			// Patella-Plus: freed as allocated, MsvcStrdup's malloc (the original's delete[], which MSVC 7.1 allowed).
+			free(reinterpret_cast<char *>(Param1)); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
 			break;
 		case MESSAGE_TEMPORARY_UNIGNORE:
 			Talk.RemoveTemporaryIgnore(reinterpret_cast<const char *>(Param1));
-			delete[] reinterpret_cast<char *>(Param1);
+			free(reinterpret_cast<char *>(Param1)); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
 			break;
 		case MESSAGE_INFO_DIALOG:
 			ModalWindow = CreateInfoDialog(URLCallback);
@@ -992,7 +1029,7 @@ void patella::TGUI::ProcessEvents()
 			ModalWindow = CreateConsoleOptionsDialog(URLCallback);
 			break;
 		case MESSAGE_HOTKEY_DIALOG:
-			ModalWindow = CreateHotkeyDialog();
+			ModalWindow = CreateHotkeyDialog((int)Param1, (int)Param2); // Patella-Plus: 8.00's picked object
 			break;
 		case MESSAGE_GENERAL_OPTIONS_DIALOG:
 			ModalWindow = CreateGeneralOptionsDialog(URLCallback);
@@ -1170,13 +1207,20 @@ void patella::TGUI::InitControl(bool Gamemaster)
 {
 	try {
 		InitSysinc();
-		ObjectTypes().Init();
 		Map().Init(CallHideCreature);
 		Inventory().Reset();
 		Creatures().Init();
 		::Interaction().InitStatus(Gamemaster, LinkCopyWarning);
 		::Help().Init();
 		Preferences().Init(::Talk());
+		// Patella-Plus: Tibia.dat after the options, which choose the client version and its data folder. Without that
+		// version's folder the data folder's own files are read, as 7.72's (the files the client had before).
+		if (!Preferences().SelectGameData() && Preferences().GetClientVersion() != patella::CLIENT_VERSION_772) {
+			patella::log::Warn("client version {}: its data files are missing; 7.72 instead", Preferences().GetClientVersion());
+			Preferences().SetClientVersion(patella::CLIENT_VERSION_772);
+			Preferences().SelectGameData();
+		}
+		ObjectTypes().Init(Preferences().GetClientVersion());
 		::Talk().Init();
 		Graphics().Init(0xa00000);
 		SkinData().Init();

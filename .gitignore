@@ -7,6 +7,10 @@ Tibia.cfg
 Patch.exe
 Tibia.url
 unins000.*
+# Other copies of them: backups, archives and the folders of other client versions
+Tibia*.exe.bak
+Tibia*.zip
+Tibia*/
 
 # CipSoft gameserver files
 gameserver/

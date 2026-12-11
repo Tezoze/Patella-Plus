@@ -145,10 +145,10 @@ void InitSysinc()
 	srand(patella::platform::Platform().Clock.Milliseconds());
 }
 
-// The buffer comes from new but is released with free.
+// The buffer comes from new[]. Patella-Plus: released with delete[] (the original's free, which MSVC 7.1 allowed).
 void ExitSysinc()
 {
-	free(ClipboardBuffer);
+	delete[] ClipboardBuffer;
 	ClipboardBuffer = nullptr;
 }
 
@@ -159,7 +159,7 @@ void ResizeClipboardBuffer(unsigned int Size)
 		char *help = new char[Size];
 		PATELLA_ASSERT(help!=nullptr);
 		memcpy(help, ClipboardBuffer, ClipboardBufferSize);
-		free(ClipboardBuffer);
+		delete[] ClipboardBuffer;
 		ClipboardBufferSize = Size;
 		ClipboardBuffer = help;
 	}

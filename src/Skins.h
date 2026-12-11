@@ -11,7 +11,7 @@
 #include <memory>
 
 // Number of skin entries; the terminator of the table in TSkins::Init.
-inline constexpr int LASTSKIN = 262;
+inline constexpr int LASTSKIN = 263; // Patella-Plus: 262 with 8.00's drowning icon
 
 // One rectangle in the GUI picture.
 struct TSkin {
@@ -331,6 +331,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	SKIN_PROGRESS_FILLED_LEFT = 259,
 	SKIN_PROGRESS_FILLED_MIDDLE = 260,
 	SKIN_PROGRESS_FILLED_RIGHT = 261,
+	SKIN_STATE_DROWNING = 262, // Patella-Plus: 8.00's, in 8.00's Tibia.pic only (picture 4, below the skulls)
 };
 
 // --- Skin properties ------------------------------------------------------

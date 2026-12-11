@@ -15,11 +15,14 @@
 #include "GUI.h"
 #include "graphics.h"
 #include "DialogElements.h"
-#include "Map.h"         // TCoordinate, TMark
-#include "Preferences.h" // TFullscreenMode, HOTKEYS
+#include "Communication.h" // TQuestEntry, TMissionEntry
+#include "Map.h"           // TCoordinate, TMark
+#include "Preferences.h"   // TFullscreenMode, HOTKEYS
 #include <array>
 #include <cstddef>
+#include <vector>
 #include <memory>
+#include <string>
 
 // cppcoreguidelines-pro-type-vararg is off for the file, for the original's varargs (TMultiStateButton's constructor,
 // _snprintf).
@@ -47,7 +50,10 @@ TDialog *CreateLoginDialog(void (*OpenURL)(const char *URL));
 TDialog *CreateCharacterListDialog(int Timeout);
 TDialog *CreateTextDialog(const int *ObjectData, const char *Author, const char *Text);
 TDialog *CreateEditListDialog(int *HouseData, const char *Text);
-TDialog *CreateOutfitDialog(int *Data);
+TDialog *CreateOutfitDialog(int *Data, const char *Names); // Names: 8.00's (Patella-Plus), else nullptr
+TDialog *CreateQuestLogDialog(int SelectedQuest);          // Patella-Plus: 8.00
+TDialog *CreateQuestLineDialog(int QuestID);               // Patella-Plus: 8.00
+TDialog *CreateDeathDialog();                              // Patella-Plus: 8.00
 TDialog *CreateBugReportDialog();
 TDialog *CreateNewChannelDialog(int NumberOfChannels, int *ChannelIDs, const char (*ChannelNames)[30]); // NOLINT(modernize-avoid-c-arrays): the names as Communication.cpp allocates them, 30 bytes each
 TDialog *CreateInviteDialog();
@@ -67,7 +73,7 @@ TDialog *CreateGraphicsOptionsDialog(void (*OpenURL)(const char *URL), void (*Se
 TDialog *CreateAdvancedGraphicsDialog(void (*OpenURL)(const char *URL), TComponent *Receiver);
 TDialog *CreateConsoleOptionsDialog(void (*OpenURL)(const char *URL));
 TDialog *CreateNetworkOptionsDialog(void (*OpenURL)(const char *URL));
-TDialog *CreateHotkeyDialog();
+TDialog *CreateHotkeyDialog(int ObjectType = 0, int ObjectData = 0);
 
 // --- The frame ------------------------------------------------------------------
 
@@ -192,7 +198,10 @@ public:
 // --- Login and character list ------------------------------------------------
 
 // "Enter Game": account number and password, both shown as stars, and a
-// link to the account creation.
+// link to the account creation. Patella-Plus: above them the client version
+// (a drop-down list of the versions whose data files are there; a choice
+// reads them at once) and the server as host:port, each gone when a
+// developer forced it (BuildConfig.h).
 class TLoginDialog final : public TWindow {
 public:
 	TLoginDialog(const TLoginDialog &) = delete;
@@ -204,7 +213,10 @@ public:
 
 	TPasswordEditLine *Account;
 	TPasswordEditLine *Password;
-	TCheckBox *Remember; // Patella-Plus, not in the original
+	TCheckBox *Remember;       // Patella-Plus, not in the original
+	TDropDown *VersionList;    // Patella-Plus, not in the original; nullptr: forced
+	TEditLine *Server;         // Patella-Plus, not in the original: host:port; nullptr: both forced
+	std::vector<int> Versions; // Patella-Plus: VersionList's entries, the versions with their data files
 	std::unique_ptr<TFocusGroup> FocusGroup;
 };
 
@@ -267,7 +279,8 @@ class TOutfitDialog final : public TWindow {
 public:
 	TOutfitDialog(const TOutfitDialog &) = delete;
 	TOutfitDialog &operator=(const TOutfitDialog &) = delete;
-	TOutfitDialog(const int *Data);
+	TOutfitDialog(const int *Data, const char *Names);
+	void Draw(int Surface, int x, int y) override;
 	~TOutfitDialog() override
 	{
 		ColorGroup.reset();
@@ -285,6 +298,54 @@ public:
 	int FirstOutfit;
 	int LastOutfit;
 	int Part; // the part whose colour the buttons show
+	// Patella-Plus: 8.00's list of outfits (empty for 7.72's range), the one shown, its name and addon boxes.
+	std::vector<int> ListTypes;
+	std::vector<int> ListAddons; // the addons each may wear
+	std::vector<std::string> ListNames;
+	int ListIndex{};
+	TLabel *NameLabel{};
+	std::array<TCheckBox *, 3> AddonBoxes{};
+	void BuildListLayout(int Addons);
+	void ShowListOutfit(int Addons);
+	[[nodiscard]] int GetAddons() const;
+};
+
+// Patella-Plus, not in the original: 8.00's quest log (Tibia.exe 8.00 FUN_0048b130), the kept quests (Communication's
+// QuestLog) with whether each is completed, again whenever they change; Show asks for the missions of the one selected
+// and opens them.
+class TQuestLogDialog final : public TWindow {
+public:
+	explicit TQuestLogDialog(int _SelectedQuest);
+	void Draw(int Surface, int x, int y) override;
+	void HandleEvent(int Event) override;
+	void Fill();
+
+	TListBox *ListBox;
+	int SelectedQuest; // the quest's ID, -1 none
+	int ShownChanges;
+};
+
+// Patella-Plus, not in the original: the missions of one of 8.00's quest lines (Tibia.exe 8.00 FUN_0048b3a0), the
+// description of the one selected; Close goes back to the quest log.
+class TQuestLineDialog final : public TWindow {
+public:
+	explicit TQuestLineDialog(int _QuestID);
+	void Draw(int Surface, int x, int y) override;
+	void HandleEvent(int Event) override;
+	void Fill();
+
+	int QuestID;
+	TLabel *NameLabel;
+	TListBox *ListBox;
+	TEditText *Description;
+	int ShownChanges;
+};
+
+// Patella-Plus, not in the original: 8.00's "You are dead". Ok logs the character in again, Cancel leaves the game.
+class TDeathDialog final : public TWindow {
+public:
+	TDeathDialog();
+	void HandleEvent(int Event) override;
 };
 
 // --- Texts --------------------------------------------------------------------
@@ -574,6 +635,7 @@ public:
 	TCheckBox *AutoChaseOff;
 	void (*OpenURL)(const char *URL); // the Help button (701)
 	TCheckBox *DragFullStacks;        // Patella-Plus, not in the original
+	TCheckBox *HeldKeyWalking;        // Patella-Plus, not in the original
 };
 
 // "Graphics Options": fullscreen and its resolution; Advanced (407)
@@ -616,7 +678,9 @@ public:
 	TCheckBox *Antialiasing; // Patella-Plus, not in the original
 	int RowPitch;            // Patella-Plus: how far the frame rate's bar and texts move down (Anti-aliasing's row, less the hidden rows)
 	TCheckBox *WindowsMousepointer;
-	THorizontalScrollBar *Framerate; // 10-201 (201 is no limit), event 30
+	THorizontalScrollBar *Framerate;      // 10-201 (201 is no limit), event 30
+	THorizontalScrollBar *AmbientLight{}; // Patella-Plus: 8.00's, 0-128
+	int AmbientShift{};                   // Patella-Plus: how far 8.00's ambient light moves the rows down
 	void (*OpenURL)(const char *URL);
 	TTextButton *AutomaticButton;
 	TTextButton *GpuButton;
@@ -639,6 +703,7 @@ public:
 	TCheckBox *EventMessages;
 	TCheckBox *StatusMessages;
 	TCheckBox *TimeStamps;
+	TCheckBox *LevelsInConsole{}; // Patella-Plus: 8.00's
 	TCheckBox *PrivateMessages;
 	void (*OpenURL)(const char *URL);
 };
@@ -657,7 +722,10 @@ public:
 // Control), edited one at a time.
 class THotkeyDialog final : public TWindow {
 public:
-	THotkeyDialog();
+	THotkeyDialog(const THotkeyDialog &) = delete;
+	THotkeyDialog &operator=(const THotkeyDialog &) = delete;
+	THotkeyDialog(int ObjectType, int ObjectData);
+	~THotkeyDialog() override { UseGroup.reset(); }
 	bool LeftButtonUp(int x, int y, int Flags) override;
 	void KeyPress(int Key) override;
 	void HandleEvent(int Event) override;
@@ -669,5 +737,14 @@ public:
 	TEditLine *TextEdit;
 	TCheckBox *AutoSendCheckBox;
 	int Selected; // -1 for none
+	// Patella-Plus: 8.00's object hotkeys (Tibia.exe 8.00 FUN_0048ba30): each hotkey's object (type, data, use mode),
+	// the object shown, Select Object and Clear Object, and the three ways to use it (events 34-38). Null for 7.72.
+	std::array<std::array<int, 3>, HOTKEYS> Objects{};
+	TObjectIcon *ObjectIcon{};
+	TTextButton *SelectButton{};
+	TTextButton *ClearButton{};
+	std::array<TTextButton *, 3> UseButtons{}; // yourself, target, crosshairs
+	std::unique_ptr<TRadioButtonGroup> UseGroup;
+	void ShowSelected(); // the selected hotkey's text, check box, object and use buttons
 };
 // NOLINTEND(cppcoreguidelines-pro-type-vararg)

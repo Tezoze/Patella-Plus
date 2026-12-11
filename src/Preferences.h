@@ -93,6 +93,13 @@ protected:
 	~TTalkLists() = default;
 };
 
+// Patella-Plus: how 8.00's object hotkeys use their object (Patella.ini's HotkeyObject<N>, Tibia.exe 8.00's numbers).
+enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants, as the others
+	HOTKEY_USE_CROSSHAIRS = 0,
+	HOTKEY_USE_TARGET = 1,
+	HOTKEY_USE_YOURSELF = 2,
+};
+
 // Preferences.cpp's data and functions: the globals of the original are the members, with the same initial values (the
 // others 0), and the functions the members of the same names. The ones that reach Talk's lists take them as Lists. The
 // files are the platform's (IFileSystem, platform/FileSystem.h; Tibia.cfg's existence; Script.cpp opens the file
@@ -156,6 +163,8 @@ public:
 	[[nodiscard]] bool GetAutoChaseOff() const;
 	void SetDragFullStacks(bool Value);
 	[[nodiscard]] bool GetDragFullStacks() const;
+	void SetHeldKeyWalking(bool Value);
+	[[nodiscard]] bool GetHeldKeyWalking() const;
 	void SetWasdWalking(bool Value);
 	[[nodiscard]] bool GetWasdWalking() const;
 	void SetLogin(bool Remember, int Account, const char *Password);
@@ -167,6 +176,11 @@ public:
 	[[nodiscard]] int GetWalkFrameTime() const;
 	[[nodiscard]] const patella::settings::TServerValues &GetServerValues() const;
 	[[nodiscard]] const char *GetRsaModulus() const;
+	void SetServer(const char *Address, int Port); // Patella-Plus
+	[[nodiscard]] int GetClientVersion() const;    // Patella-Plus
+	void SetClientVersion(int Version);            // Patella-Plus
+	bool SelectGameData();                         // Patella-Plus
+	[[nodiscard]] bool HasGameData(int Version);   // Patella-Plus
 	void SetAttackMode(int Value);
 	void SetChaseMode(int Value);
 	void SetSecureMode(bool Value);
@@ -179,6 +193,12 @@ public:
 	[[nodiscard]] bool GetMagLevelBar() const;
 	void SetLevelBar(bool Value);
 	void SetMagLevelBar(bool Value);
+	[[nodiscard]] bool GetStaminaBar() const;      // Patella-Plus: 8.00
+	void SetStaminaBar(bool Value);                // Patella-Plus: 8.00
+	[[nodiscard]] bool GetLevelsInConsole() const; // Patella-Plus: 8.00
+	void SetLevelsInConsole(bool Value);           // Patella-Plus: 8.00
+	[[nodiscard]] int GetAmbientLight() const;     // Patella-Plus: 8.00's, 0-128
+	void SetAmbientLight(int Value);               // Patella-Plus: 8.00
 	void SetDefaults(TTalkLists &Lists);
 	void SetContentWindowSize(int ID, int Size);
 	int GetContentWindowSize(int ID);
@@ -188,6 +208,9 @@ public:
 	bool IsKnownHint(int Hint);
 	void SetHotkey(int Number, const char *Text, bool AutoSend);
 	const char *GetHotkey(int Number, bool *AutoSend) const;
+	// Patella-Plus: 8.00's object hotkeys: the object's type (0 none), its data and how it is used (HOTKEY_USE_*).
+	void SetHotkeyObject(int Number, int Type, int Data, int UseMode);
+	void GetHotkeyObject(int Number, int *Type, int *Data, int *UseMode) const;
 	void AddOpenDialog(int Identifier);
 	bool SetMessageOfTheDay(const char *Text);
 	void AddOpenChannel(int Identifier);
@@ -215,6 +238,9 @@ private:
 	int WindowedHeight = 400;
 	std::array<bool, SKILLS> SkillBars{}; // "SkillBars = {...}"
 	bool MagLevelBar{};
+	bool StaminaBar{};      // Patella-Plus
+	bool LevelsInConsole{}; // Patella-Plus
+	int AmbientLight{};     // Patella-Plus
 	bool LevelBar{};
 	bool ShowNewHints{};
 	// NumberOfKnownHints and NumberOfBuddyEntries: KnownHints.size() and Buddies.size().
@@ -223,10 +249,12 @@ private:
 	int AttackMode{};
 	bool AutoChaseOff{};
 	bool ClassicControl{};
-	bool DragFullStacks{}; // Patella-Plus, not in the original
-	bool WasdWalking{};    // Patella-Plus, not in the original: W, A, S and D walk, the console's line is off
-	bool Antialiasing{};   // Patella-Plus, not in the original: stretched pictures are smoothed
-	int WalkFrameTime{};   // Patella-Plus, not in the original: the shortest time a walking frame is shown (ms, 0: original)
+	bool DragFullStacks{};     // Patella-Plus, not in the original
+	bool HeldKeyWalking{true}; // Patella-Plus, not in the original
+	bool WasdWalking{};        // Patella-Plus, not in the original: W, A, S and D walk, the console's line is off
+	bool Antialiasing{};       // Patella-Plus, not in the original: stretched pictures are smoothed
+	int WalkFrameTime{};       // Patella-Plus, not in the original: the shortest time a walking frame is shown (ms, 0: original)
+	int ClientVersion{};       // Patella-Plus, not in the original: 772 or 800 (ClientVersion.h)
 	// Patella-Plus, not in the original: the login dialog's saved account number and password (0 and empty without).
 	bool RememberLogin{};
 	int LoginAccount{};
@@ -248,6 +276,7 @@ private:
 	bool WindowedMaximized{};
 	std::array<bool, HOTKEYS> HotkeyAutoSend{};                 // saved as a '\n' after the text
 	std::array<TFixedString<HOTKEY_LENGTH>, HOTKEYS> Hotkeys{}; // "Hotkey = (Number,Text)"
+	std::array<std::array<int, 3>, HOTKEYS> HotkeyObjects{};    // Patella-Plus: type, data, use mode
 	int Engine{};                                               // -1 = not chosen
 	int ConfineFramerate{};
 	int NoStretching{}; // 0 or 1, 2 = not set yet

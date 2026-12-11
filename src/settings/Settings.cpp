@@ -2,6 +2,7 @@
 
 #include "settings/Settings.h"
 #include "BuildConfig.h"
+#include "ClientVersion.h"
 
 #include "compat/msvc.h"
 #include "types/Cp1252.h"
@@ -251,7 +252,7 @@ PATELLA_GCC_DIAGNOSTIC("GCC diagnostic ignored \"-Wanalyzer-use-of-uninitialized
 namespace {
 
 // Tibia.dat in Folder (FindNoCase's spelling where CaseInsensitive).
-bool HasData(const std::filesystem::path &Folder, bool CaseInsensitive)
+bool HasDataFile(const std::filesystem::path &Folder, bool CaseInsensitive)
 {
 	if (Folder.empty())
 		return false;
@@ -263,6 +264,25 @@ bool HasData(const std::filesystem::path &Folder, bool CaseInsensitive)
 	} catch (...) { // std::bad_alloc of the path
 		return false;
 	}
+}
+
+// Tibia.dat in Folder, or (Patella-Plus) in one of its client versions' folders (data/772, data/800: ClientVersion.h).
+bool HasData(const std::filesystem::path &Folder, bool CaseInsensitive)
+{
+	if (HasDataFile(Folder, CaseInsensitive))
+		return true;
+	if (Folder.empty())
+		return false;
+	for (const int Version : patella::ClientVersions) {
+		try {
+			const std::filesystem::path Relative(patella::GameDataFolder(Version));
+			if (HasDataFile(CaseInsensitive ? patella::platform::FindNoCase(Folder, Relative) : Folder / Relative, CaseInsensitive))
+				return true;
+		} catch (...) { // std::bad_alloc of the path
+			return false;
+		}
+	}
+	return false;
 }
 
 // The folder that DataFolder of Folder's Patella.ini names (relative to Folder), where it has one.

@@ -102,6 +102,9 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	GAME_SEND_BUG_REPORT = 0xe6,
 	GAME_SEND_RULE_VIOLATION_REPORT = 0xe7,
 	// 0xe8, the original's SendDebugReport, is not sent.
+	// Patella-Plus: 8.00's quest log requests.
+	GAME_SEND_REQUEST_QUEST_LOG = 0xf0,
+	GAME_SEND_REQUEST_QUEST_LINE = 0xf1,
 };
 
 enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
@@ -112,6 +115,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	GAME_RECEIVE_MESSAGE = 0x15, // ReceiveGameMessage
 	GAME_RECEIVE_LOGIN_WAIT = 0x16,
 	GAME_RECEIVE_PING = 0x1e,
+	GAME_RECEIVE_DEATH = 0x28, // Patella-Plus: 8.00's "You are dead", no data
 	GAME_RECEIVE_MAP = 0x64,
 	GAME_RECEIVE_MAP_NORTH = 0x65,
 	GAME_RECEIVE_MAP_EAST = 0x66,
@@ -167,6 +171,9 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	GAME_RECEIVE_BUDDY = 0xd2,
 	GAME_RECEIVE_BUDDY_LOGIN = 0xd3,
 	GAME_RECEIVE_BUDDY_LOGOUT = 0xd4,
+	// Patella-Plus: 8.00's quest log and one quest line's missions.
+	GAME_RECEIVE_QUEST_LOG = 0xf0,
+	GAME_RECEIVE_QUEST_LINE = 0xf1,
 };
 
 enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
@@ -174,7 +181,8 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	// is from what is publicly known of the 7.72 protocol: the client's operating system, 2 for Windows (1 for
 	// Linux). The Linux build sends 2 as well, so that a server sees the same client.
 	CLIENT_OS_WINDOWS = 2,
-	// The client's version, 7.72, which SendLogin and SendGameLogin send to their servers (name ours).
+	// The original's version, 7.72 (name ours). Patella-Plus: SendLogin and SendGameLogin send the login dialog's
+	// version instead (Preferences().GetClientVersion(), ClientVersion.h).
 	CLIENT_VERSION = 772,
 	// ReadField: a word of this value or above ends the objects of a map field, and what it is above tells how many
 	// of the fields after it have no objects (SkipFields; name ours).
@@ -185,4 +193,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	// ReceiveMoveCreature's error text. On the map a creature is always a CREATURE.
 	UNKNOWNCREATURE = 0x61,
 	OUTDATEDCREATURE = 0x62,
+	// Patella-Plus: the mark in the outfit dialog's block (ReceiveOutfit) where 7.72 has the first outfit: 8.00's list
+	// of outfits follows.
+	OUTFIT_LIST = -1,
 };

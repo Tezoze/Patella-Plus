@@ -12,6 +12,20 @@
 #include "Status.h"
 #include "Protocol.h" // the packet types of the Send functions and of ReceivePackets (Control.cpp), named
 #include <array>
+#include <vector>
+
+// Patella-Plus: 8.00's quest log (ReceiveQuestLog), a block of the message queue for the quest log dialog.
+struct TQuestEntry {
+	int ID;
+	bool Completed;
+	char Name[52]; // NOLINT(modernize-avoid-c-arrays): a plain block of the message queue
+};
+
+// Patella-Plus: one mission of 8.00's quest line (ReceiveQuestLine), for the quest line dialog.
+struct TMissionEntry {
+	char Name[52];         // NOLINT(modernize-avoid-c-arrays): a plain block of the message queue
+	char Description[204]; // NOLINT(modernize-avoid-c-arrays): a plain block of the message queue
+};
 
 namespace patella {
 
@@ -108,7 +122,9 @@ public:
 	void SendRefreshField(int x, int y, int z);
 	void SendRefreshContainer(int Container);
 	void SendRequestOutfit();
-	void SendOutfit(int OutfitType, const int *Colors);
+	void SendOutfit(int OutfitType, const int *Colors, int Addons = 0); // Addons: 8.00's
+	void SendRequestQuestLog();                                         // Patella-Plus: 8.00
+	void SendRequestQuestLine(int QuestID);                             // Patella-Plus: 8.00
 	void SendAddBuddy(const char *Name);
 	void SendRemoveBuddy(uint32 CharacterID);
 	void SendBugReport(const char *Text);
@@ -125,6 +141,8 @@ public:
 	void ReceiveGameMessage();
 	void ReceiveLoginWait();
 	void ReceivePing();
+	int ReadObjectData(int Type);       // Patella-Plus
+	int ReadAddons(int OutfitType = 0); // Patella-Plus
 	uint32 ReadCreature(int Type, int x, int y, int z);
 	void ReadField(int rx, int ry, int rz);
 	void ReadMap(int xmin, int ymin, int xmax, int ymax);
@@ -184,10 +202,23 @@ public:
 	void ReceiveBuddy();
 	void ReceiveBuddyLogin();
 	void ReceiveBuddyLogout();
+	void ReceiveDeath();     // Patella-Plus: 8.00
+	void ReceiveQuestLog();  // Patella-Plus: 8.00
+	void ReceiveQuestLine(); // Patella-Plus: 8.00
 
 	// Data. Public: Control.cpp writes OutfitRequested and the packet types (ReceivePackets, InitWindow), and Session
 	// is what the accessor Session() gives.
-	bool OutfitRequested{};                  // also reset by Control.cpp
+	bool OutfitRequested{};     // also reset by Control.cpp
+	bool QuestLogRequested{};   // Patella-Plus: 8.00's quest log asked for and not received yet
+	int QuestLineRequested{-1}; // Patella-Plus: the quest line asked for, -1 none
+	// Patella-Plus: 8.00's quests as the client keeps them (Tibia.exe 8.00 FUN_004fc030 and FUN_004fc910 clear them,
+	// the answers fill them): the quest log and the missions of QuestLineID. The dialogs show them and redraw when
+	// the change counts move.
+	std::vector<TQuestEntry> QuestLog;
+	int QuestLogChanges{};
+	std::vector<TMissionEntry> QuestLine;
+	int QuestLineID{-1};
+	int QuestLineChanges{};
 	int LastPacketIndex{};                   // Control.cpp's: next slot in LastPacketTypes
 	std::array<uint8, 10> LastPacketTypes{}; // Control.cpp's: the last ten packet types, a ring
 	TSession Session;                        // Status.cpp's

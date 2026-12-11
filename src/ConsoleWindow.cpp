@@ -7,6 +7,8 @@
 // give events in decimal, as in ContextMenus.cpp, and messages in hex.
 
 #include "ConsoleWindow.h"
+#include "ClientVersion.h"
+#include "Objects.h"
 #include "BuildConfig.h"
 #include "Communication.h"
 #include "Creatures.h"
@@ -36,6 +38,7 @@
 #include <type_traits>
 
 namespace {
+bool UseHotkeyObject(int Number); // Patella-Plus: 8.00's object hotkeys, at the end
 
 // The texts of the user interface that this file shows. The numbers are their places in the original's table of
 // texts, a header every file included.
@@ -1471,6 +1474,8 @@ void TConsoleWindow::KeyPress(int Key)
 		Number += 12;
 	else if ((Key & KEY_CONTROL) != 0)
 		Number += 24;
+	if (UseHotkeyObject(Number))
+		return;
 	bool AutoSend;
 	const char *Text = Preferences().GetHotkey(Number, &AutoSend);
 	if (Text != nullptr) {
@@ -2002,8 +2007,44 @@ bool TConsoleWindow::SaveChannel() const
 	TextBuffer->Write(File);
 	File.Close();
 	TFixedString<100> Message;
-	Message.Format("Channel appended to {}", FileName);
+	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800)
+		Message.Format("Channel appended to '{}'.", FileName); // Patella-Plus: 8.00's
+	else
+		Message.Format("Channel appended to {}", FileName);
 	Talk().SetStatusMessage(Message, false);
 	return true;
 }
 // NOLINTEND(cppcoreguidelines-owning-memory)
+
+// Patella-Plus: 8.00's object hotkey (Tibia.exe 8.00 FUN_00426c30): an object used from the inventory without its
+// place (0xffff, 0, 0, its data as the position): used at once, on the attacked creature (with crosshairs without one),
+// on the player, or with crosshairs. False for a text hotkey.
+namespace {
+bool UseHotkeyObject(int Number)
+{
+	if (Preferences().GetClientVersion() != patella::CLIENT_VERSION_800)
+		return false;
+	int Type, Data, UseMode;
+	Preferences().GetHotkeyObject(Number, &Type, &Data, &UseMode);
+	if (Type == 0 || !ObjectTypes().IsObjectType(Type)) // none, or not in this Tibia.dat (Patella.ini's)
+		return false;
+	if (!ObjectTypes().GetObjectFlag(Type, MULTIUSE)) {
+		Communication().SendUseObject(POSITION_NOT_ON_MAP, 0, 0, Type, Data, 0);
+		return true;
+	}
+	if (UseMode == patella::HOTKEY_USE_TARGET && Creatures().GetAttackID() != 0) {
+		Communication().SendUseObjectOnCreature(POSITION_NOT_ON_MAP, 0, 0, Type, Data, Creatures().GetAttackID());
+		return true;
+	}
+	if (UseMode == patella::HOTKEY_USE_YOURSELF) {
+		Communication().SendUseObjectOnCreature(POSITION_NOT_ON_MAP, 0, 0, Type, Data, PlayerState().GetID());
+		return true;
+	}
+	TObject Obj;
+	Obj.Type = Type;
+	Obj.Data = Data;
+	Interaction().SetUseObject(Obj, 0, POSITION_NOT_ON_MAP, 0, 0); // index 0, as 8.00's
+	Interaction().AddMessage(MESSAGE_USE_WITH, 0, 0);
+	return true;
+}
+} // namespace

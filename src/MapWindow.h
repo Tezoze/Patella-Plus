@@ -105,7 +105,9 @@ public:
 		Light[FieldX][FieldY].R = Color.R * Brightness / 255;
 		Light[FieldX][FieldY].G = Color.G * Brightness / 255;
 		Light[FieldX][FieldY].B = Color.B * Brightness / 255;
+		AddAmbientLight(Light[FieldX][FieldY]);
 	}
+	void AddAmbientLight(TRGBColor &Color) const; // Patella-Plus: 8.00's
 
 	int NumberOfNames;
 	std::array<TCreatureName, CREATURES> Names;

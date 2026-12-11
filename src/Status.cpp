@@ -109,7 +109,7 @@ int patella::TInteraction::GetMouseCursor() const
 		return CURSOR_MAGNIFIER;
 	if (ActionState == ACTIONSTATE_DRAGGING)
 		return CURSOR_DRAG;
-	if (ActionState == ACTIONSTATE_USE_WITH || ActionState == ACTIONSTATE_TRADE_WITH)
+	if (ActionState == ACTIONSTATE_USE_WITH || ActionState == ACTIONSTATE_TRADE_WITH || ActionState == ACTIONSTATE_HOTKEY_OBJECT)
 		return CURSOR_CROSSHAIR;
 	return MouseCursor;
 }

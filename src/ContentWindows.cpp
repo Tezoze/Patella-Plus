@@ -13,6 +13,7 @@
 #include "Objects.h"
 #include "Map.h"
 #include "Preferences.h"
+#include "ClientVersion.h"
 #include "Skins.h"
 #include "Status.h"
 #include "Surface.h"
@@ -49,6 +50,7 @@ const char *TextStruckByEnergy = "You are struck by magical energy";            
 const char *TextMayBeAttacked = "You may be attacked by other players";         // 8
 const char *TextPartyMember = "You are a member of a party";                    // 9
 const char *TextAttackedUnmarked = "You have attacked an unmarked player";      // 10
+const char *TextDrowning = "You are drowning";                                  // Patella-Plus: 8.00
 const char *TextKilledTooMany = "You have killed too many unmarked players";    // 11
 const char *TextMaximiseInventory = "Maximise inventory";                       // 20
 const char *TextMinimiseInventory = "Minimise inventory";                       // 21
@@ -78,6 +80,7 @@ const char *TextCanAttackAny = "You can attack any character";                  
 const char *TextStopCurrentAction = "Stop current action (ESC)";                // 45
 const char *TextOpenOptions = "Open options";                                   // 46
 const char *TextOpenHelpMenu = "Open help menu";                                // 47
+const char *TextOpenQuestLog = "Open quest log";                                // Patella-Plus: 8.00
 const char *TextCancelOffer = "Cancel offer";                                   // 48
 const char *TextRejectOffer = "Reject offer";                                   // 49
 const char *TextAcceptOffer = "Accept offer";                                   // 50
@@ -773,6 +776,8 @@ int TPlayerStates::GetNumberOfIcons() const
 		Count++;
 	if (PlayerState().IsHasted())
 		Count++;
+	if (PlayerState().IsDrowning()) // Patella-Plus: 8.00
+		Count++;
 	if (Count > MaxIcons)
 		Count = MaxIcons;
 	return Count;
@@ -822,6 +827,9 @@ void TPlayerStates::MouseHover(int x, int y)
 			case SKIN_STATE_SKULL_4:
 				Text = TextKilledTooMany;
 				break;
+			case SKIN_STATE_DROWNING:
+				Text = TextDrowning;
+				break;
 			default:
 				TERROR1("unknown skin", skin);
 			}
@@ -858,9 +866,13 @@ int TPlayerStates::GetIcon(int Position)
 		SkinProperties().PlayerStates.NumberOfIcons);
 	int Skin = SKIN_NONE;
 	int Found = 0;
+	// Patella-Plus: 8.00's order (Tibia.exe 8.00 FUN_0042c910): poisoned, burning, electrified, drowning, drunk, mana
+	// shield, paralysed, hasted, in fight, skull; the cases below are 7.72's order, drowning last.
+	static constexpr std::array<int, 10> Order800{0, 1, 7, 9, 6, 2, 3, 8, 5, 4};
+	const bool Is800 = Preferences().GetClientVersion() == patella::CLIENT_VERSION_800;
 	for (int i = 0; i <= 9 && Found <= Position; i++) {
 		Skin = SKIN_NONE;
-		switch (i) {
+		switch (Is800 ? Order800[static_cast<std::size_t>(i)] : i) {
 		case 0:
 			if (PlayerState().IsPoisoned()) {
 				Found++;
@@ -931,8 +943,11 @@ int TPlayerStates::GetIcon(int Position)
 				Skin = SKIN_STATE_HASTED;
 			}
 			break;
-		case 9:
-			Skin = SKIN_NONE;
+		case 9: // Patella-Plus: 8.00's drowning, in the original's empty last place
+			if (PlayerState().IsDrowning()) {
+				Found++;
+				Skin = SKIN_STATE_DROWNING;
+			}
 			break;
 		default: // never reached (i is 0-9)
 			break;
@@ -1110,6 +1125,12 @@ bool TInventoryView::LeftButtonUp(int x, int y, int Flags)
 		} else if (Interaction().GetActionState() == ACTIONSTATE_TRADE_WITH) {
 			Talk().SetStatusMessage("Select a player to trade with.", false);
 			return true;
+		} else if (Interaction().GetActionState() == ACTIONSTATE_HOTKEY_OBJECT) {
+			// Patella-Plus: 8.00's hotkey object (Tibia.exe 8.00 FUN_0043b490): the hotkey options again, with it.
+			const TObject *Obj = Inventory().GetBodyObject(Slot);
+			if (Obj->Type != 0)
+				Interaction().AddMessage(MESSAGE_HOTKEY_DIALOG, Obj->Type, Obj->Data);
+			return true;
 		} else if (Interaction().GetActionState() == ACTIONSTATE_DRAGGING) {
 			int DragIndex, DragX, DragY, DragZ;
 			const TObject *DragObject = Interaction().GetDragObject(&DragIndex, &DragX, &DragY, &DragZ);
@@ -1206,7 +1227,15 @@ int TInventoryView::GetSlotAt(int x, int y)
 TCombatControls::TCombatControls(TWindow *Receiver, bool Large)
 {
 	IsLarge = Large;
-	const TCombatControlsProperties Layout = Large ? SkinProperties().LargeCombatControls : SkinProperties().SmallCombatControls;
+	TCombatControlsProperties Layout = Large ? SkinProperties().LargeCombatControls : SkinProperties().SmallCombatControls;
+	// Patella-Plus: 8.00's large controls have a Quests button below Stop, Options and Help one row lower each.
+	const bool QuestsButton = IsLarge && Preferences().GetClientVersion() == patella::CLIENT_VERSION_800;
+	if (QuestsButton) {
+		Layout.Height += 16;
+		Layout.Buttons[8].x = Layout.Buttons[7].x;
+		Layout.Buttons[8].y = Layout.Buttons[7].y + 44;
+		Layout.Buttons[7].y += 22;
+	}
 	AttackModes.reset(new TRadioButtonGroup);
 	ChaseModes.reset(new TRadioButtonGroup);
 	SetSize(Layout.Width, Layout.Height);
@@ -1241,6 +1270,9 @@ TCombatControls::TCombatControls(TWindow *Receiver, bool Large)
 		InsertChild(new TSkinButton(Layout.Buttons[8].x, Layout.Buttons[8].y, SKIN_HELP_BUTTON_UP, SKIN_HELP_BUTTON_DOWN, TCallback(Receiver, EVENT_HELP),
 			TextOpenHelpMenu, false));
 	} else {
+		if (QuestsButton)
+			InsertChild(new TTextButton(Layout.Buttons[7].x, Layout.Buttons[7].y - 22, "Quests", TCallback(Receiver, EVENT_QUESTS),
+				TextOpenQuestLog));
 		InsertChild(new TTextButton(Layout.Buttons[7].x, Layout.Buttons[7].y, "Options", TCallback(Receiver, EVENT_OPTIONS),
 			TextOpenOptions));
 		InsertChild(new TTextButton(Layout.Buttons[8].x, Layout.Buttons[8].y, "Help", TCallback(Receiver, EVENT_HELP),
@@ -1311,10 +1343,12 @@ void TCombatControls::Draw(int Surface, int x, int y)
 	TWindow::Draw(Surface, x, y);
 }
 
-bool TCombatControls::HelpMouseMove([[maybe_unused]] int x, [[maybe_unused]] int y)
+bool TCombatControls::HelpMouseMove([[maybe_unused]] int x, int y)
 {
 	if (!IsLarge)
 		Help().SetHandle(HELP_COMBAT_CONTROLS_SMALL);
+	else if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 && y >= SkinProperties().LargeCombatControls.Buttons[6].y)
+		Help().SetHandle(HELP_INFORMATION_BUTTONS); // Patella-Plus: 8.00's (Tibia.exe 8.00 FUN_004b5ac0's 0x18)
 	else
 		Help().SetHandle(HELP_COMBAT_CONTROLS_LARGE);
 	const TComponent *Parent = GetParent();
@@ -1578,6 +1612,14 @@ bool TContainerWindowBody::LeftButtonUp(int x, int y, int Flags)
 			}
 		} else if (Interaction().GetActionState() == ACTIONSTATE_TRADE_WITH) {
 			Talk().SetStatusMessage("Select a player to trade with.", false);
+		} else if (Interaction().GetActionState() == ACTIONSTATE_HOTKEY_OBJECT) {
+			// Patella-Plus: 8.00's hotkey object (Tibia.exe 8.00 FUN_0043c410).
+			const int Position = GetSlotAt(x, y, true);
+			if (Position != -1) {
+				const TObject Obj = Inventory().GetContainerContent(Container, Position);
+				if (Obj.Type != 0)
+					Interaction().AddMessage(MESSAGE_HOTKEY_DIALOG, Obj.Type, Obj.Data);
+			}
 		} else if (Interaction().GetActionState() == ACTIONSTATE_DRAGGING) {
 			const int Position = GetSlotAt(x, y, false);
 			int DragIndex, DragX, DragY, DragZ;
@@ -1756,6 +1798,7 @@ void UpdateContainerUpButton(TSubWindowBody *Body)
 // here, but 9 in MouseHover and GetContentHeight.
 void TSkillsWindowBody::Draw(int Surface, int x, int y)
 {
+	Lines = NumberOfLines();
 	if (!IsMinimized()) {
 		const int ScrollY = ScrollBar->Range->Value;
 		const int Bottom = Height - 1;
@@ -1796,7 +1839,10 @@ void TSkillsWindowBody::Draw(int Surface, int x, int y)
 							SkinProperties().SkillsFont.Color);
 				} else {
 					TFixedString<20> Number;
-					FormatNumber(Value, Number.Chars);
+					if (IsStaminaLine(i + 1))
+						Number.Format("{}:{:02}", Value / 60, Value % 60); // Patella-Plus: 8.00's stamina, h:mm
+					else
+						FormatNumber(Value, Number.Chars);
 					Graphics().PrintTextClipped(Surface, SkinProperties().SkillsHorizontalMargin + x, SkinProperties().SkillsVerticalMargin + LineY + y,
 						SkinProperties().SkillsFont.FontNumber, SkinProperties().SkillsFont.Color, Text, 0,
 						TRect(ClipX, ClipY, TextWidth, ClipHeight));
@@ -1812,8 +1858,7 @@ void TSkillsWindowBody::Draw(int Surface, int x, int y)
 						GraphicsEngine().GetSurface()->FillRectangleClipped(Surface,
 							TRect(Margin + x + 1, LineHeight + 8 + LineY + y + 1,
 								(TextWidth - 2) * Progress / 100, BarHeight - 2),
-							i < 7 ? SkinProperties().SkillsFirstBarsColor
-								  : SkinProperties().SkillsOtherBarsColor,
+							BarColor(i + 1, Progress),
 							TRect(ClipX, ClipY, TextWidth, ClipHeight));
 					}
 				}
@@ -1851,6 +1896,7 @@ void TSkillsWindowBody::MouseHover(int x, int y)
 		const int TextWidth = Width - SkinProperties().SkillsHorizontalMargin * 2 - ScrollBar->Width;
 		int LineY = -ScrollY;
 		int Progress = -1;
+		Lines = NumberOfLines();
 		for (int i = 0; i < Lines;) {
 			i++;
 			TFixedString<100> Text;
@@ -1872,7 +1918,10 @@ void TSkillsWindowBody::MouseHover(int x, int y)
 					ClipHeight = Bottom - Top + 1;
 				if (Top <= y && y <= ClipHeight + Top && SkinProperties().SkillsHorizontalMargin <= x
 					&& x <= SkinProperties().SkillsHorizontalMargin + TextWidth && Progress != -1) {
-					MsvcSnprintf(GUI.SkillMouseOverText, 256, TextPercentToGo, 100 - Progress);
+					if (IsStaminaLine(i)) // Patella-Plus: 8.00's
+						MsvcSnprintf(GUI.SkillMouseOverText, 256, "You have %d hours and %d minutes left", Value / 60, Value % 60);
+					else
+						MsvcSnprintf(GUI.SkillMouseOverText, 256, TextPercentToGo, 100 - Progress);
 					Interaction().SetMouseOverText(GUI.SkillMouseOverText);
 				}
 			}
@@ -1942,6 +1991,7 @@ int TSkillsWindowBody::GetMaximumHeight()
 
 int TSkillsWindowBody::GetContentHeight()
 {
+	Lines = NumberOfLines();
 	const int LineHeight = Graphics().GetFontLineHeight(SkinProperties().SkillsFont.FontNumber);
 	int Result = 0;
 	for (int i = 0; i < Lines;) {
@@ -1965,6 +2015,15 @@ bool TSkillsWindowBody::GetLine(int NumberOfLine, char *Text, int &Value, int &P
 	Value = 0;
 	Progress = -1;
 	TStringBuffer Name(Text, 100); // every caller passes char[100]
+	if (IsStaminaLine(NumberOfLine)) {
+		// Patella-Plus: 8.00's stamina in minutes, the bar full at 56 hours (Tibia.exe 8.00 FUN_00432c20, FUN_00450cd0).
+		Name.Assign("Stamina");
+		Value = PlayerState().GetStamina();
+		Progress = Preferences().GetStaminaBar() ? std::min(100, Value * 100 / 3360) : -1;
+		return true;
+	}
+	if (Lines > 15 && NumberOfLine > STAMINA_LINE)
+		NumberOfLine--; // Patella-Plus: 8.00's lines after the stamina are 7.72's
 	switch (NumberOfLine) {
 	case 1:
 		Name.Assign("Experience");
@@ -2026,6 +2085,27 @@ bool TSkillsWindowBody::GetLine(int NumberOfLine, char *Text, int &Value, int &P
 	PATELLA_ASSERT_VALUES(Value>=0, Value, NumberOfLine);
 	PATELLA_ASSERT_VALUES(In(Progress,-1,100), Progress, NumberOfLine);
 	return true;
+}
+
+// Patella-Plus: 15, 16 with 8.00's stamina as line 7, after the capacity.
+int TSkillsWindowBody::NumberOfLines()
+{
+	return Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 ? 16 : 15;
+}
+
+bool TSkillsWindowBody::IsStaminaLine(int NumberOfLine)
+{
+	return NumberOfLine == STAMINA_LINE && NumberOfLines() == 16;
+}
+
+// Patella-Plus: the bar's colour: 8.00's stamina orange, yellow below a quarter (Tibia.exe 8.00 FUN_0043d020); the
+// skills' after the separator.
+TRGBColor TSkillsWindowBody::BarColor(int NumberOfLine, int Progress)
+{
+	if (IsStaminaLine(NumberOfLine))
+		return Progress < 25 ? TRGBColor(192, 192, 0) : TRGBColor(192, 96, 0);
+	const int Separator = NumberOfLines() == 16 ? 9 : 8;
+	return NumberOfLine < Separator ? SkinProperties().SkillsFirstBarsColor : SkinProperties().SkillsOtherBarsColor;
 }
 
 // --- TBattleWindowBody ------------------------------------------------------------
@@ -2127,7 +2207,8 @@ void TBattleWindowBody::Draw(int Surface, int x, int y)
 			GraphicsEngine().GetSurface()->Flag26 = true;
 			Graphics().DrawOutfit(Surface, SkinProperties().BattleWindow.Outfit.x + x, SkinProperties().BattleWindow.Outfit.y + RowY + y,
 				SkinProperties().BattleWindow.Outfit.width, Creature->OutfitType, Creature->Colors,
-				SkinProperties().BattleWindow.OutfitHighlight, TRect(x, ClipY, ClipWidth, ClipHeight), SkinProperties().ObjectCountFont);
+				SkinProperties().BattleWindow.OutfitHighlight, TRect(x, ClipY, ClipWidth, ClipHeight), SkinProperties().ObjectCountFont,
+				Creature->Addons);
 			GraphicsEngine().GetSurface()->Flag26 = false;
 			if (Creature->PARTYFlag > PARTY_NONE) {
 				int Skin = SKIN_NONE; // none: no shield in the party (flag 1) or an unknown flag
@@ -2254,7 +2335,8 @@ bool TBattleWindowBody::LeftButtonUp(int x, int y, int Flags)
 					const TObject &SrcObj = *Interaction().GetUseObject(&SrcIndex, &SrcX, &SrcY, &SrcZ);
 					PATELLA_ASSERT(SrcObj!=0);
 					PATELLA_ASSERT(SrcObj.Type!=CREATURE);
-					if (!Creatures().IsPlayer(Creature->CreatureID)) {
+					// Patella-Plus: 8.00 uses it on players too (Tibia.exe 8.00 FUN_0043eb1b).
+					if (!Creatures().IsPlayer(Creature->CreatureID) || Preferences().GetClientVersion() == patella::CLIENT_VERSION_800) {
 						Communication().SendUseObjectOnCreature(SrcX, SrcY, SrcZ, SrcObj.Type, SrcIndex,
 							Creature->CreatureID);
 						return true;
@@ -2470,7 +2552,8 @@ void TTradeOffers::Arrange()
 bool TTradeOffers::LeftButtonUp(int x, int y, int Flags)
 {
 	if (!TWindow::LeftButtonUp(x, y, Flags) && Interaction().GetActionState() != ACTIONSTATE_DRAGGING && Interaction().GetActionState() != ACTIONSTATE_USE_WITH
-		&& Interaction().GetActionState() != ACTIONSTATE_TRADE_WITH) {
+		&& Interaction().GetActionState() != ACTIONSTATE_TRADE_WITH
+		&& Interaction().GetActionState() != ACTIONSTATE_HOTKEY_OBJECT) {
 		int Side, Position;
 		GetOfferAt(x, y, &Side, &Position);
 		if (Side != -1)
@@ -2488,7 +2571,8 @@ bool TTradeOffers::LeftButtonDown(int x, int y, int Flags)
 bool TTradeOffers::RightButtonUp(int x, int y, int Flags)
 {
 	if (!TWindow::RightButtonUp(x, y, Flags) && Interaction().GetActionState() != ACTIONSTATE_DRAGGING && Interaction().GetActionState() != ACTIONSTATE_USE_WITH
-		&& Interaction().GetActionState() != ACTIONSTATE_TRADE_WITH) {
+		&& Interaction().GetActionState() != ACTIONSTATE_TRADE_WITH
+		&& Interaction().GetActionState() != ACTIONSTATE_HOTKEY_OBJECT) {
 		int Side, Position;
 		GetOfferAt(x, y, &Side, &Position);
 		if (Side != -1)

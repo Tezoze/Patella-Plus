@@ -2,6 +2,7 @@
 // first, then the frame TDialog and the dialog bodies.
 
 #include "Dialogs.h"
+#include "sysinc.h" // GetMilliseconds (Patella-Plus: the death dialog)
 #include "BuildTexts.h"
 #include "vulkan/DeviceSettings.h"
 #include "vulkan/DeviceChoice.h"
@@ -34,6 +35,8 @@ const char *TextUseCpuDevice = "CPU (compatibility): draw without the graphics c
 #include "DialogElements.h"
 #include "GUI.h"
 #include "BuildConfig.h"
+#include "ClientVersion.h"
+#include "Network.h"
 #include "Skins.h"
 #include "common.h"
 #include "compat/span.h"
@@ -43,17 +46,21 @@ const char *TextUseCpuDevice = "CPU (compatibility): draw without the graphics c
 #include <optional>
 #include <cstddef>
 #include <memory>
+#include <string>
+#include <string_view>
 
 namespace {
 
 // The texts of the user interface that this file shows. The numbers are their places in the original's table of
 // texts, a header every file included.
-const char *TextAccountNumber = "Account number:";                                                                          // 58
-const char *TextPassword = "Password:";                                                                                     // 59
-const char *TextNoAccountYet = "If you don't have\nan account yet:";                                                        // 60
-const char *TextSelectCharacter = "Select character:";                                                                      // 61
-const char *TextTryingToReconnect = "Trying to reconnect in %d %s.";                                                        // 62
-const char *TextSetNumberOfItems = "Set the number of\nitems you want to move:";                                            // 63
+const char *TextAccountNumber = "Account number:";                               // 58
+const char *TextPassword = "Password:";                                          // 59
+const char *TextNoAccountYet = "If you don't have\nan account yet:";             // 60
+const char *TextSelectCharacter = "Select character:";                           // 61
+const char *TextTryingToReconnect = "Trying to reconnect in %d %s.";             // 62
+const char *TextSetNumberOfItems = "Set the number of\nitems you want to move:"; // 63
+// Patella-Plus: 8.00's.
+const char *TextSelectOutfit800 = "Select an outfit and determine the colours of the\nvarious parts of your character's body.\nTo activate an addon, tick the corresponding box.\nAddons are outfit accessories that can be earned in\nthe game by premium players.";
 const char *TextChooseOutfit = "Choose an outfit and determine the colours of the various\nparts of your character's body"; // 64
 const char *TextSelectChannel = "Select a channel:";                                                                        // 65
 const char *TextOpenPrivateChannel = "Open a private message channel:";                                                     // 66
@@ -161,6 +168,87 @@ int PlaceOptionRows(TWindow &Dialog, const std::array<TOptionRow, Count> &Boxes,
 	return static_cast<int>(Rows.end() - Row);
 }
 
+// Patella-Plus: the login dialog's event of its version list.
+constexpr int EVENT_LOGIN_VERSION = 900; // not EVENT_CANCEL (2) or another of Events.h's
+
+// Patella-Plus: the login dialog's texts.
+constexpr const char *TextLoginVersion = "Client version:";
+constexpr const char *TextLoginServer = "Server:";
+
+// Patella-Plus: a message dialog (Control.cpp's message 0x01) with a copy of Text.
+void ShowLoginProblem(const char *Text)
+{
+	const std::size_t Length = strlen(Text);
+	char *Copy = new char[Length + 1];
+	memcpy(Copy, Text, Length + 1);
+	Interaction().AddMessage(0x01, reinterpret_cast<std::intptr_t>("Enter Game"), reinterpret_cast<std::intptr_t>(Copy));
+}
+
+// Patella-Plus: the login dialog's server box, host:port (nullptr: forced, not shown), as the server every login goes to
+// (TNetwork::ApplyServerOverride). Without ":port" the build's port stays; empty, the build's server. False, with a
+// message, for a bad one.
+bool ApplyServer(TEditLine *Server)
+{
+	if (Server == nullptr)
+		return true;
+	const std::string_view Text(Server->Text.get());
+	std::string Host(Text);
+	int Port = 0;
+	if (const std::size_t Colon = Text.rfind(':'); Colon != std::string_view::npos) {
+		Host = std::string(Text.substr(0, Colon));
+		const std::string_view Digits = Text.substr(Colon + 1);
+		for (const char c : Digits) {
+			if (c < '0' || c > '9' || Port > 65535) {
+				Port = -1;
+				break;
+			}
+			Port = Port * 10 + (c - '0');
+		}
+		if (Digits.empty() || !patella::buildconfig::check::IsPort(Port)) {
+			ShowLoginProblem("The port after the colon must be a number\nfrom 1 to 65535, as in 127.0.0.1:7171.");
+			return false;
+		}
+	}
+	if (!Host.empty() && !patella::buildconfig::check::IsHost(Host.c_str())) {
+		ShowLoginProblem("The server must be a host name or an IP address\nwith its port, as in 127.0.0.1:7171.");
+		return false;
+	}
+	if (Host.empty() && Port != 0) {
+		ShowLoginProblem("The server needs its address before the port,\nas in 127.0.0.1:7171.");
+		return false;
+	}
+	Preferences().SetServer(Host.c_str(), Port);
+	::Network().InitServerList(); // the build's servers again, then this one over them
+	return true;
+}
+
+// Patella-Plus: makes Version the client's version: its data files (data/772, data/800) are read where it is not the
+// current one. False, with a message, where the version's folder has no Tibia.dat; the current version stays.
+bool SwitchClientVersion(int Version)
+{
+	const int Current = Preferences().GetClientVersion();
+	if (Version == Current)
+		return true;
+	Preferences().SetClientVersion(Version);
+	if (!Preferences().SelectGameData() && Version != patella::CLIENT_VERSION_772) {
+		Preferences().SetClientVersion(Current);
+		Preferences().SelectGameData();
+		TFixedString<200> Text;
+		Text.Format("The data files of {} are missing.\nPut Tibia.dat, Tibia.spr and Tibia.pic of {} into\nthe folder {}.",
+			patella::ClientVersionName(Version), patella::ClientVersionName(Version), patella::GameDataFolder(Version));
+		ShowLoginProblem(Text);
+		return false;
+	}
+	try {
+		ObjectTypes().Load(patella::buildconfig::DataFileName, Version);
+	} catch (...) {
+		throw TProgramError{PROGRAM_ERROR::OBJECTS_FILE};
+	}
+	Graphics().ReloadFiles();
+	Preferences().SavePreferences(Talk());
+	return true;
+}
+
 } // namespace
 
 // --- Creators ----------------------------------------------------------------------
@@ -257,7 +345,8 @@ TDialog *CreateInfoDialog(void (*OpenURL)(const char *URL))
 {
 	TWindow *Window = new TWindow();
 	Window->SetSize(SkinProperties().InfoDialog.Width, SkinProperties().InfoDialog.Height);
-	TLabel *Label = new TLabel(0, 0, SkinProperties().InfoDialog.LabelFont, TextClientVersion);
+	TLabel *Label = new TLabel(0, 0, SkinProperties().InfoDialog.LabelFont,
+		Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 ? patella::buildtexts::ClientVersion800 : TextClientVersion);
 	TLink *Link = new TLink(TextOfficialWebsite, patella::buildconfig::WebsiteCaption, TextTibiaURL, OpenURL,
 		SkinProperties().InfoDialog.LinkFont);
 	TSeparator *Separator = new TSeparator(true);
@@ -366,11 +455,39 @@ TDialog *CreateEditListDialog(int *HouseData, const char *Text)
 	return Dialog;
 }
 
-TDialog *CreateOutfitDialog(int *Data)
+TDialog *CreateOutfitDialog(int *Data, const char *Names)
 {
-	TOutfitDialog *Body = new TOutfitDialog(Data);
+	TOutfitDialog *Body = new TOutfitDialog(Data, Names);
 	TDialog *Dialog = new TDialog("Select Outfit", Body);
 	Dialog->SetOkButton("Ok", TCallback(Body, 1));
+	return Dialog;
+}
+
+TDialog *CreateQuestLogDialog(int SelectedQuest)
+{
+	TQuestLogDialog *Body = new TQuestLogDialog(SelectedQuest);
+	TDialog *Dialog = new TDialog("Quest Log", Body);
+	Dialog->SetOkButton("Show", TCallback(Body, 1));
+	Dialog->SetCancelButton("Close", TCallback(Body, 2));
+	return Dialog;
+}
+
+// Close and Escape go back to the quest log (Tibia.exe 8.00 FUN_004907c0).
+TDialog *CreateQuestLineDialog(int QuestID)
+{
+	TQuestLineDialog *Body = new TQuestLineDialog(QuestID);
+	TDialog *Dialog = new TDialog("Quest Line", Body);
+	Dialog->SetOkButton("Close", TCallback(Body, 1));
+	Dialog->SetCancelButton(nullptr, TCallback(Body, 1));
+	return Dialog;
+}
+
+TDialog *CreateDeathDialog()
+{
+	TDeathDialog *Body = new TDeathDialog();
+	TDialog *Dialog = new TDialog("You are dead", Body);
+	Dialog->SetOkButton("Ok", TCallback(Body, 1));
+	Dialog->SetCancelButton("Cancel", TCallback(Body, EVENT_CANCEL));
 	return Dialog;
 }
 
@@ -548,9 +665,9 @@ TDialog *CreateNetworkOptionsDialog(void (*OpenURL)(const char *URL))
 	return Dialog;
 }
 
-TDialog *CreateHotkeyDialog()
+TDialog *CreateHotkeyDialog(int ObjectType, int ObjectData)
 {
-	THotkeyDialog *Body = new THotkeyDialog();
+	THotkeyDialog *Body = new THotkeyDialog(ObjectType, ObjectData);
 	TDialog *Dialog = new TDialog("Hotkey Options", Body);
 	Dialog->SetOkButton("Ok", TCallback(Body, 1));
 	return Dialog;
@@ -869,29 +986,81 @@ TLoginDialog::TLoginDialog(void (*OpenURL)(const char *URL))
 	constexpr int RememberGap = 8;
 	constexpr int RememberRowHeight = 22;
 	constexpr bool RememberShown = !patella::buildconfig::IsForced(patella::buildconfig::OptionRememberLogin);
-	TRect RememberArea = SkinProperties().LoginDialogLink;
+	// Patella-Plus: the rows of the client version and of the server (host:port), above the account's. Each is gone where
+	// a developer forced its value (the server's where both its address and its port are); the original's rows move up
+	// by the rows not shown.
+	constexpr int ServerRowHeight = 29;
+	constexpr bool VersionShown = !patella::buildconfig::IsForced(patella::buildconfig::OptionClientVersion);
+	constexpr bool ServerShown = patella::buildconfig::ServerAddressOverride[0] == '\0' || patella::buildconfig::ServerPortOverride == 0;
+	constexpr int Shift = ServerRowHeight * ((VersionShown ? 1 : 0) + (ServerShown ? 1 : 0));
+	const auto Shifted = [](TRect Area) {
+		Area.y += Shift;
+		return Area;
+	};
+	TRect RememberArea = Shifted(SkinProperties().LoginDialogLink);
 	RememberArea.y += RememberArea.height + RememberGap;
 	RememberArea.height = RememberRowHeight;
 	TComponent::SetSize(SkinProperties().LoginDialogWidth,
-		SkinProperties().LoginDialogHeight + (RememberShown ? RememberGap + RememberRowHeight : 0));
+		SkinProperties().LoginDialogHeight + Shift + (RememberShown ? RememberGap + RememberRowHeight : 0));
 	FocusGroup.reset(new TFocusGroup());
+	// The rows, top to bottom: each label in the account label's column, its control in the account's.
+	int RowY = 0;
+	const auto PlaceRow = [this, &RowY](const char *Text, TComponent *Control) {
+		TRect LabelArea = SkinProperties().LoginDialogAccountLabel;
+		LabelArea.y += RowY;
+		TLabel *RowLabel = new TLabel(SkinProperties().Dialog.TextFont, Text);
+		InsertChild(RowLabel);
+		SetChildArea(RowLabel, LabelArea);
+		InsertChild(Control);
+		TRect ControlArea = SkinProperties().LoginDialogAccount;
+		ControlArea.y += RowY;
+		SetChildArea(Control, ControlArea);
+		RowY += ServerRowHeight;
+	};
+	VersionList = nullptr;
+	Server = nullptr;
+	if (VersionShown) {
+		VersionList = new TDropDown(TCallback(this, EVENT_LOGIN_VERSION));
+		for (const int Known : patella::ClientVersions) {
+			if (!Preferences().HasGameData(Known) && Known != Preferences().GetClientVersion())
+				continue;
+			Versions.push_back(Known);
+			VersionList->AddEntry(patella::ClientVersionName(Known));
+			if (Known == Preferences().GetClientVersion())
+				VersionList->SetSelection(static_cast<int>(Versions.size()) - 1);
+		}
+		PlaceRow(TextLoginVersion, VersionList);
+	}
+	if (ServerShown) {
+		Server = new TEditLine(patella::buildconfig::MaxHostName + 6, false);
+		Server->SetFocusGroup(FocusGroup.get());
+		const patella::settings::TServerValues &Values = Preferences().GetServerValues();
+		TFixedString<patella::buildconfig::MaxHostName + 8> Text;
+		if (Values.Port != 0 && !Values.Address.empty())
+			Text.Format("{}:{}", Values.Address, Values.Port);
+		else
+			Text.Assign(Values.Address.c_str());
+		Server->SetText(Text);
+		Server->SetCursor((int)strlen(Server->Text.get()));
+		PlaceRow(TextLoginServer, Server);
+	}
 	Account = new TPasswordEditLine(8);
 	Account->SetFocusGroup(FocusGroup.get());
 	Password = new TPasswordEditLine(29);
 	Password->SetFocusGroup(FocusGroup.get());
 	TLink *Link = new TLink(TextNoAccountYet, "Create Account", TextSignupURL, OpenURL, SkinProperties().Dialog.TextFont);
 	InsertChild(Account);
-	SetChildArea(Account, SkinProperties().LoginDialogAccount);
+	SetChildArea(Account, Shifted(SkinProperties().LoginDialogAccount));
 	InsertChild(Password);
-	SetChildArea(Password, SkinProperties().LoginDialogPassword);
+	SetChildArea(Password, Shifted(SkinProperties().LoginDialogPassword));
 	InsertChild(Link);
-	SetChildArea(Link, SkinProperties().LoginDialogLink);
+	SetChildArea(Link, Shifted(SkinProperties().LoginDialogLink));
 	TLabel *Label = new TLabel(SkinProperties().Dialog.TextFont, TextAccountNumber);
 	InsertChild(Label);
-	SetChildArea(Label, SkinProperties().LoginDialogAccountLabel);
+	SetChildArea(Label, Shifted(SkinProperties().LoginDialogAccountLabel));
 	Label = new TLabel(SkinProperties().Dialog.TextFont, TextPassword);
 	InsertChild(Label);
-	SetChildArea(Label, SkinProperties().LoginDialogPasswordLabel);
+	SetChildArea(Label, Shifted(SkinProperties().LoginDialogPasswordLabel));
 	Remember = NewOptionCheckBox("Remember login", patella::buildconfig::OptionRememberLogin);
 	PlaceOptionRows(*this, std::array<TOptionRow, 1>{{{Remember, false}}},
 		std::array<TRect, 1>{RememberArea});
@@ -905,6 +1074,8 @@ TLoginDialog::TLoginDialog(void (*OpenURL)(const char *URL))
 		Account->SetCursor((int)strlen(Account->Text.get()));
 		Password->SetCursor((int)strlen(Password->Text.get()));
 		FocusGroup->SetActive(Password);
+	} else if (Server != nullptr && Server->Text[0] == 0) {
+		FocusGroup->SetActive(Server); // Patella-Plus: no server yet
 	} else {
 		FocusGroup->SetActive(Account);
 	}
@@ -924,18 +1095,32 @@ void TLoginDialog::KeyPress(int Key)
 	}
 }
 
-// OK (1) logs in with the account and password. Patella-Plus: it saves them, or forgets saved ones, by the check box.
+// OK (1) logs in with the account and password. Patella-Plus: it saves them, or forgets saved ones, by the check box;
+// before that it takes the server box's host:port, and a bad one shows why and logs in to nothing.
+// EVENT_LOGIN_VERSION (Patella-Plus): a version chosen in the list is the client's at once, its data files read.
 void TLoginDialog::HandleEvent(int Event)
 {
+	if (Event == EVENT_LOGIN_VERSION) {
+		const int Chosen = VersionList != nullptr ? VersionList->GetSelection() : -1;
+		if (Chosen >= 0 && Chosen < static_cast<int>(Versions.size()) && !SwitchClientVersion(Versions[static_cast<std::size_t>(Chosen)])) {
+			for (std::size_t i = 0; i < Versions.size(); i++)
+				if (Versions[i] == Preferences().GetClientVersion())
+					VersionList->SetSelection(static_cast<int>(i));
+		}
+		return;
+	}
 	if (Event == 1) {
+		if (!ApplyServer(Server)) {
+			Interaction().SetActionState(ACTIONSTATE_NONE);
+			return;
+		}
 		const int Number = atoi(Account->Text.get()); // NOLINT(bugprone-unchecked-string-to-number-conversion): the original's; the field takes digits only
 		Session().SetAccount(Number, Password->Text.get());
 		// Without a box (forced) the developer's value decides.
 		const bool Remembered = Remember != nullptr ? Remember->IsChecked() : Preferences().GetRememberLogin();
-		if (Remembered || Preferences().GetRememberLogin()) {
+		if (Remembered || Preferences().GetRememberLogin())
 			Preferences().SetLogin(Remembered, Number, Password->Text.get());
-			Preferences().SavePreferences(Talk());
-		}
+		Preferences().SavePreferences(Talk()); // Patella-Plus: also the server and the version
 		Interaction().AddMessage(MESSAGE_CONNECT_LOGIN_SERVER, 0, 0);
 		Interaction().AddMessage(MESSAGE_CONNECTING_LOGIN_DIALOG, 0, 0);
 	}
@@ -1150,21 +1335,54 @@ inline TRGBColor OutfitColor(int Color)
 	return TRGBColor(R, G, B);
 }
 
+// Patella-Plus: the addons an outfit has, by its pattern rows (Tibia.exe 8.00 FUN_004ee9f0): one, two or three.
+int AddonMask(int OutfitType)
+{
+	switch (ObjectTypes().GetOutfitPatternHeight(OutfitType)) {
+	case 2:
+		return 1;
+	case 3:
+		return 3;
+	case 4:
+		return 7;
+	default:
+		return 0;
+	}
+}
+
 } // namespace
 
 // The colour buttons are laid out in rows of 19 from
 // SkinProperties.OutfitDialogColorButtons; the head is the first part shown.
-TOutfitDialog::TOutfitDialog(const int *Data)
+TOutfitDialog::TOutfitDialog(const int *Data, const char *Names)
 {
 	PATELLA_ASSERT(Data!=nullptr);
 	Outfit = Data[0];
-	FirstOutfit = Data[5];
-	LastOutfit = Data[6];
+	if (Data[5] == OUTFIT_LIST && Names != nullptr) {
+		// Patella-Plus: 8.00's list (ReceiveOutfit), starting at the outfit worn where it is in the list.
+		for (int i = 0; i < Data[6]; i++) {
+			ListTypes.push_back(Data[8 + 2 * i]);
+			ListAddons.push_back(Data[9 + 2 * i]);
+			ListNames.emplace_back(Names + 32 * i);
+			if (Data[8 + 2 * i] == Outfit)
+				ListIndex = i;
+		}
+		Outfit = ListTypes[static_cast<std::size_t>(ListIndex)];
+		FirstOutfit = Outfit;
+		LastOutfit = Outfit;
+	} else {
+		FirstOutfit = Data[5];
+		LastOutfit = Data[6];
+	}
 	Limit(&Outfit, FirstOutfit, LastOutfit);
 	Colors[0] = Data[1];
 	Colors[1] = Data[2];
 	Colors[2] = Data[3];
 	Colors[3] = Data[4];
+	if (!ListTypes.empty()) {
+		BuildListLayout(Data[7]);
+		return;
+	}
 	TComponent::SetSize(SkinProperties().OutfitDialogWidth, SkinProperties().OutfitDialogHeight);
 	OutfitIcon = new TOutfitIcon(Outfit, DIRECTION_SOUTH, Colors.data(), &SkinProperties().OutfitDialogIconHighlight);
 	TBorder *Border = new TBorder(OutfitIcon, SKIN_NONE, SKIN_FRAME_EDGE_TOP, SKIN_NONE, SKIN_FRAME_EDGE_LEFT, SKIN_FRAME_EDGE_RIGHT, SKIN_NONE, SKIN_FRAME_EDGE_BOTTOM, SKIN_NONE, SkinProperties().OutfitDialogIconBorder);
@@ -1213,6 +1431,95 @@ TOutfitDialog::TOutfitDialog(const int *Data)
 	HandleEvent(EVENT_OUTFIT_PART);
 }
 
+// Patella-Plus: 8.00's dialog (Tibia.exe 8.00 FUN_00488f00, its layout FUN_004a86c0): 413x227, the outfit framed at
+// 0,0 (92x92), its name framed below, Prev. and Next, the parts Head, Primary, Secondary and Detail, the colours, the three
+// addon boxes and the text.
+void TOutfitDialog::BuildListLayout(int Addons)
+{
+	TComponent::SetSize(413, 227);
+	OutfitIcon = new TOutfitIcon(Outfit, DIRECTION_SOUTH, Colors.data(), &SkinProperties().OutfitDialogIconHighlight);
+	OutfitIcon->Sized800 = true;
+	TBorder *Border = new TBorder(OutfitIcon, SKIN_NONE, SKIN_FRAME_EDGE_TOP, SKIN_NONE, SKIN_FRAME_EDGE_LEFT, SKIN_FRAME_EDGE_RIGHT, SKIN_NONE, SKIN_FRAME_EDGE_BOTTOM, SKIN_NONE, 0);
+	InsertChild(Border);
+	SetChildArea(Border, TRect(0, 0, 92, 92));
+	TFont NameFont = SkinProperties().Dialog.TextFont;
+	NameFont.Alignment = CENTER_ALIGN;
+	NameLabel = new TLabel(0, 0, 84, 12, NameFont, "", true);
+	TBorder *NameBorder = new TBorder(NameLabel, SKIN_NONE, SKIN_FRAME_EDGE_TOP, SKIN_NONE, SKIN_FRAME_EDGE_LEFT, SKIN_FRAME_EDGE_RIGHT, SKIN_NONE, SKIN_FRAME_EDGE_BOTTOM, SKIN_NONE, 0);
+	InsertChild(NameBorder);
+	SetChildArea(NameBorder, TRect(0, 96, 92, 20));
+	TTextButton *PrevButton = new TTextButton(0, 0, "Prev.", TCallback(this, EVENT_OUTFIT_PREV), nullptr);
+	InsertChild(PrevButton);
+	SetChildPosition(PrevButton, 0, 120);
+	TTextButton *NextButton = new TTextButton(0, 0, "Next", TCallback(this, EVENT_OUTFIT_NEXT), nullptr);
+	InsertChild(NextButton);
+	SetChildPosition(NextButton, 49, 120);
+	PartGroup.reset(new TRadioButtonGroup);
+	const std::array<const char *, 4> PartNames{"Head", "Primary", "Secondary", "Detail"};
+	for (int i = 0; i < 4; i++) {
+		PartButtons[i] = new TTextButton(0, 0, PartNames[static_cast<std::size_t>(i)], TCallback(this, i + EVENT_OUTFIT_PART), nullptr);
+		InsertChild(PartButtons[i]);
+		SetChildPosition(PartButtons[i], 105, i * 24);
+		PartButtons[i]->SetRadioButtonGroup(PartGroup.get());
+	}
+	ColorGroup.reset(new TRadioButtonGroup);
+	for (int i = 0; i < 133; i++) {
+		ColorButtons[i] = new TColorButton(0, 0, OutfitColor(i), SKIN_COLOR_BUTTON_UP, SKIN_COLOR_BUTTON_DOWN, TCallback(this, i + EVENT_OUTFIT_COLOR), nullptr);
+		ColorButtons[i]->SetRadioButtonGroup(ColorGroup.get());
+		InsertChild(ColorButtons[i]);
+		SetChildPosition(ColorButtons[i], 167, 0);
+		ColorButtons[i]->SetPosition(i % 19 * SkinProperties().OutfitDialogColorColumnWidth + ColorButtons[i]->OffsetX,
+			i / 19 * SkinProperties().OutfitDialogColorRowHeight + ColorButtons[i]->OffsetY);
+	}
+	for (std::size_t i = 0; i < AddonBoxes.size(); i++) {
+		TFixedString<8> Caption;
+		Caption.Format("Addon {}", i + 1);
+		AddonBoxes[i] = new TCheckBox(Caption);
+		InsertChild(AddonBoxes[i]);
+		SetChildArea(AddonBoxes[i], TRect(0, 153 + static_cast<int>(i) * 26, 92, 22));
+	}
+	TLabel *Label = new TLabel(SkinProperties().Dialog.TextFont, TextSelectOutfit800);
+	InsertChild(Label);
+	SetChildPosition(Label, 105, 105);
+	PartGroup->Selected = PartButtons[0];
+	HandleEvent(EVENT_OUTFIT_PART);
+	ShowListOutfit(Addons);
+	Arrange(); // the children's frames (the addon boxes') at their sizes
+}
+
+// Patella-Plus: the list's outfit ListIndex, its name and the addon boxes it may wear, checked by Addons.
+void TOutfitDialog::ShowListOutfit(int Addons)
+{
+	const std::size_t Index = static_cast<std::size_t>(ListIndex);
+	Outfit = ListTypes[Index];
+	OutfitIcon->SetOutfit(Outfit);
+	NameLabel->SetText(ListNames[Index].c_str(), false);
+	for (std::size_t i = 0; i < AddonBoxes.size(); i++) {
+		const bool Available = (ListAddons[Index] & AddonMask(Outfit) & (1 << i)) != 0;
+		AddonBoxes[i]->SetEnabled(Available);
+		AddonBoxes[i]->SetChecked(Available && (Addons & (1 << i)) != 0);
+	}
+	OutfitIcon->SetAddons(GetAddons());
+	OutfitIcon->Arrange();
+}
+
+int TOutfitDialog::GetAddons() const
+{
+	int Addons = 0;
+	for (std::size_t i = 0; i < AddonBoxes.size(); i++)
+		if (AddonBoxes[i] != nullptr && AddonBoxes[i]->IsChecked())
+			Addons |= 1 << i;
+	return Addons;
+}
+
+// Patella-Plus: the icon wears the addons checked.
+void TOutfitDialog::Draw(int Surface, int x, int y)
+{
+	if (!ListTypes.empty())
+		OutfitIcon->SetAddons(GetAddons());
+	TWindow::Draw(Surface, x, y);
+}
+
 // A part button selects the colour button of its colour; the loop runs
 // over 216 colours and reads past the 133 buttons (into the members
 // after them) when a part has a higher colour (kept).
@@ -1228,6 +1535,10 @@ void TOutfitDialog::HandleEvent(int Event)
 		Colors[Part] = Event - EVENT_OUTFIT_COLOR;
 		OutfitIcon->SetColor(Part + 1, Colors[Part]);
 		OutfitIcon->Arrange();
+	} else if ((Event == EVENT_OUTFIT_NEXT || Event == EVENT_OUTFIT_PREV) && !ListTypes.empty()) {
+		const int Count = static_cast<int>(ListTypes.size());
+		ListIndex = (ListIndex + (Event == EVENT_OUTFIT_NEXT ? 1 : Count - 1)) % Count;
+		ShowListOutfit(GetAddons());
 	} else if (Event == EVENT_OUTFIT_NEXT) {
 		Outfit++;
 		if (Outfit > LastOutfit)
@@ -1235,11 +1546,159 @@ void TOutfitDialog::HandleEvent(int Event)
 		OutfitIcon->SetOutfit(Outfit);
 		OutfitIcon->Arrange();
 	} else if (Event == 1) {
-		Communication().SendOutfit(Outfit, Colors.data());
+		Communication().SendOutfit(Outfit, Colors.data(), GetAddons());
 		Interaction().SetActionState(ACTIONSTATE_NONE);
 	} else if (Event == EVENT_CANCEL) {
 		Interaction().SetActionState(ACTIONSTATE_NONE);
 	}
+}
+
+// --- TQuestLogDialog, TQuestLineDialog, TDeathDialog (Patella-Plus) ------------------
+
+namespace {
+constexpr int EVENT_QUEST_SELECT = 11; // a quest or a mission selected (8.00's event 0xb)
+} // namespace
+
+// Tibia.exe 8.00 FUN_0048b130: 300x268, the list all of it (its layout, FUN_004a86c0); SelectedQuest is selected again.
+TQuestLogDialog::TQuestLogDialog(int _SelectedQuest)
+{
+	SelectedQuest = _SelectedQuest;
+	ShownChanges = Communication().QuestLogChanges;
+	TComponent::SetSize(300, 268);
+	ListBox = new TListBox(TCallback(this, EVENT_QUEST_SELECT), NoCallback);
+	InsertChild(ListBox);
+	SetChildArea(ListBox, TRect(0, 0, 0, 268));
+	Fill();
+	Arrange();
+}
+
+// The kept quests, " (completed)" after the finished ones (Tibia.exe 8.00 FUN_0047f4c0), the selected one again.
+void TQuestLogDialog::Fill()
+{
+	ListBox->Clear();
+	const std::vector<TQuestEntry> &Quests = Communication().QuestLog;
+	for (std::size_t i = 0; i < Quests.size(); i++) {
+		TFixedString<80> Line;
+		Line.Format("{}{}", Quests[i].Name, Quests[i].Completed ? " (completed)" : "");
+		ListBox->AddLine(Line);
+		if (Quests[i].ID == SelectedQuest)
+			ListBox->SetSelection(static_cast<int>(i));
+	}
+}
+
+void TQuestLogDialog::Draw(int Surface, int x, int y)
+{
+	if (ShownChanges != Communication().QuestLogChanges) {
+		ShownChanges = Communication().QuestLogChanges;
+		Fill();
+	}
+	TWindow::Draw(Surface, x, y);
+}
+
+// Show (1) asks for the selected quest's missions and opens them; Close (2) closes (Tibia.exe 8.00 FUN_0047fa10).
+void TQuestLogDialog::HandleEvent(int Event)
+{
+	if (Event == EVENT_QUEST_SELECT) {
+		const int Selected = ListBox->GetSelection();
+		const std::vector<TQuestEntry> &Quests = Communication().QuestLog;
+		if (Selected >= 0 && Selected < static_cast<int>(Quests.size()))
+			SelectedQuest = Quests[static_cast<std::size_t>(Selected)].ID;
+		return;
+	}
+	if (Event == 1) {
+		if (SelectedQuest < 0)
+			return;
+		Interaction().SetActionState(ACTIONSTATE_NONE);
+		Communication().SendRequestQuestLine(SelectedQuest);
+		Interaction().AddMessage(MESSAGE_QUEST_LINE_DIALOG, SelectedQuest, 0);
+		return;
+	}
+	Interaction().SetActionState(ACTIONSTATE_NONE);
+}
+
+// Tibia.exe 8.00 FUN_0048b3a0: 300x258, the quest's name, the missions and the selected one's description (its layout,
+// FUN_004a86c0).
+TQuestLineDialog::TQuestLineDialog(int _QuestID)
+{
+	QuestID = _QuestID;
+	ShownChanges = Communication().QuestLineChanges;
+	TComponent::SetSize(300, 258);
+	const char *Name = "";
+	for (const TQuestEntry &Quest : Communication().QuestLog)
+		if (Quest.ID == QuestID)
+			Name = Quest.Name;
+	NameLabel = new TLabel(0, 0, SkinProperties().Dialog.TextFont, Name);
+	InsertChild(NameLabel);
+	SetChildArea(NameLabel, TRect(0, 0, 0, 14));
+	ListBox = new TListBox(TCallback(this, EVENT_QUEST_SELECT), NoCallback);
+	InsertChild(ListBox);
+	SetChildArea(ListBox, TRect(0, 18, 0, 118));
+	Description = new TEditText(200, true);
+	InsertChild(Description);
+	SetChildArea(Description, TRect(0, 140, 0, 118));
+	Fill();
+	Arrange();
+}
+
+// The kept missions, if they are this quest's (Tibia.exe 8.00 FUN_00480240).
+void TQuestLineDialog::Fill()
+{
+	ListBox->Clear();
+	Description->SetText("", false);
+	if (Communication().QuestLineID != QuestID)
+		return;
+	for (const TMissionEntry &Mission : Communication().QuestLine)
+		ListBox->AddLine(Mission.Name);
+}
+
+void TQuestLineDialog::Draw(int Surface, int x, int y)
+{
+	if (ShownChanges != Communication().QuestLineChanges) {
+		ShownChanges = Communication().QuestLineChanges;
+		Fill();
+	}
+	TWindow::Draw(Surface, x, y);
+}
+
+// A mission selected shows its description; Close (1) goes back to the quest log with this quest selected (Tibia.exe
+// 8.00 FUN_004806f0).
+void TQuestLineDialog::HandleEvent(int Event)
+{
+	if (Event == EVENT_QUEST_SELECT) {
+		const int Selected = ListBox->GetSelection();
+		const std::vector<TMissionEntry> &Missions = Communication().QuestLine;
+		if (Communication().QuestLineID == QuestID && Selected >= 0 && Selected < static_cast<int>(Missions.size()))
+			Description->SetText(Missions[static_cast<std::size_t>(Selected)].Description, false);
+		return;
+	}
+	Interaction().SetActionState(ACTIONSTATE_NONE);
+	Interaction().AddMessage(MESSAGE_QUEST_LOG_DIALOG, QuestID, 0);
+}
+
+TDeathDialog::TDeathDialog()
+{
+	TLabel *Label = new TLabel(0, 0, SkinProperties().Dialog.TextFont,
+		"Alas! Brave adventurer, you have met a sad fate.\nBut do not despair, for the gods will bring you back\ninto the world in exchange for a small sacrifice.\n\nSimply click on 'Ok' to resume your journeys in Tibia!"); // 8.00's
+	InsertChild(Label);
+	Fit(false);
+}
+
+// Ok logs the character in again once the connection is gone (Control.cpp's reconnect); Cancel only leaves the game.
+void TDeathDialog::HandleEvent(int Event)
+{
+	Interaction().SetActionState(ACTIONSTATE_NONE);
+	const bool Again = Event == 1;
+	if (Session().GetConnectionState() == CONNECTION_OFFLINE) {
+		if (Again) {
+			Interaction().AddMessage(MESSAGE_CONNECT_GAME_SERVER, 0, 0);
+			Interaction().AddMessage(MESSAGE_CONNECTING_GAME_DIALOG, 0, 0);
+		}
+		return;
+	}
+	::Network().Reconnect = Again;
+	::Network().ReconnectTimeout = GetMilliseconds() + 5000;
+	::Network().Disconnect(true);
+	GUI().ConnectionClosed();
 }
 
 // --- TTextDialog ----------------------------------------------------------------
@@ -1252,12 +1711,18 @@ TTextDialog::TTextDialog(int MaximumLength, const char *Text, uint32 _ObjectNumb
 	PATELLA_ASSERT(Text!=nullptr);
 	ObjectNumber = _ObjectNumber;
 	Obj = _Obj;
-	TComponent::SetSize(SkinProperties().TextDialogWidth, SkinProperties().TextDialogHeight);
+	// Patella-Plus: 8.00's description is 14 pixels taller (the writer and the date), the text below it.
+	const int Extra = Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 ? 14 : 0;
+	TRect TextArea = SkinProperties().TextDialogText;
+	TextArea.y += Extra;
+	TRect DescriptionArea = SkinProperties().TextDialogDescription;
+	DescriptionArea.height += Extra;
+	TComponent::SetSize(SkinProperties().TextDialogWidth, SkinProperties().TextDialogHeight + Extra);
 	const bool ReadOnly = !ObjectTypes().GetObjectFlag(Obj, WRITE)
 		&& !(ObjectTypes().GetObjectFlag(Obj, WRITEONCE) && strlen(Text) == 0);
 	EditText = new TEditText(MaximumLength, ReadOnly);
 	InsertChild(EditText);
-	SetChildArea(EditText, SkinProperties().TextDialogText);
+	SetChildArea(EditText, TextArea);
 	EditText->SetActive(true);
 	EditText->SetText(Text, ReadOnly);
 	ObjectIcon = new TObjectIcon(Obj, &SkinProperties().TextDialogObjectHighlight, false);
@@ -1266,7 +1731,7 @@ TTextDialog::TTextDialog(int MaximumLength, const char *Text, uint32 _ObjectNumb
 	if (Description != nullptr) {
 		TLabel *Label = new TLabel(SkinProperties().Dialog.TextFont, Description);
 		InsertChild(Label);
-		SetChildArea(Label, SkinProperties().TextDialogDescription);
+		SetChildArea(Label, DescriptionArea);
 	}
 	Arrange();
 }
@@ -1940,7 +2405,9 @@ THelpDialog::THelpDialog(void (*_OpenURL)(const char *URL))
 	OpenURL = _OpenURL;
 	TComponent::SetSize(SkinProperties().HelpDialog.Width, SkinProperties().HelpDialog.Height);
 	TTextButton *Button = new TTextButton(0, 0, "Client Help", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_HELP_MODE), nullptr);
-	TLabel *Label = new TLabel(SkinProperties().Dialog.TextFont, TextClientInfo);
+	// Patella-Plus: 8.00's two texts have no full stop.
+	const bool Texts800 = Preferences().GetClientVersion() == patella::CLIENT_VERSION_800;
+	TLabel *Label = new TLabel(SkinProperties().Dialog.TextFont, Texts800 ? "Click here to get\ninfo on the client" : TextClientInfo);
 	InsertChild(Button);
 	SetChildPosition(Button, SkinProperties().HelpDialog.ClientHelpButton.x, SkinProperties().HelpDialog.ClientHelpButton.y);
 	InsertChild(Label);
@@ -1970,7 +2437,7 @@ THelpDialog::THelpDialog(void (*_OpenURL)(const char *URL))
 	InsertChild(Label);
 	SetChildPosition(Label, SkinProperties().HelpDialog.ManualLabel.x, SkinProperties().HelpDialog.ManualLabel.y);
 	Button = new TTextButton(0, 0, "FAQ", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_FAQ), nullptr);
-	Label = new TLabel(SkinProperties().Dialog.TextFont, TextReadFAQ);
+	Label = new TLabel(SkinProperties().Dialog.TextFont, Texts800 ? "Read the FAQ on\nthe website" : TextReadFAQ);
 	InsertChild(Button);
 	SetChildPosition(Button, SkinProperties().HelpDialog.FAQButton.x, SkinProperties().HelpDialog.FAQButton.y);
 	InsertChild(Label);
@@ -2328,7 +2795,11 @@ void TEditMarkDialog::HandleEvent(int Event)
 // position.
 TOptionsDialog::TOptionsDialog()
 {
-	TComponent::SetSize(SkinProperties().OptionsDialog.Width, SkinProperties().OptionsDialog.Height);
+	// Patella-Plus: 8.00 has no Network row (Tibia.exe 8.00 FUN_00483a20): the rows below it, the separator and the
+	// body are a row shorter.
+	const bool Network = Preferences().GetClientVersion() != patella::CLIENT_VERSION_800;
+	const int Shift = Network ? 0 : SkinProperties().OptionsDialog.NetworkButton.y - SkinProperties().OptionsDialog.ConsoleButton.y;
+	TComponent::SetSize(SkinProperties().OptionsDialog.Width, SkinProperties().OptionsDialog.Height - Shift);
 	TTextButton *Button = new TTextButton(0, 0, "General", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_OPTIONS_GENERAL), nullptr);
 	TLabel *Label = new TLabel(SkinProperties().Dialog.TextFont, TextChangeGeneralOptions);
 	InsertChild(Button);
@@ -2347,27 +2818,31 @@ TOptionsDialog::TOptionsDialog()
 	SetChildPosition(Button, SkinProperties().OptionsDialog.ConsoleButton.x, SkinProperties().OptionsDialog.ConsoleButton.y);
 	InsertChild(Label);
 	SetChildPosition(Label, SkinProperties().OptionsDialog.ConsoleLabel.x, SkinProperties().OptionsDialog.ConsoleLabel.y);
-	Button = new TTextButton(0, 0, "Network", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_OPTIONS_NETWORK), nullptr);
-	Label = new TLabel(0, 0, SkinProperties().Dialog.TextFont, TextChangeNetworkSettings);
-	InsertChild(Button);
-	SetChildPosition(Button, SkinProperties().OptionsDialog.NetworkButton.x, SkinProperties().OptionsDialog.NetworkButton.y);
-	InsertChild(Label);
-	SetChildPosition(Label, SkinProperties().OptionsDialog.NetworkLabel.x, SkinProperties().OptionsDialog.NetworkLabel.y);
+	if (Network) {
+		Button = new TTextButton(0, 0, "Network", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_OPTIONS_NETWORK), nullptr);
+		Label = new TLabel(0, 0, SkinProperties().Dialog.TextFont, TextChangeNetworkSettings);
+		InsertChild(Button);
+		SetChildPosition(Button, SkinProperties().OptionsDialog.NetworkButton.x, SkinProperties().OptionsDialog.NetworkButton.y);
+		InsertChild(Label);
+		SetChildPosition(Label, SkinProperties().OptionsDialog.NetworkLabel.x, SkinProperties().OptionsDialog.NetworkLabel.y);
+	}
 	Button = new TTextButton(0, 0, "Hotkeys", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_OPTIONS_HOTKEYS), nullptr);
 	Label = new TLabel(SkinProperties().Dialog.TextFont, TextEditHotkeys);
 	InsertChild(Button);
-	SetChildPosition(Button, SkinProperties().OptionsDialog.HotkeysButton.x, SkinProperties().OptionsDialog.HotkeysButton.y);
+	SetChildPosition(Button, SkinProperties().OptionsDialog.HotkeysButton.x, SkinProperties().OptionsDialog.HotkeysButton.y - Shift);
 	InsertChild(Label);
-	SetChildPosition(Label, SkinProperties().OptionsDialog.HotkeysLabel.x, SkinProperties().OptionsDialog.HotkeysLabel.y);
+	SetChildPosition(Label, SkinProperties().OptionsDialog.HotkeysLabel.x, SkinProperties().OptionsDialog.HotkeysLabel.y - Shift);
 	Button = new TTextButton(0, 0, "Motd", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_OPTIONS_MOTD), nullptr);
 	Label = new TLabel(0, 0, SkinProperties().Dialog.TextFont, TextShowMotD);
 	InsertChild(Button);
-	SetChildPosition(Button, SkinProperties().OptionsDialog.MotdButton.x, SkinProperties().OptionsDialog.MotdButton.y);
+	SetChildPosition(Button, SkinProperties().OptionsDialog.MotdButton.x, SkinProperties().OptionsDialog.MotdButton.y - Shift);
 	InsertChild(Label);
-	SetChildPosition(Label, SkinProperties().OptionsDialog.MotdLabel.x, SkinProperties().OptionsDialog.MotdLabel.y);
+	SetChildPosition(Label, SkinProperties().OptionsDialog.MotdLabel.x, SkinProperties().OptionsDialog.MotdLabel.y - Shift);
 	TSeparator *Separator = new TSeparator(true);
 	InsertChild(Separator);
-	SetChildArea(Separator, SkinProperties().OptionsDialog.Separator);
+	TRect SeparatorArea = SkinProperties().OptionsDialog.Separator;
+	SeparatorArea.y -= Shift;
+	SetChildArea(Separator, SeparatorArea);
 	Arrange();
 }
 
@@ -2423,30 +2898,33 @@ void TOptionsDialog::HandleEvent(int Event)
 TGeneralOptionsDialog::TGeneralOptionsDialog(void (*_OpenURL)(const char *URL))
 {
 	OpenURL = _OpenURL;
-	// Patella-Plus: Drag Full Stacks is a sixth row below the original five, one row's pitch further down. The body
-	// grows by that pitch, and TDialog fits itself and its bottom-anchored buttons around the body. The options a
+	// Patella-Plus: Drag Full Stacks and Continuous Key Walking are a sixth and a seventh row below the original five,
+	// a row's pitch apart. The body grows by those pitches, and TDialog fits itself and its bottom-anchored buttons around the body. The options a
 	// developer forced (BuildConfig.h) have no box: the rows below move up and the body shrinks by a pitch each.
 	using namespace patella::buildconfig;
 	const int RowPitch = SkinProperties().GeneralOptionsDialogAutoChaseOff.y - SkinProperties().GeneralOptionsDialogClassicControl.y;
 	TRect DragFullStacksArea = SkinProperties().GeneralOptionsDialogTextualEffects;
 	DragFullStacksArea.y += RowPitch;
+	TRect HeldKeyWalkingArea = DragFullStacksArea;
+	HeldKeyWalkingArea.y += RowPitch;
 	ClassicControl = NewOptionCheckBox(patella::buildtexts::ClassicControlLabel, OptionClassicControl);
 	AutoChaseOff = NewOptionCheckBox("Auto Chase Off", OptionAutoChaseOff);
 	ShowHints = NewOptionCheckBox("Show Hints", OptionShowNewHints);
 	CreatureNames = NewOptionCheckBox("Show Names of Creatures", OptionCreatureInfo);
 	TextualEffects = NewOptionCheckBox("Show Textual Effects", OptionTextualEffects);
 	DragFullStacks = NewOptionCheckBox("Drag Full Stacks", OptionDragFullStacks);
+	HeldKeyWalking = NewOptionCheckBox("Continuous Key Walking", OptionHeldKeyWalking);
 	// SetChildArea needs the dialog's size: the full one first, the forced options' rows taken off below.
-	TComponent::SetSize(SkinProperties().GeneralOptionsDialogWidth, SkinProperties().GeneralOptionsDialogHeight + RowPitch);
+	TComponent::SetSize(SkinProperties().GeneralOptionsDialogWidth, SkinProperties().GeneralOptionsDialogHeight + 2 * RowPitch);
 	const int EmptyRows = PlaceOptionRows(*this,
-		std::array<TOptionRow, 6>{{{ClassicControl, false}, {AutoChaseOff, false},
+		std::array<TOptionRow, 7>{{{ClassicControl, false}, {AutoChaseOff, false},
 			{ShowHints, false}, {CreatureNames, false},
-			{TextualEffects, false}, {DragFullStacks, false}}},
-		std::array<TRect, 6>{SkinProperties().GeneralOptionsDialogClassicControl, SkinProperties().GeneralOptionsDialogAutoChaseOff,
+			{TextualEffects, false}, {DragFullStacks, false}, {HeldKeyWalking, false}}},
+		std::array<TRect, 7>{SkinProperties().GeneralOptionsDialogClassicControl, SkinProperties().GeneralOptionsDialogAutoChaseOff,
 			SkinProperties().GeneralOptionsDialogShowHints, SkinProperties().GeneralOptionsDialogCreatureNames,
-			SkinProperties().GeneralOptionsDialogTextualEffects, DragFullStacksArea});
+			SkinProperties().GeneralOptionsDialogTextualEffects, DragFullStacksArea, HeldKeyWalkingArea});
 	TComponent::SetSize(SkinProperties().GeneralOptionsDialogWidth,
-		SkinProperties().GeneralOptionsDialogHeight + RowPitch - EmptyRows * RowPitch);
+		SkinProperties().GeneralOptionsDialogHeight + 2 * RowPitch - EmptyRows * RowPitch);
 	if (ClassicControl != nullptr)
 		ClassicControl->SetChecked(Preferences().GetClassicControl());
 	if (AutoChaseOff != nullptr)
@@ -2459,6 +2937,8 @@ TGeneralOptionsDialog::TGeneralOptionsDialog(void (*_OpenURL)(const char *URL))
 		TextualEffects->SetChecked(Preferences().GetTextualEffects());
 	if (DragFullStacks != nullptr)
 		DragFullStacks->SetChecked(Preferences().GetDragFullStacks());
+	if (HeldKeyWalking != nullptr)
+		HeldKeyWalking->SetChecked(Preferences().GetHeldKeyWalking());
 	Arrange();
 }
 
@@ -2480,6 +2960,8 @@ void TGeneralOptionsDialog::HandleEvent(int Event)
 			Preferences().SetTextualEffects(TextualEffects->IsChecked());
 		if (DragFullStacks != nullptr)
 			Preferences().SetDragFullStacks(DragFullStacks->IsChecked());
+		if (HeldKeyWalking != nullptr)
+			Preferences().SetHeldKeyWalking(HeldKeyWalking->IsChecked());
 		Interaction().SetActionState(ACTIONSTATE_NONE);
 		break;
 	case EVENT_CANCEL:
@@ -2604,22 +3086,35 @@ TAdvancedGraphicsDialog::TAdvancedGraphicsDialog(void (*_OpenURL)(const char *UR
 	// options a developer forced (BuildConfig.h) have no box: the rows below, the bar and its texts move up a pitch each.
 	using namespace patella::buildconfig;
 	const int Pitch = SkinProperties().AdvancedGraphicsDialog.NoStretching.y - SkinProperties().AdvancedGraphicsDialog.LightEffects.y;
-	TRect AntialiasingArea = SkinProperties().AdvancedGraphicsDialog.WindowsMousepointer;
+	// Patella-Plus: 8.00's "Set ambient light" text and bar (Tibia.exe 8.00 FUN_004857d0) are above the rows, which
+	// move 40 pixels down; the frame rate's texts and bar 33, the body 29 (its layout, FUN_004a86c0).
+	const bool Ambient = Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 && !patella::buildconfig::IsForced(OptionAmbientLight);
+	AmbientShift = Ambient ? 40 : 0;
+	const int AmbientBodyShift = Ambient ? 29 : 0;
+	const int AmbientFramerateShift = Ambient ? 33 : 0;
+	TRect LightEffectsArea = SkinProperties().AdvancedGraphicsDialog.LightEffects;
+	TRect NoStretchingArea = SkinProperties().AdvancedGraphicsDialog.NoStretching;
+	TRect MousepointerArea = SkinProperties().AdvancedGraphicsDialog.WindowsMousepointer;
+	LightEffectsArea.y += AmbientShift;
+	NoStretchingArea.y += AmbientShift;
+	MousepointerArea.y += AmbientShift;
+	TRect AntialiasingArea = MousepointerArea;
 	AntialiasingArea.y += Pitch;
 	LightEffects = NewOptionCheckBox("Show Light Effects", OptionLightEffects);
-	NoStretching = NewOptionCheckBox("Don't stretch/shrink the Map", OptionNoStretching);
+	NoStretching = NewOptionCheckBox(Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 ? "Don't Stretch/Shrink Game Window" : "Don't stretch/shrink the Map", OptionNoStretching); // 8.00's, 7.72's
 	Antialiasing = NewOptionCheckBox("Anti-aliasing", OptionAntialiasing);
 	WindowsMousepointer = NewOptionCheckBox("Windows Mouse Pointer", OptionWindowsMousepointer);
 	// SetChildArea needs the dialog's size: the full one first, the forced options' rows taken off below.
-	TComponent::SetSize(SkinProperties().AdvancedGraphicsDialog.Width, SkinProperties().AdvancedGraphicsDialog.Height + Pitch);
+	// Patella-Plus: 8.00's is 230 wide (Tibia.exe 8.00 FUN_004a86c0's DAT_006162e8), for its longer stretch text.
+	const int Width = Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 ? 230 : SkinProperties().AdvancedGraphicsDialog.Width;
+	TComponent::SetSize(Width, SkinProperties().AdvancedGraphicsDialog.Height + Pitch + AmbientBodyShift);
 	// Light needs a surface that shades rectangles; without one its box is greyed, as the original's.
 	const int EmptyRows = PlaceOptionRows(*this,
 		std::array<TOptionRow, 4>{{{LightEffects, !GraphicsEngine().GetSurface()->CanShadeRectangles()},
 			{NoStretching, false}, {WindowsMousepointer, false},
 			{Antialiasing, false}}},
-		std::array<TRect, 4>{SkinProperties().AdvancedGraphicsDialog.LightEffects, SkinProperties().AdvancedGraphicsDialog.NoStretching,
-			SkinProperties().AdvancedGraphicsDialog.WindowsMousepointer, AntialiasingArea});
-	RowPitch = Pitch - EmptyRows * Pitch;
+		std::array<TRect, 4>{LightEffectsArea, NoStretchingArea, MousepointerArea, AntialiasingArea});
+	RowPitch = Pitch - EmptyRows * Pitch + AmbientFramerateShift;
 	TRect FramerateArea = SkinProperties().AdvancedGraphicsDialog.Framerate;
 	FramerateArea.y += RowPitch;
 	Framerate = new THorizontalScrollBar(10, 201, 10, 11, 1, TCallback(this, EVENT_FRAMERATE));
@@ -2629,7 +3124,7 @@ TAdvancedGraphicsDialog::TAdvancedGraphicsDialog(void (*_OpenURL)(const char *UR
 	// a longer device name is shortened, the whole one is its help.
 	DeviceLabelName[0] = 0;
 	DeviceLabel = new TLabel(SkinProperties().AdvancedGraphicsDialog.DeviceLabel.x, SkinProperties().AdvancedGraphicsDialog.DeviceLabel.y,
-		SkinProperties().AdvancedGraphicsDialog.Width - SkinProperties().AdvancedGraphicsDialog.DeviceLabel.x,
+		Width - SkinProperties().AdvancedGraphicsDialog.DeviceLabel.x,
 		Graphics().GetFontLineHeight(SkinProperties().Dialog.TextFont.FontNumber), SkinProperties().Dialog.TextFont,
 		TextSelectDevice, true);
 	TLabel *Label = DeviceLabel;
@@ -2647,8 +3142,14 @@ TAdvancedGraphicsDialog::TAdvancedGraphicsDialog(void (*_OpenURL)(const char *UR
 	InsertChild(GpuButton);
 	InsertChild(CpuButton);
 	InsertChild(Framerate);
-	TComponent::SetSize(SkinProperties().AdvancedGraphicsDialog.Width, SkinProperties().AdvancedGraphicsDialog.Height + RowPitch);
+	TComponent::SetSize(Width, SkinProperties().AdvancedGraphicsDialog.Height + RowPitch - AmbientFramerateShift + AmbientBodyShift);
 	SetChildArea(Framerate, FramerateArea);
+	if (Ambient) {
+		AmbientLight = new THorizontalScrollBar(0, 128, Preferences().GetAmbientLight(), 8, 1, NoCallback);
+		InsertChild(AmbientLight);
+		SetChildArea(AmbientLight, TRect(0, 66, 0, 12));
+		AmbientLight->Range->SetValue(Preferences().GetAmbientLight());
+	}
 	if (LightEffects != nullptr)
 		LightEffects->SetChecked(Preferences().GetLightEffects());
 	if (NoStretching != nullptr)
@@ -2709,6 +3210,10 @@ void TAdvancedGraphicsDialog::Draw(int Surface, int x, int y)
 {
 	TWindow::Draw(Surface, x, y);
 	TFixedString<612> Text;
+	if (AmbientLight != nullptr) {
+		Text.Format("Set ambient light: {} %", AmbientLight->Range->Value * 100 / 128);
+		Graphics().PrintFormattedText(Surface, x, 51 + y, SkinProperties().Dialog.TextFont, Text);
+	}
 	if (Framerate->Range->Value < 201)
 		Text.Format("Adjust framerate limit: {}", Framerate->Range->Value);
 	else
@@ -2738,6 +3243,8 @@ void TAdvancedGraphicsDialog::HandleEvent(int Event)
 			Preferences().SetLightEffects(LightEffects->IsChecked());
 		if (Antialiasing != nullptr)
 			Preferences().SetAntialiasing(Antialiasing->IsChecked());
+		if (AmbientLight != nullptr)
+			Preferences().SetAmbientLight(AmbientLight->Range->Value);
 		Preferences().SetConfineFramerate(Framerate->Range->Value);
 		GraphicsEngine().GetSurface()->SetFramerateLimit(Preferences().GetConfineFramerate());
 		if (Rearrange)
@@ -2766,18 +3273,40 @@ TConsoleOptionsDialog::TConsoleOptionsDialog(void (*_OpenURL)(const char *URL))
 	InfoMessages = NewOptionCheckBox("Show Info Messages in Console", OptionInfoMessages);
 	EventMessages = NewOptionCheckBox("Show Event Messages in Console", OptionEventMessages);
 	StatusMessages = NewOptionCheckBox("Show Status Messages in Console", OptionStatusMessages);
-	TimeStamps = NewOptionCheckBox("Show Timestamp in Console", OptionTimeStamps);
-	PrivateMessages = NewOptionCheckBox("Show Private Messages in Game Window", OptionPrivateMessages);
-	// SetChildArea needs the dialog's size: the full one first, the forced options' rows taken off below.
-	TComponent::SetSize(SkinProperties().ConsoleOptionsDialogWidth, SkinProperties().ConsoleOptionsDialogHeight);
-	const int EmptyRows = PlaceOptionRows(*this,
-		std::array<TOptionRow, 5>{{{InfoMessages, false}, {EventMessages, false},
-			{StatusMessages, false}, {TimeStamps, false},
-			{PrivateMessages, false}}},
-		std::array<TRect, 5>{SkinProperties().ConsoleOptionsDialogInfoMessages, SkinProperties().ConsoleOptionsDialogEventMessages,
-			SkinProperties().ConsoleOptionsDialogStatusMessages, SkinProperties().ConsoleOptionsDialogTimeStamps,
-			SkinProperties().ConsoleOptionsDialogPrivateMessages});
-	TComponent::SetSize(SkinProperties().ConsoleOptionsDialogWidth, SkinProperties().ConsoleOptionsDialogHeight - EmptyRows * RowPitch);
+	int EmptyRows = 0;
+	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800) {
+		// Patella-Plus: 8.00's (Tibia.exe 8.00 FUN_004865f0): "Timestamps", and the speaker levels before the last row.
+		TimeStamps = NewOptionCheckBox("Show Timestamps in Console", OptionTimeStamps);
+		LevelsInConsole = NewOptionCheckBox("Show Levels in Console", OptionLevelsInConsole);
+		PrivateMessages = NewOptionCheckBox("Show Private Messages in Game Window", OptionPrivateMessages);
+		const int Height = SkinProperties().ConsoleOptionsDialogHeight + RowPitch;
+		TRect LevelsRow = SkinProperties().ConsoleOptionsDialogPrivateMessages;
+		TRect PrivateRow = LevelsRow;
+		PrivateRow.y += RowPitch;
+		TComponent::SetSize(SkinProperties().ConsoleOptionsDialogWidth, Height);
+		EmptyRows = PlaceOptionRows(*this,
+			std::array<TOptionRow, 6>{{{InfoMessages, false}, {EventMessages, false}, {StatusMessages, false},
+				{TimeStamps, false}, {LevelsInConsole, false}, {PrivateMessages, false}}},
+			std::array<TRect, 6>{SkinProperties().ConsoleOptionsDialogInfoMessages, SkinProperties().ConsoleOptionsDialogEventMessages,
+				SkinProperties().ConsoleOptionsDialogStatusMessages, SkinProperties().ConsoleOptionsDialogTimeStamps, LevelsRow,
+				PrivateRow});
+		TComponent::SetSize(SkinProperties().ConsoleOptionsDialogWidth, Height - EmptyRows * RowPitch);
+	} else {
+		TimeStamps = NewOptionCheckBox("Show Timestamp in Console", OptionTimeStamps);
+		PrivateMessages = NewOptionCheckBox("Show Private Messages in Game Window", OptionPrivateMessages);
+		// SetChildArea needs the dialog's size: the full one first, the forced options' rows taken off below.
+		TComponent::SetSize(SkinProperties().ConsoleOptionsDialogWidth, SkinProperties().ConsoleOptionsDialogHeight);
+		EmptyRows = PlaceOptionRows(*this,
+			std::array<TOptionRow, 5>{{{InfoMessages, false}, {EventMessages, false},
+				{StatusMessages, false}, {TimeStamps, false},
+				{PrivateMessages, false}}},
+			std::array<TRect, 5>{SkinProperties().ConsoleOptionsDialogInfoMessages, SkinProperties().ConsoleOptionsDialogEventMessages,
+				SkinProperties().ConsoleOptionsDialogStatusMessages, SkinProperties().ConsoleOptionsDialogTimeStamps,
+				SkinProperties().ConsoleOptionsDialogPrivateMessages});
+		TComponent::SetSize(SkinProperties().ConsoleOptionsDialogWidth, SkinProperties().ConsoleOptionsDialogHeight - EmptyRows * RowPitch);
+	}
+	if (LevelsInConsole != nullptr)
+		LevelsInConsole->SetChecked(Preferences().GetLevelsInConsole());
 	if (InfoMessages != nullptr)
 		InfoMessages->SetChecked(Preferences().GetInfoMessages());
 	if (EventMessages != nullptr)
@@ -2803,6 +3332,8 @@ void TConsoleOptionsDialog::HandleEvent(int Event)
 			Preferences().SetStatusMessages(StatusMessages->IsChecked());
 		if (TimeStamps != nullptr)
 			Preferences().SetTimeStamps(TimeStamps->IsChecked());
+		if (LevelsInConsole != nullptr)
+			Preferences().SetLevelsInConsole(LevelsInConsole->IsChecked());
 		if (PrivateMessages != nullptr)
 			Preferences().SetPrivateMessages(PrivateMessages->IsChecked());
 		Talk().SetConsoleChanged();
@@ -2843,10 +3374,26 @@ void TNetworkOptionsDialog::HandleEvent(int Event)
 // --- THotkeyDialog -------------------------------------------------------------------
 
 // Every hotkey gets a line (271 characters at most) that UpdateLine
-// fills.
-THotkeyDialog::THotkeyDialog()
+// fills. Patella-Plus: 8.00's is 251x313 with an object below the text (Tibia.exe 8.00 FUN_0048ba30, its layout
+// FUN_004a86c0); ObjectType, when not 0, is the object picked for the hotkey whose Select Object was pressed.
+namespace {
+int PendingHotkeyObject = -1; // Patella-Plus: the hotkey whose object the player picks (8.00's DAT_006095b4)
+enum : int {
+	EVENT_HOTKEY_SELECT_OBJECT = 34,
+	EVENT_HOTKEY_CLEAR_OBJECT = 35,
+	EVENT_HOTKEY_USE_YOURSELF = 36,
+	EVENT_HOTKEY_USE_TARGET = 37,
+	EVENT_HOTKEY_USE_CROSSHAIRS = 38,
+};
+} // namespace
+
+THotkeyDialog::THotkeyDialog(int ObjectType, int ObjectData)
 {
-	TComponent::SetSize(SkinProperties().HotkeyDialogWidth, SkinProperties().HotkeyDialogHeight);
+	const bool Objects800 = Preferences().GetClientVersion() == patella::CLIENT_VERSION_800;
+	if (Objects800)
+		TComponent::SetSize(251, 313);
+	else
+		TComponent::SetSize(SkinProperties().HotkeyDialogWidth, SkinProperties().HotkeyDialogHeight);
 	TLabel *Label = new TLabel(0, 0, SkinProperties().Dialog.TextFont, TextAvailableHotkeys);
 	InsertChild(Label);
 	SetChildArea(Label, SkinProperties().HotkeyDialogListLabel);
@@ -2858,6 +3405,18 @@ THotkeyDialog::THotkeyDialog()
 	SetChildArea(ListBox, SkinProperties().HotkeyDialogList);
 	for (int i = 0; i < HOTKEYS; i++) {
 		Texts[i].Assign(Preferences().GetHotkey(i, &AutoSend[i]));
+		if (Objects800) {
+			std::array<int, 3> &Object = Objects[static_cast<std::size_t>(i)];
+			Preferences().GetHotkeyObject(i, &Object[0], &Object[1], &Object[2]);
+			if (Object[0] != 0 && !ObjectTypes().IsObjectType(Object[0])) // not in this Tibia.dat (Patella.ini's)
+				Object = {0, 0, 0};
+			if (i == PendingHotkeyObject && ObjectType > 0) {
+				Texts[i][0] = 0;
+				AutoSend[i] = false;
+				Object[0] = ObjectType;
+				Object[1] = ObjectTypes().GetObjectFlag(ObjectType, LIQUIDCONTAINER) ? ObjectData : 0;
+			}
+		}
 		ListBox->AddLine(271);
 		UpdateLine(i);
 	}
@@ -2868,24 +3427,115 @@ THotkeyDialog::THotkeyDialog()
 	InsertChild(AutoSendCheckBox);
 	SetChildArea(AutoSendCheckBox, SkinProperties().HotkeyDialogAutoSend);
 	Selected = -1;
+	if (Objects800) {
+		AutoSendCheckBox->SetChecked(false);
+		AutoSendCheckBox->SetEnabled(false);
+		Label = new TLabel(0, 0, SkinProperties().Dialog.TextFont, "Edit hotkey object:");
+		InsertChild(Label);
+		SetChildArea(Label, TRect(0, 211, 0, 14));
+		ObjectIcon = new TObjectIcon(TObject(), &SkinProperties().TextDialogObjectHighlight, false);
+		TBorder *Border = new TBorder(ObjectIcon, SKIN_NONE, SKIN_FRAME_EDGE_TOP, SKIN_NONE, SKIN_FRAME_EDGE_LEFT, SKIN_FRAME_EDGE_RIGHT, SKIN_NONE, SKIN_FRAME_EDGE_BOTTOM, SKIN_NONE, 9);
+		InsertChild(Border);
+		SetChildArea(Border, TRect(0, 226, 53, 53));
+		SelectButton = new TTextButton(0, 0, "Select Object", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_HOTKEY_SELECT_OBJECT), nullptr);
+		InsertChild(SelectButton);
+		SetChildPosition(SelectButton, 66, 226);
+		ClearButton = new TTextButton(0, 0, "Clear Object", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_HOTKEY_CLEAR_OBJECT), nullptr);
+		InsertChild(ClearButton);
+		SetChildPosition(ClearButton, 66, 259);
+		UseGroup.reset(new TRadioButtonGroup);
+		const std::array<const char *, 3> UseNames{"Use on yourself", "Use on target", "With crosshairs"};
+		const std::array<int, 3> UseY{226, 259, 293};
+		for (std::size_t i = 0; i < UseButtons.size(); i++) {
+			UseButtons[i] = new TTextButton(0, 0, UseNames[i], SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN,
+				TCallback(this, EVENT_HOTKEY_USE_YOURSELF + static_cast<int>(i)), nullptr);
+			UseButtons[i]->SetRadioButtonGroup(UseGroup.get());
+			InsertChild(UseButtons[i]);
+			SetChildPosition(UseButtons[i], 165, UseY[i]);
+			UseButtons[i]->SetEnabled(false);
+		}
+		UseGroup->Selected = nullptr;
+	}
 	Arrange();
+	if (Objects800 && In(PendingHotkeyObject, 0, HOTKEYS - 1)) {
+		ListBox->SetSelection(PendingHotkeyObject);
+		HandleEvent(EVENT_LIST_SELECTED);
+	}
+	PendingHotkeyObject = -1;
 }
 
-// Hotkeys sent automatically are drawn in their own colour.
+// Hotkeys sent automatically are drawn in their own colour. Patella-Plus: an object hotkey (8.00's) shows how it is
+// used, in that way's colour (Tibia.exe 8.00 FUN_00486da0).
 void THotkeyDialog::UpdateLine(int Number)
 {
 	PATELLA_ASSERT_VALUES(In(Number,0,HOTKEYS-1), Number);
+	TFont Font = SkinProperties().ListBox.Font;
+	const char *Text = Texts[Number];
+	const std::array<int, 3> &Object = Objects[static_cast<std::size_t>(Number)];
+	if (Object[0] != 0) {
+		if (!ObjectTypes().GetObjectFlag(Object[0], MULTIUSE)) {
+			Text = "(use object)";
+			Font.Color = TRGBColor(176, 176, 255);
+		} else if (Object[2] == patella::HOTKEY_USE_TARGET) {
+			Text = "(use object on target)";
+			Font.Color = TRGBColor(255, 176, 176);
+		} else if (Object[2] == patella::HOTKEY_USE_YOURSELF) {
+			Text = "(use object on yourself)";
+			Font.Color = TRGBColor(176, 255, 176);
+		} else {
+			Text = "(use object with crosshairs)";
+			Font.Color = TRGBColor(200, 125, 125);
+		}
+	} else if (AutoSend[Number]) {
+		Font.Color = SkinProperties().HotkeyDialogAutoSendColor;
+	}
 	TFixedString<732> Line;
 	if (Number < 12)
-		Line.Format("F{}{}: {}", Number + 1, "", Texts[Number]);
+		Line.Format("F{}{}: {}", Number + 1, "", Text);
 	if (Number >= 12 && Number <= 23)
-		Line.Format("Shift+F{}{}: {}", Number - 11, "", Texts[Number]);
+		Line.Format("Shift+F{}{}: {}", Number - 11, "", Text);
 	if (Number >= 24)
-		Line.Format("Control+F{}{}: {}", Number - 23, "", Texts[Number]);
-	TFont Font = SkinProperties().ListBox.Font;
-	if (AutoSend[Number])
-		Font.Color = SkinProperties().HotkeyDialogAutoSendColor;
+		Line.Format("Control+F{}{}: {}", Number - 23, "", Text);
 	ListBox->SetLine(Number, Line, Font);
+}
+
+// Patella-Plus: the selected hotkey shown: a text hotkey's text and check box, an object hotkey's object and, for an
+// object used with another, the way it is used (Tibia.exe 8.00 FUN_00487600, its event 11).
+void THotkeyDialog::ShowSelected()
+{
+	const std::array<int, 3> &Object = Objects[static_cast<std::size_t>(Selected)];
+	if (ObjectIcon == nullptr || Object[0] == 0) {
+		TextEdit->SetText(Texts[Selected]);
+		TextEdit->SetActive(true);
+		AutoSendCheckBox->SetChecked(AutoSend[Selected]);
+		AutoSendCheckBox->SetEnabled(strlen(Texts[Selected]) != 0);
+		if (strlen(Texts[Selected]) == 0)
+			AutoSendCheckBox->SetChecked(false);
+		if (ObjectIcon != nullptr) {
+			ObjectIcon->Obj = TObject();
+			for (TTextButton *Button : UseButtons)
+				Button->SetEnabled(false);
+			UseGroup->Selected = nullptr;
+		}
+		return;
+	}
+	TextEdit->SetText("");
+	AutoSendCheckBox->SetChecked(false);
+	AutoSendCheckBox->SetEnabled(false);
+	ObjectIcon->Obj = TObject();
+	ObjectIcon->Obj.Type = Object[0];
+	ObjectIcon->Obj.Data = Object[1];
+	const bool MultiUse = ObjectTypes().GetObjectFlag(Object[0], MULTIUSE);
+	for (TTextButton *Button : UseButtons)
+		Button->SetEnabled(MultiUse);
+	if (!MultiUse)
+		UseGroup->Selected = nullptr;
+	else if (Object[2] == patella::HOTKEY_USE_YOURSELF)
+		UseGroup->Selected = UseButtons[0];
+	else if (Object[2] == patella::HOTKEY_USE_TARGET)
+		UseGroup->Selected = UseButtons[1];
+	else
+		UseGroup->Selected = UseButtons[2];
 }
 
 // Every other key edits the selected hotkey's text; an empty text cannot be
@@ -2906,7 +3556,7 @@ void THotkeyDialog::KeyPress(int Key)
 		ListBox->KeyPress(KEY_DOWN);
 		break;
 	default:
-		if (Selected != -1) {
+		if (Selected != -1 && Objects[static_cast<std::size_t>(Selected)][0] == 0) {
 			TextEdit->KeyPress(Key);
 			Texts[Selected].Assign(TextEdit->Text.get());
 			AutoSendCheckBox->SetEnabled(strlen(Texts[Selected]) != 0);
@@ -2930,8 +3580,13 @@ void THotkeyDialog::HandleEvent(int Event)
 	case 1:
 		if (Selected != -1)
 			AutoSend[Selected] = AutoSendCheckBox->IsChecked();
-		for (int i = 0; i < HOTKEYS; i++)
+		for (int i = 0; i < HOTKEYS; i++) {
 			Preferences().SetHotkey(i, Texts[i], AutoSend[i]);
+			if (ObjectIcon != nullptr) {
+				const std::array<int, 3> &Object = Objects[static_cast<std::size_t>(i)];
+				Preferences().SetHotkeyObject(i, Object[0], Object[1], Object[2]);
+			}
+		}
 		Interaction().SetActionState(ACTIONSTATE_NONE);
 		if (Interaction().PeekMessageType() != MESSAGE_OPTIONS_DIALOG)
 			Preferences().SavePreferences(Talk());
@@ -2943,12 +3598,43 @@ void THotkeyDialog::HandleEvent(int Event)
 		if (Selected != -1)
 			AutoSend[Selected] = AutoSendCheckBox->IsChecked();
 		Selected = ListBox->GetSelection();
-		TextEdit->SetText(Texts[Selected]);
-		TextEdit->SetActive(true);
-		AutoSendCheckBox->SetChecked(AutoSend[Selected]);
-		AutoSendCheckBox->SetEnabled(strlen(Texts[Selected]) != 0);
-		if (strlen(Texts[Selected]) == 0)
-			AutoSendCheckBox->SetChecked(false);
+		ShowSelected();
+		break;
+	case EVENT_HOTKEY_SELECT_OBJECT:
+		// Patella-Plus: 8.00's: the hotkeys kept, the dialog closed, the object picked in the inventory (a container
+		// or a body slot), which opens the dialog again (ContentWindows.cpp).
+		if (Selected == -1)
+			return;
+		AutoSend[Selected] = AutoSendCheckBox->IsChecked();
+		for (int i = 0; i < HOTKEYS; i++) {
+			Preferences().SetHotkey(i, Texts[i], AutoSend[i]);
+			const std::array<int, 3> &Object = Objects[static_cast<std::size_t>(i)];
+			Preferences().SetHotkeyObject(i, Object[0], Object[1], Object[2]);
+		}
+		// The queue emptied, as 8.00's (FUN_00508400): the options dialog queued after this one (Options' Hotkeys) would
+		// open at once and end the pick.
+		Interaction().ClearMessages();
+		PendingHotkeyObject = Selected;
+		Interaction().SetActionState(ACTIONSTATE_HOTKEY_OBJECT);
+		break;
+	case EVENT_HOTKEY_CLEAR_OBJECT:
+		if (Selected == -1 || Objects[static_cast<std::size_t>(Selected)][0] == 0)
+			return;
+		Texts[Selected][0] = 0;
+		AutoSend[Selected] = false;
+		Objects[static_cast<std::size_t>(Selected)] = {0, 0, 0};
+		UpdateLine(Selected);
+		ShowSelected();
+		break;
+	case EVENT_HOTKEY_USE_YOURSELF:
+	case EVENT_HOTKEY_USE_TARGET:
+	case EVENT_HOTKEY_USE_CROSSHAIRS:
+		if (Selected != -1) {
+			Objects[static_cast<std::size_t>(Selected)][2] = Event == EVENT_HOTKEY_USE_YOURSELF ? patella::HOTKEY_USE_YOURSELF
+				: Event == EVENT_HOTKEY_USE_TARGET                                              ? patella::HOTKEY_USE_TARGET
+																								: patella::HOTKEY_USE_CROSSHAIRS;
+			UpdateLine(Selected);
+		}
 		break;
 	default:
 		TERROR1("unknown event", Event);

@@ -18,6 +18,7 @@
 #include "Map.h"
 #include "Objects.h"
 #include "Preferences.h"
+#include "ClientVersion.h"
 #include "Skins.h"
 #include "Status.h"
 #include "Surface.h"
@@ -1261,6 +1262,10 @@ TSkillContextMenu::TSkillContextMenu(TSkillsWindowBody *_SkillsWindow, int x, in
 		AddEntry(EVENT_MENU_SHIELDING_BAR, Preferences().GetSkillBar(5) ? "Hide Shielding" : "Show Shielding", nullptr);
 		AddEntry(EVENT_MENU_FISHING_BAR, Preferences().GetSkillBar(6) ? "Hide Fishing" : "Show Fishing", nullptr);
 	}
+	if constexpr (!IsForced(OptionStaminaBar)) {
+		if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800) // Patella-Plus: 8.00's stamina
+			AddEntry(EVENT_MENU_STAMINA_BAR, Preferences().GetStaminaBar() ? "Hide Stamina" : "Show Stamina", nullptr);
+	}
 	if constexpr (!IsForced(OptionLevelBar) || !IsForced(OptionMagLevelBar) || !IsForced(OptionSkillBars)) {
 		AddSeparator();
 		AddEntry(EVENT_MENU_SHOW_ALL_BARS, "Show all Skill Bars", nullptr);
@@ -1288,13 +1293,18 @@ void TSkillContextMenu::HandleEvent(int Event)
 	case EVENT_MENU_FISHING_BAR:
 		Preferences().SetSkillBar(Event - EVENT_MENU_FIST_BAR, !Preferences().GetSkillBar(Event - EVENT_MENU_FIST_BAR));
 		break;
+	case EVENT_MENU_STAMINA_BAR:
+		Preferences().SetStaminaBar(!Preferences().GetStaminaBar());
+		break;
 	case EVENT_MENU_SHOW_ALL_BARS:
+		Preferences().SetStaminaBar(true);
 		Preferences().SetLevelBar(true);
 		Preferences().SetMagLevelBar(true);
 		for (int i = 0; i < 7; i++)
 			Preferences().SetSkillBar(i, true);
 		break;
 	case EVENT_MENU_HIDE_ALL_BARS:
+		Preferences().SetStaminaBar(false);
 		Preferences().SetLevelBar(false);
 		Preferences().SetMagLevelBar(false);
 		for (int i = 0; i < 7; i++)

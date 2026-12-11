@@ -224,8 +224,9 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants, enumera
 	ACTIONSTATE_USE_WITH = 7,   // the player chooses what to use the use object on (message 0x2c)
 	ACTIONSTATE_TRADE_WITH = 8, // the player chooses whom to trade with (message 0x2d)
 	ACTIONSTATE_HELP = 9,
-	ACTIONSTATE_DIALOG = 10,       // a centred dialog is the modal window
-	ACTIONSTATE_CONTEXT_MENU = 11, // a context menu is the modal window
+	ACTIONSTATE_DIALOG = 10,        // a centred dialog is the modal window
+	ACTIONSTATE_CONTEXT_MENU = 11,  // a context menu is the modal window
+	ACTIONSTATE_HOTKEY_OBJECT = 12, // Patella-Plus: 8.00's "Select Object", the player picks an object in the inventory
 };
 // The mouse cursors of SetMouseCursor and GetMouseCursor. The number is also the skin the client draws as its own
 // cursor (Control.cpp) and chooses the Windows cursor otherwise (SdlFrame.cpp's UpdateMouseCursor), whose resource
