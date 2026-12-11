@@ -7,6 +7,7 @@
 
 #include "Preferences.h"
 #include "BuildConfig.h"
+#include "ClientVersion.h"
 #include "Script.h"
 #include "Utils.h"
 #include "types/IndexedVector.h"
@@ -308,6 +309,18 @@ bool TPreferences::GetDragFullStacks() const
 	return patella::buildconfig::Enforce(patella::buildconfig::OptionDragFullStacks, DragFullStacks);
 }
 
+// Patella-Plus, not in the original: a held walking key walks on as soon as a step is over (TMainWindow::WalkHeldKey).
+void TPreferences::SetHeldKeyWalking(bool Value)
+{
+	HeldKeyWalking = Value;
+}
+
+// Patella-Plus, not in the original.
+bool TPreferences::GetHeldKeyWalking() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionHeldKeyWalking, HeldKeyWalking);
+}
+
 // Patella-Plus, not in the original: W, A, S and D walk and the console's edit line takes no keys (ConsoleWindow.cpp).
 void TPreferences::SetWasdWalking(bool Value)
 {
@@ -370,6 +383,48 @@ int TPreferences::GetWalkFrameTime() const
 const patella::settings::TServerValues &TPreferences::GetServerValues() const
 {
 	return ServerValues;
+}
+
+// Patella-Plus, not in the original: the login dialog's server. An empty Address or a Port of 0 leaves the build's
+// login servers' value (the key is removed at the next save).
+void TPreferences::SetServer(const char *Address, int Port)
+{
+	ServerValues.Address = Address != nullptr ? Address : "";
+	ServerValues.Port = Port;
+}
+
+// Patella-Plus, not in the original: the protocol version the client speaks, and whose data files it reads (772 or
+// 800, ClientVersion.h). Forced (OptionClientVersion), the developer's.
+int TPreferences::GetClientVersion() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionClientVersion, ClientVersion);
+}
+
+void TPreferences::SetClientVersion(int Version)
+{
+	if (patella::IsClientVersion(Version))
+		ClientVersion = patella::buildconfig::Enforce(patella::buildconfig::OptionClientVersion, Version);
+}
+
+// Patella-Plus, not in the original: the client can switch to Version: its folder holds Tibia.dat, or it is 7.72, whose
+// files may be the data folder's own (the files the client had before).
+bool TPreferences::HasGameData(int Version)
+{
+	return Version == patella::CLIENT_VERSION_772 || FileSystem.HasGameDataFolder(patella::GameDataFolder(Version));
+}
+
+// Patella-Plus, not in the original: Tibia.dat, Tibia.spr and Tibia.pic from the version's folder (data/772, data/800)
+// where it has Tibia.dat, else from the data folder as before. True where the version's folder was taken.
+bool TPreferences::SelectGameData()
+{
+	const int Version = GetClientVersion();
+	const char *Folder = patella::GameDataFolder(Version);
+	if (FileSystem.SetGameDataFolder(Folder)) {
+		patella::log::Info("client version {}: data files from {}", Version, Folder);
+		return true;
+	}
+	patella::log::Info("client version {}: no {} with {}; the data folder's files", Version, Folder, patella::buildconfig::DataFileName);
+	return false;
 }
 
 // Patella-Plus, not in the original: the modulus of the login's RSA. BuildConfig.h's override, else Patella.ini's
@@ -438,6 +493,37 @@ void TPreferences::SetLevelBar(bool Value)
 	LevelBar = Value;
 }
 
+bool TPreferences::GetStaminaBar() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionStaminaBar, StaminaBar);
+}
+
+void TPreferences::SetStaminaBar(bool Value)
+{
+	StaminaBar = Value;
+}
+
+bool TPreferences::GetLevelsInConsole() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionLevelsInConsole, LevelsInConsole);
+}
+
+void TPreferences::SetLevelsInConsole(bool Value)
+{
+	LevelsInConsole = Value;
+}
+
+int TPreferences::GetAmbientLight() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionAmbientLight, AmbientLight);
+}
+
+// Patella-Plus: 0-128, as Tibia.exe 8.00's FUN_004f6ce0 keeps it.
+void TPreferences::SetAmbientLight(int Value)
+{
+	AmbientLight = std::clamp(Value, 0, 128);
+}
+
 void TPreferences::SetMagLevelBar(bool Value)
 {
 	MagLevelBar = Value;
@@ -460,6 +546,7 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	Engine = -1;
 	for (int i = 0; i < HOTKEYS; i++)
 		Hotkeys[i][0] = 0;
+	HotkeyObjects = {};
 	WindowedMaximized = false;
 	ConsoleHeight = 0;
 	AutomapZoom = 2;
@@ -480,8 +567,10 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	ClassicControl = false;
 	AutoChaseOff = true;
 	DragFullStacks = false;
+	HeldKeyWalking = true;
 	Antialiasing = false;
 	WalkFrameTime = 0;
+	ClientVersion = patella::CLIENT_VERSION_772;
 	WasdWalking = false;
 	RememberLogin = false;
 	LoginAccount = 0;
@@ -494,6 +583,9 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	ShowNewHints = true;
 	LevelBar = true;
 	MagLevelBar = true;
+	StaminaBar = true;
+	LevelsInConsole = true;
+	AmbientLight = 32;
 	for (int i = 0; i < SKILLS; i++)
 		SkillBars[i] = true;
 	TestServerLogin = false;
@@ -569,6 +661,21 @@ const char *TPreferences::GetHotkey(int Number, bool *AutoSend) const
 	PATELLA_ASSERT_VALUES(In(Number,0,HOTKEYS-1), Number);
 	*AutoSend = HotkeyAutoSend[Number];
 	return Hotkeys[Number];
+}
+
+void TPreferences::SetHotkeyObject(int Number, int Type, int Data, int UseMode)
+{
+	PATELLA_ASSERT_VALUES(In(Number,0,HOTKEYS-1), Number);
+	HotkeyObjects[static_cast<std::size_t>(Number)] = {Type, Type == 0 ? 0 : Data, Type == 0 ? 0 : UseMode};
+}
+
+void TPreferences::GetHotkeyObject(int Number, int *Type, int *Data, int *UseMode) const
+{
+	PATELLA_ASSERT_VALUES(In(Number,0,HOTKEYS-1), Number);
+	const std::array<int, 3> &Object = HotkeyObjects[static_cast<std::size_t>(Number)];
+	*Type = Object[0];
+	*Data = Object[1];
+	*UseMode = Object[2];
 }
 
 void TPreferences::AddOpenDialog(int Identifier)
@@ -937,6 +1044,7 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	for (std::size_t i = 0; i < HOTKEYS; i++) {
 		Values.Hotkeys[i] = static_cast<const char *>(Hotkeys[i]);
 		Values.HotkeyAutoSend[i] = !Values.Hotkeys[i].empty() && HotkeyAutoSend[i];
+		Values.HotkeyObjects[i] = HotkeyObjects[i];
 	}
 	Values.WindowedMode = {WindowedX, WindowedY, WindowedWidth, WindowedHeight};
 	Values.WindowedMaximized = WindowedMaximized;
@@ -958,8 +1066,10 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.ClassicControl = ClassicControl;
 	Values.AutoChaseOff = AutoChaseOff;
 	Values.DragFullStacks = DragFullStacks;
+	Values.HeldKeyWalking = HeldKeyWalking;
 	Values.Antialiasing = Antialiasing;
 	Values.WalkFrameTime = WalkFrameTime;
+	Values.ClientVersion = ClientVersion;
 	Values.WasdWalking = WasdWalking;
 	Values.RememberLogin = RememberLogin;
 	Values.LoginAccount = LoginAccount;
@@ -984,7 +1094,7 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 			if (!Name.empty() && (Lists.*Permanent)(Name.c_str()))
 				Result.push_back(Name);
 		}
-		free(List);
+		delete[] List; // Patella-Plus: as Talk.cpp allocates it (the original's free)
 		return Result;
 	};
 	Values.White = Names(Lists.GetBuddyIgnoreText(), &TTalkLists::IsPermanentBuddyIgnore);
@@ -993,6 +1103,9 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.ShowNewHints = ShowNewHints;
 	Values.LevelBar = LevelBar;
 	Values.MagLevelBar = MagLevelBar;
+	Values.StaminaBar = StaminaBar;
+	Values.LevelsInConsole = LevelsInConsole;
+	Values.AmbientLight = AmbientLight;
 	for (std::size_t i = 0; i < SKILLS; i++)
 		Values.SkillBars[i] = SkillBars[i];
 	return Values;
@@ -1017,6 +1130,7 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	NoStretching = Values.NoStretching ? 1 : 0;
 	ConfineFramerate = Values.ConfineFramerate;
 	Engine = Values.Engine;
+	HotkeyObjects = Values.HotkeyObjects;
 	for (std::size_t i = 0; i < HOTKEYS; i++) {
 		if (Values.Hotkeys[i].empty())
 			continue;
@@ -1058,9 +1172,12 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	ClassicControl = Values.ClassicControl;
 	AutoChaseOff = Values.AutoChaseOff;
 	DragFullStacks = Values.DragFullStacks;
+	HeldKeyWalking = Values.HeldKeyWalking;
 	Antialiasing = Values.Antialiasing;
 	// Patella-Plus: a WalkFrameTime outside 0 to MaxWalkFrameTime is taken as the nearer end.
 	WalkFrameTime = std::clamp(Values.WalkFrameTime, 0, patella::buildconfig::MaxWalkFrameTime);
+	// Patella-Plus: a ClientVersion the client does not speak is taken as 7.72.
+	ClientVersion = patella::IsClientVersion(Values.ClientVersion) ? Values.ClientVersion : patella::CLIENT_VERSION_772;
 	WasdWalking = Values.WasdWalking;
 	RememberLogin = Values.RememberLogin;
 	LoginAccount = RememberLogin ? Values.LoginAccount : 0;
@@ -1083,6 +1200,9 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	ShowNewHints = Values.ShowNewHints;
 	LevelBar = Values.LevelBar;
 	MagLevelBar = Values.MagLevelBar;
+	StaminaBar = Values.StaminaBar;
+	LevelsInConsole = Values.LevelsInConsole;
+	AmbientLight = std::clamp(Values.AmbientLight, 0, 128);
 	for (std::size_t i = 0; i < SKILLS; i++)
 		SkillBars[i] = Values.SkillBars[i];
 }
@@ -1108,8 +1228,10 @@ void TPreferences::ApplyFixedOptions()
 	ClassicControl = Enforce(OptionClassicControl, ClassicControl);
 	AutoChaseOff = Enforce(OptionAutoChaseOff, AutoChaseOff);
 	DragFullStacks = Enforce(OptionDragFullStacks, DragFullStacks);
+	HeldKeyWalking = Enforce(OptionHeldKeyWalking, HeldKeyWalking);
 	Antialiasing = Enforce(OptionAntialiasing, Antialiasing);
 	WalkFrameTime = Enforce(OptionWalkFrameTime, WalkFrameTime);
+	ClientVersion = Enforce(OptionClientVersion, ClientVersion);
 	WasdWalking = Enforce(OptionWasdWalking, WasdWalking);
 	RememberLogin = Enforce(OptionRememberLogin, RememberLogin);
 	if (!RememberLogin) {
@@ -1122,6 +1244,9 @@ void TPreferences::ApplyFixedOptions()
 	ShowNewHints = Enforce(OptionShowNewHints, ShowNewHints);
 	LevelBar = Enforce(OptionLevelBar, LevelBar);
 	MagLevelBar = Enforce(OptionMagLevelBar, MagLevelBar);
+	StaminaBar = Enforce(OptionStaminaBar, StaminaBar);
+	LevelsInConsole = Enforce(OptionLevelsInConsole, LevelsInConsole);
+	AmbientLight = Enforce(OptionAmbientLight, AmbientLight);
 	if constexpr (IsForced(OptionSkillBars)) {
 		for (int i = 0; i < SKILLS; i++)
 			SkillBars[i] = (*OptionSkillBars)[i];
@@ -1183,6 +1308,7 @@ void TPreferences::SavePreferences(TTalkLists &Lists)
 		return;
 	}
 	WritePreferences(*File, GetValues(Lists));
+	WriteServerValues(*File, ServerValues); // Patella-Plus
 	if (!Save(FileSystem, FileName, *File))
 		patella::log::Warn("{} cannot be written: the options are not saved", FileName);
 }
@@ -1191,7 +1317,7 @@ void TPreferences::SavePreferences(TTalkLists &Lists)
 void TPreferences::Exit(TTalkLists &Lists)
 {
 	if (MotD != nullptr)
-		free(MotD);
+		delete[] MotD; // Patella-Plus: as it is allocated (the original's free)
 	MotD = nullptr;
 	SavePreferences(Lists);
 }

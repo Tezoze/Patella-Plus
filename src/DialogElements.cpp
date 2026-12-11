@@ -666,6 +666,7 @@ TOutfitIcon::TOutfitIcon(int _Outfit, int _Direction, int *ColorData, const TRGB
 {
 	Direction = _Direction;
 	Outfit = _Outfit;
+	Addons = 0;
 	SetColors(ColorData);
 	Highlight = *_Highlight;
 }
@@ -674,7 +675,16 @@ void TOutfitIcon::Draw(int Surface, int x, int y)
 {
 	const int Size = Width;
 	PATELLA_ASSERT_VALUES(GetWidth()==GetHeight(), GetWidth()-GetHeight());
-	Graphics().DrawOutfit(Surface, x, y, Size, Outfit, Colors, Highlight, TRect(x, y, Size, Height), SkinProperties().ObjectCountFont);
+	if (Sized800 && Outfit != 0) {
+		// Patella-Plus: Tibia.exe 8.00 FUN_0045dc90: the outfit's exact size times the width over 64, its corner 16
+		// pixels short of the icon's lower right one.
+		const int DrawSize = ObjectTypes().GetOutfitExactSize(Outfit) * Size / 64;
+		const int Offset = Size - DrawSize - 16;
+		Graphics().DrawOutfit(Surface, x + Offset, y + Offset, DrawSize, Outfit, Colors, Highlight, TRect(x, y, Size, Height),
+			SkinProperties().ObjectCountFont, Addons);
+		return;
+	}
+	Graphics().DrawOutfit(Surface, x, y, Size, Outfit, Colors, Highlight, TRect(x, y, Size, Height), SkinProperties().ObjectCountFont, Addons);
 }
 
 void TOutfitIcon::SetColor(int Mask, int Color)
@@ -904,16 +914,11 @@ void TTextButton::Draw(int Surface, int x, int y)
 		Enabled ? SkinProperties().Buttons.Font : SkinProperties().Buttons.DisabledFont, Text);
 }
 
-// The base gets the button's own Tooltip, which is not set yet: the original's read of the memory's value, which
-// TSkinButton stores back, and which nothing reads (MouseHover shows Tooltip1 or Tooltip2). GCC's and Clang's
-// -Wuninitialized name the read: allowed here.
-#if defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wuninitialized"
-#endif
+// The original passed the base the button's own Tooltip, not set yet (a read of the memory's value that nothing uses:
+// MouseHover shows Tooltip1 or Tooltip2). Patella-Plus: null instead, the read being undefined (UBSan's invalid vptr).
 TToggleButton::TToggleButton(int x, int y, int _ButtonUp, int _ButtonDown, TCallback _Callback,
 	const char *_Tooltip1, const char *_Tooltip2, bool _State)
-	: TSkinButton(x, y, _ButtonUp, _ButtonDown, _Callback, Tooltip, false)
+	: TSkinButton(x, y, _ButtonUp, _ButtonDown, _Callback, nullptr, false)
 {
 	Tooltip2 = _Tooltip2;
 	State = _State;
@@ -945,19 +950,15 @@ bool TToggleButton::IsPressed()
 	return Pressed && MouseInside;
 }
 
-// The base gets the button's own Tooltip, not set yet, as TToggleButton's (the warning allowed for both,
-// above).
+// The base gets null for the button's own Tooltip, as TToggleButton's.
 TTextToggleButton::TTextToggleButton(int x, int y, const char *_Text, int _ButtonUp, int _ButtonDown,
 	TCallback _Callback, const char *_Tooltip1, const char *_Tooltip2, bool _State)
-	: TTextButton(x, y, _Text, _ButtonUp, _ButtonDown, _Callback, Tooltip)
+	: TTextButton(x, y, _Text, _ButtonUp, _ButtonDown, _Callback, nullptr)
 {
 	Tooltip1 = _Tooltip1;
 	State = _State;
 	Tooltip2 = _Tooltip2;
 }
-#if defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
 
 bool TTextToggleButton::LeftButtonUp([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Flags)
 {
@@ -1033,6 +1034,167 @@ bool TMultiStateButton::LeftButtonUp([[maybe_unused]] int x, [[maybe_unused]] in
 			ButtonDown = ButtonDowns[State];
 		}
 	}
+	return true;
+}
+
+// --- TDropDown (Patella-Plus) -------------------------------------------------------
+
+namespace {
+
+// The frame of skins 8-11 around a Width x Height area, as an edit line's (TEditLine::Arrange).
+void SetEditFrame(TDrawing *List, int Width, int Height)
+{
+	List[0] = TDrawing(SKIN_FRAME_EDGE_TOP, 0, 0, Width, Skins()[SKIN_FRAME_EDGE_TOP].height, 0, 0);
+	List[1] = TDrawing(SKIN_FRAME_EDGE_LEFT, 0, Skins()[SKIN_FRAME_EDGE_TOP].height, Skins()[SKIN_FRAME_EDGE_LEFT].width, Height - Skins()[SKIN_FRAME_EDGE_TOP].height, 0, 0);
+	List[2] = TDrawing(SKIN_FRAME_EDGE_RIGHT, Width - Skins()[SKIN_FRAME_EDGE_RIGHT].width, Skins()[SKIN_FRAME_EDGE_TOP].height, Skins()[SKIN_FRAME_EDGE_RIGHT].width,
+		Height - Skins()[SKIN_FRAME_EDGE_TOP].height, 0, 0);
+	List[3] = TDrawing(SKIN_FRAME_EDGE_BOTTOM, Skins()[SKIN_FRAME_EDGE_LEFT].width, Height - Skins()[SKIN_FRAME_EDGE_BOTTOM].height,
+		Width - Skins()[SKIN_FRAME_EDGE_RIGHT].width - Skins()[SKIN_FRAME_EDGE_LEFT].width, Skins()[SKIN_FRAME_EDGE_BOTTOM].height, 0, 0);
+}
+
+} // namespace
+
+TDropDown::TDropDown(TCallback _Callback) : Selection(-1), Callback(_Callback), List(nullptr)
+{
+	DrawingListLength = 4;
+	DrawingList.reset(new TDrawing[4]);
+}
+
+void TDropDown::Arrange()
+{
+	SetEditFrame(DrawingList.get(), Width, Height);
+}
+
+// The chosen entry at the edit line's margin, and a downward arrow at the right.
+void TDropDown::Draw(int Surface, int x, int y)
+{
+	GraphicsEngine().GetSurface()->FillRectangle(Surface, TRect(x, y, Width, Height), SkinProperties().EditLine.Background);
+	TWindow::Draw(Surface, x, y);
+	const TFont &Font = SkinProperties().EditLine.Font;
+	if (Selection >= 0)
+		Graphics().PrintFormattedText(Surface, x + SkinProperties().EditLineTextMargin, y + SkinProperties().EditLineTextMargin, Font, GetEntry(Selection));
+	constexpr int ArrowWidth = 7;
+	const int ArrowX = x + Width - SkinProperties().EditLineTextMargin - ArrowWidth - 1;
+	const int ArrowY = y + (Height - (ArrowWidth + 1) / 2) / 2;
+	for (int Row = 0; Row < (ArrowWidth + 1) / 2; Row++)
+		GraphicsEngine().GetSurface()->FillRectangle(Surface, TRect(ArrowX + Row, ArrowY + Row, ArrowWidth - 2 * Row, 1), Font.Color);
+}
+
+bool TDropDown::LeftButtonUp([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Flags)
+{
+	if (Entries.empty() || Parent == nullptr)
+		return true;
+	if (List == nullptr) {
+		List = new TDropDownList(this);
+		Parent->AppendChild(List); // the last child: drawn over the others
+	}
+	List->Open();
+	return true;
+}
+
+void TDropDown::AddEntry(const char *Text)
+{
+	TFixedString<50> Entry;
+	Entry.Assign(Text);
+	Entries.push_back(Entry);
+	if (Selection < 0)
+		Selection = 0;
+}
+
+void TDropDown::SetSelection(int Number)
+{
+	if (Number >= 0 && Number < GetNumberOfEntries())
+		Selection = Number;
+}
+
+void TDropDown::Choose(int Number)
+{
+	if (Number < 0 || Number >= GetNumberOfEntries() || Number == Selection)
+		return;
+	Selection = Number;
+	Callback.Send();
+}
+
+TDropDownList::TDropDownList(TDropDown *_Owner) : Owner(_Owner), Visible(false), Hover(-1)
+{
+	DrawingListLength = 4;
+	DrawingList.reset(new TDrawing[4]);
+}
+
+int TDropDownList::RowHeight() const
+{
+	return Graphics().GetFontHeight(SkinProperties().EditLine.Font.FontNumber) + 2 * SkinProperties().EditLineTextMargin;
+}
+
+// The row at (x, y), -1 outside the list.
+int TDropDownList::RowAt(int x, int y) const
+{
+	const int Top = Skins()[SKIN_FRAME_EDGE_TOP].height;
+	if (x < 0 || x >= Width || y < Top || y >= Height - Skins()[SKIN_FRAME_EDGE_BOTTOM].height)
+		return -1;
+	const int Row = (y - Top) / RowHeight();
+	return Row < Owner->GetNumberOfEntries() ? Row : -1;
+}
+
+void TDropDownList::Arrange()
+{
+	SetEditFrame(DrawingList.get(), Width, Height);
+}
+
+// Below the box, as wide as it, a row per entry; it takes the mouse (its parent's capture).
+void TDropDownList::Open()
+{
+	SetPosition(Owner->OffsetX, Owner->OffsetY + Owner->Height - Skins()[SKIN_FRAME_EDGE_BOTTOM].height);
+	SetSize(Owner->Width, Owner->GetNumberOfEntries() * RowHeight() + Skins()[SKIN_FRAME_EDGE_TOP].height + Skins()[SKIN_FRAME_EDGE_BOTTOM].height);
+	Arrange();
+	Hover = Owner->GetSelection();
+	Visible = true;
+	Parent->SetCapture(this);
+}
+
+void TDropDownList::Draw(int Surface, int x, int y)
+{
+	if (!Visible)
+		return;
+	GraphicsEngine().GetSurface()->FillRectangle(Surface, TRect(x, y, Width, Height), SkinProperties().EditLine.Background);
+	TWindow::Draw(Surface, x, y);
+	const int Top = y + Skins()[SKIN_FRAME_EDGE_TOP].height;
+	const int Left = x + Skins()[SKIN_FRAME_EDGE_LEFT].width;
+	const int RowWidth = Width - Skins()[SKIN_FRAME_EDGE_LEFT].width - Skins()[SKIN_FRAME_EDGE_RIGHT].width;
+	for (int Row = 0; Row < Owner->GetNumberOfEntries(); Row++) {
+		const int RowY = Top + Row * RowHeight();
+		if (Row == Hover)
+			GraphicsEngine().GetSurface()->FillRectangle(Surface, TRect(Left, RowY, RowWidth, RowHeight()), SkinProperties().EditLine.SelectionColor);
+		Graphics().PrintFormattedText(Surface, x + SkinProperties().EditLineTextMargin, RowY + SkinProperties().EditLineTextMargin,
+			SkinProperties().EditLine.Font, Owner->GetEntry(Row));
+	}
+}
+
+bool TDropDownList::MouseMove(int x, int y)
+{
+	if (Visible)
+		Hover = RowAt(x, y);
+	return true;
+}
+
+// A row chooses its entry; a click anywhere closes the list.
+bool TDropDownList::LeftButtonUp(int x, int y, [[maybe_unused]] int Flags)
+{
+	if (!Visible)
+		return false;
+	const int Row = RowAt(x, y);
+	Visible = false;
+	Parent->ReleaseCapture(this);
+	Owner->Choose(Row);
+	return true;
+}
+
+bool TDropDownList::RightButtonUp([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Flags)
+{
+	if (!Visible)
+		return false;
+	Visible = false;
+	Parent->ReleaseCapture(this);
 	return true;
 }
 

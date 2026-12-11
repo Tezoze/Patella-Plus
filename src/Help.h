@@ -32,8 +32,9 @@ enum : int {       // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	HELP_OPEN_CONTAINERS = 20, // a container's window
 	HELP_TRADE = 21,
 	HELP_CONSOLE = 22,
-	HELP_CONSOLE_CHANNELS = 23, // the console's tab bar
-	HELP_CREATURES = 1000,      // a creature that is not the player
+	HELP_CONSOLE_CHANNELS = 23,    // the console's tab bar
+	HELP_INFORMATION_BUTTONS = 24, // Patella-Plus: 8.00's large controls below the combat buttons
+	HELP_CREATURES = 1000,         // a creature that is not the player
 	HELP_YOUR_CHARACTER = 1001,
 	HELP_CONTAINERS = 1002, // a container on the map without a lens help
 	HELP_LADDERS = 1100,

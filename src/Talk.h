@@ -59,7 +59,8 @@ struct TTalkLine {
 	TFixedString<30> Addressee;
 	char *WithoutTime, *Text;
 	TTalkLine(uint32 _StatementID, int _Mode, const char *_Line, int DiffTime);
-	TTalkLine(uint32 _StatementID, int _Mode, const char *_Addressee, const char *_Line, int DiffTime);
+	// Level (Patella-Plus): 8.00's speaker level, shown as "Name [Level]: "; 0 shows none.
+	TTalkLine(uint32 _StatementID, int _Mode, const char *_Addressee, const char *_Line, int DiffTime, int Level = 0);
 	TTalkLine(const TTalkLine &) = delete;
 	TTalkLine &operator=(const TTalkLine &) = delete;
 	[[nodiscard]] const char *GetText() const { return Preferences().GetTimeStamps() ? Line : WithoutTime; }
@@ -270,8 +271,8 @@ public:
 	void ClearIgnoreList() override;
 	void ShowPermanentIgnoreWarning();
 	void AddTextBufferLine(TTalkBuffer *TargetBuffer, uint32 StatementID, const char *Text,
-		int TalkMode, const char *Name, int Time);
-	void AddConsoleText(uint32 StatementID, const char *Text, int TalkMode, const char *Name, int Channel, int Time);
+		int TalkMode, const char *Name, int Time, int Level = 0);
+	void AddConsoleText(uint32 StatementID, const char *Text, int TalkMode, const char *Name, int Channel, int Time, int Level = 0);
 	TTalkBuffer *GetTextBuffer(int Mode, const char *Name, int Channel);
 	void Reset();
 	void Init();

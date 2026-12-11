@@ -19,6 +19,8 @@
 #include "Map.h"
 #include "Objects.h"
 #include "Preferences.h"
+#include "ClientVersion.h"
+#include <algorithm>
 #include "Skins.h"
 #include "Status.h"
 #include "Surface.h"
@@ -153,6 +155,10 @@ bool TMapWindow::LeftButtonUp(int x, int y, int Flags)
 				Position);
 			return true;
 		}
+	} else if (Interaction().GetActionState() == ACTIONSTATE_HOTKEY_OBJECT) {
+		// Patella-Plus: 8.00's (Tibia.exe 8.00 FUN_004d9050).
+		Talk().SetStatusMessage("Please select an object in your inventory.", false);
+		return true;
 	} else if (Interaction().GetActionState() == ACTIONSTATE_TRADE_WITH) {
 		int TradeIndex, TradeX, TradeY, TradeZ;
 		const TObject &TradeObject = *Interaction().GetTradeObject(&TradeIndex, &TradeX, &TradeY, &TradeZ);
@@ -1070,16 +1076,21 @@ void TMapWindow::DrawCreature(int posx, int posy, int Level, TCreature *Creature
 		Phase = Interaction().GetActionNumber() / 3 % PATELLA_DIVISOR(ObjectTypes().GetOutfitPhases(OutfitType)) + 1;
 	else
 		Phase = Creature->GetAnimationPhase(ObjectTypes().GetOutfitPhases(OutfitType), Preferences().GetWalkFrameTime());
-	for (int X = 1; X <= ObjectTypes().GetOutfitWidth(OutfitType); X++) {
-		for (int Y = 1; Y <= ObjectTypes().GetOutfitHeight(OutfitType); Y++) {
-			const int SpriteNumber = ObjectTypes().GetOutfitSpriteNumber(OutfitType, X, Y, 1,
-				Creature->GetDrawDirection(), Phase);
-			const int MaskNumber = ObjectTypes().GetOutfitLayers(OutfitType) == 2
-				? ObjectTypes().GetOutfitSpriteNumber(OutfitType, X, Y, 2, Creature->GetDrawDirection(), Phase)
-				: 0;
-			if (SpriteNumber > 0)
-				DrawFieldSprite(posx - X * 32 - ShiftX + 32, posy - Y * 32 - ShiftY + 32, Level, true, SpriteNumber,
-					MaskNumber, Colors.data());
+	// Patella-Plus: the outfit's pattern row 1, then the row of each 8.00 addon the creature wears.
+	for (int Row = 1; Row <= ObjectTypes().GetOutfitPatternHeight(OutfitType); Row++) {
+		if (Row > 1 && (Creature->Addons & (1 << (Row - 2))) == 0)
+			continue;
+		for (int X = 1; X <= ObjectTypes().GetOutfitWidth(OutfitType); X++) {
+			for (int Y = 1; Y <= ObjectTypes().GetOutfitHeight(OutfitType); Y++) {
+				const int SpriteNumber = ObjectTypes().GetOutfitSpriteNumber(OutfitType, X, Y, 1,
+					Creature->GetDrawDirection(), Phase, Row);
+				const int MaskNumber = ObjectTypes().GetOutfitLayers(OutfitType) == 2
+					? ObjectTypes().GetOutfitSpriteNumber(OutfitType, X, Y, 2, Creature->GetDrawDirection(), Phase, Row)
+					: 0;
+				if (SpriteNumber > 0)
+					DrawFieldSprite(posx - X * 32 - ShiftX + 32, posy - Y * 32 - ShiftY + 32, Level, true, SpriteNumber,
+						MaskNumber, Colors.data());
+			}
 		}
 	}
 }
@@ -1629,3 +1640,19 @@ void TMapFrame::Arrange()
 		Bottom % Skins()[SKIN_BACKGROUND].height);
 }
 // NOLINTEND(cppcoreguidelines-owning-memory)
+
+// Patella-Plus: 8.00's ambient light (Tibia.exe 8.00 FUN_004d5a90): a field's light lifted towards white by the
+// "Set ambient light" share (0-128 of 255), its red and green capped at 200 above ground; all three by the red's room
+// left, as the original.
+void TMapWindow::AddAmbientLight(TRGBColor &Color) const
+{
+	if (Preferences().GetClientVersion() != patella::CLIENT_VERSION_800)
+		return;
+	const int Ambient = Preferences().GetAmbientLight();
+	const int Cap = PositionZ < 8 ? 200 : 255;
+	const int Room = 255 - Color.R;
+	const int Warm = Cap * Ambient / 255;
+	Color.R = std::clamp(Color.R + Room * Warm / 255, 0, 255);
+	Color.G = std::clamp(Warm * Room / 255 + Color.G, 0, 255);
+	Color.B = std::clamp(Ambient * Room / 255 + Color.B, 0, 255);
+}

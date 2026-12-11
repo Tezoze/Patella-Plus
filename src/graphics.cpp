@@ -793,6 +793,12 @@ void patella::TGraphics::DrawObject(int Surface, int x, int y, int Size, TObject
 		const int Height = GetTextHeight(Font.FontNumber, Count);
 		PrintFormattedTextClipped(Surface, x - 1 + Size, y - Height - 1 + Size, Font, Count, Clip);
 	}
+	// Patella-Plus: 8.00's charges (a rune's), written in the top right corner (Tibia.exe 8.00 FUN_004a43c0).
+	if (ObjectTypes().GetObjectFlag(Obj.Type, CHARGES) && (Obj.Data > 1 || ShowCount)) {
+		TFixedString<4> Charges;
+		Charges.Format("{}", Obj.Data);
+		PrintFormattedTextClipped(Surface, x - 1 + Size, y + 1, Font, Charges, Clip);
+	}
 }
 
 // A creature's outfit facing south (direction 2) in its four colours
@@ -800,7 +806,7 @@ void patella::TGraphics::DrawObject(int Surface, int x, int y, int Size, TObject
 // shows the object Colors[0] instead (none if 0). An exact size of 0 in
 // Tibia.dat throws a TMyException (PATELLA_DIVISOR).
 void patella::TGraphics::DrawOutfit(int Surface, int x, int y, int Size, int OutfitNumber, patella::TSpan<const int, 4> Colors,
-	TRGBColor Highlight, TRect Clip, TFont Font)
+	TRGBColor Highlight, TRect Clip, TFont Font, int Addons)
 {
 	if (OutfitNumber == 0) {
 		if (Colors[0] != 0) {
@@ -820,16 +826,21 @@ void patella::TGraphics::DrawOutfit(int Surface, int x, int y, int Size, int Out
 	GetOutfitColor(Colors[3], &R, &G, &B);
 	OutfitColors[3] = TRGBColor(R, G, B);
 	const int Scale = Size * 32 / PATELLA_DIVISOR(ObjectTypes().GetOutfitExactSize(OutfitNumber));
-	for (int px = 1; px <= ObjectTypes().GetOutfitWidth(OutfitNumber); px++) {
-		for (int py = 1; py <= ObjectTypes().GetOutfitHeight(OutfitNumber); py++) {
-			const int SpriteNumber = ObjectTypes().GetOutfitSpriteNumber(OutfitNumber, px, py, 1, DIRECTION_SOUTH, 1);
-			int MaskNumber;
-			if (ObjectTypes().GetOutfitLayers(OutfitNumber) == 2)
-				MaskNumber = ObjectTypes().GetOutfitSpriteNumber(OutfitNumber, px, py, 2, DIRECTION_SOUTH, 1);
-			else
-				MaskNumber = 0;
-			DrawMaskedSpriteScaled(Surface, x - px * Scale + Size, y - py * Scale + Size, Scale, Scale,
-				SpriteNumber, MaskNumber, OutfitColors.data(), Highlight, Clip);
+	// Patella-Plus: the outfit's row 1, then the row of each addon it wears (row 2 addon 1, row 3 addon 2).
+	for (int Row = 1; Row <= ObjectTypes().GetOutfitPatternHeight(OutfitNumber); Row++) {
+		if (Row > 1 && (Addons & (1 << (Row - 2))) == 0)
+			continue;
+		for (int px = 1; px <= ObjectTypes().GetOutfitWidth(OutfitNumber); px++) {
+			for (int py = 1; py <= ObjectTypes().GetOutfitHeight(OutfitNumber); py++) {
+				const int SpriteNumber = ObjectTypes().GetOutfitSpriteNumber(OutfitNumber, px, py, 1, DIRECTION_SOUTH, 1, Row);
+				int MaskNumber;
+				if (ObjectTypes().GetOutfitLayers(OutfitNumber) == 2)
+					MaskNumber = ObjectTypes().GetOutfitSpriteNumber(OutfitNumber, px, py, 2, DIRECTION_SOUTH, 1, Row);
+				else
+					MaskNumber = 0;
+				DrawMaskedSpriteScaled(Surface, x - px * Scale + Size, y - py * Scale + Size, Scale, Scale,
+					SpriteNumber, MaskNumber, OutfitColors.data(), Highlight, Clip);
+			}
 		}
 	}
 }
@@ -1154,6 +1165,28 @@ void patella::TGraphics::ResetVideoCache()
 		VideoCache = nullptr;
 	}
 	InitVideoCache();
+}
+
+// Patella-Plus, not in the original: Tibia.spr and Tibia.pic read again (another client version's, which the login
+// dialog chose): both caches emptied, the fonts made again from the new pictures. Errors as LoadSprites' and
+// LoadPictures'.
+void patella::TGraphics::ReloadFiles()
+{
+	const int MemoryCacheBytes = MemoryCacheSize * 32 * 32 * 3;
+	for (int i = 0; i < NumberOfPictures; i++)
+		delete[] Pictures[i].Offsets;
+	Pictures.reset();
+	NumberOfPictures = 0;
+	Sprites.reset();
+	NumberOfSprites = 0;
+	MemoryCacheData.reset();
+	MemoryCache.reset();
+	Fonts.reset();
+	LoadSprites(patella::buildconfig::SpriteFileName);
+	LoadPictures(patella::buildconfig::PictureFileName);
+	InitMemoryCache(MemoryCacheBytes);
+	InitFonts();
+	ResetVideoCache();
 }
 
 // Called by InitControl with 10 MB. The video cache comes later

@@ -259,6 +259,7 @@ void patella::TSkins::Init()
 		{SKIN_STATE_SKULL_2, {279, 50, 9, 9}},
 		{SKIN_STATE_SKULL_3, {297, 50, 9, 9}},
 		{SKIN_STATE_SKULL_4, {306, 50, 9, 9}},
+		{SKIN_STATE_DROWNING, {279, 59, 9, 9}},
 		{SKIN_BATTLE_SKULL_1, {325, 148, 9, 9}},
 		{SKIN_BATTLE_SKULL_2, {316, 148, 9, 9}},
 		{SKIN_BATTLE_SKULL_3, {334, 148, 9, 9}},

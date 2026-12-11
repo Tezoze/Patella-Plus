@@ -18,6 +18,7 @@
 #include <array>
 #include <cstring>
 #include <memory>
+#include <vector>
 
 // cppcoreguidelines-owning-memory is off for the file, for the original's raw owners: the window tree owns its
 // children, the message queue its blocks, the lists their entries.
@@ -185,18 +186,22 @@ public:
 class TOutfitIcon final : public TElement {
 public:
 	TOutfitIcon(int _Outfit, int _Direction, int *ColorData, const TRGBColor *_Highlight);
+	// Patella-Plus: 8.00's outfit list draws the outfit by its size, toward the lower right, clipped to the icon.
+	bool Sized800{};
 	void Draw(int Surface, int x, int y) override;
 	bool MouseMove([[maybe_unused]] int x, [[maybe_unused]] int y) override { return false; }
 	bool LeftButtonDown([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Flags) override { return false; }
 	bool LeftButtonUp([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Flags) override { return false; }
 	bool RightButtonUp([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Flags) override { return false; }
 	void SetOutfit(int _Outfit) { Outfit = _Outfit; }
+	void SetAddons(int _Addons) { Addons = _Addons; } // Patella-Plus
 	void SetColor(int Mask, int Color);
 	void SetColors(const int *ColorData);
 
 	int Outfit;
 	std::array<int, 4> Colors; // head, body, legs, feet
 	int Direction;             // kept, not drawn
+	int Addons;                // Patella-Plus: 8.00's addon bits
 	TRGBColor Highlight;
 };
 
@@ -402,6 +407,52 @@ public:
 	std::unique_ptr<int[]> ButtonUps;
 	std::unique_ptr<int[]> ButtonDowns;
 	std::unique_ptr<TCallback[]> Callbacks;
+};
+
+// Patella-Plus, not in the original: a drop-down list. A box framed as an edit line shows the chosen entry and an
+// arrow; a click opens the list of the entries below it (TDropDownList, drawn over the parent's other children as its
+// last child), which takes the mouse until an entry is chosen or anything outside it is clicked. A new choice sends
+// Callback; GetSelection tells which.
+class TDropDownList;
+class TDropDown final : public TWindow {
+public:
+	TDropDown(const TDropDown &) = delete;
+	TDropDown &operator=(const TDropDown &) = delete;
+	explicit TDropDown(TCallback _Callback);
+	void Draw(int Surface, int x, int y) override;
+	void Arrange() override;
+	bool LeftButtonDown([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Flags) override { return true; }
+	bool LeftButtonUp(int x, int y, int Flags) override;
+	void AddEntry(const char *Text);
+	void SetSelection(int Number);
+	[[nodiscard]] int GetSelection() const { return Selection; }
+	[[nodiscard]] int GetNumberOfEntries() const { return static_cast<int>(Entries.size()); }
+	[[nodiscard]] const char *GetEntry(int Number) const { return Entries[static_cast<std::size_t>(Number)]; }
+	void Choose(int Number); // the list's choice; -1: none (closed)
+
+	std::vector<TFixedString<50>> Entries;
+	int Selection; // -1 for none
+	TCallback Callback;
+	TDropDownList *List; // made at the first opening, a child of the parent; nullptr until then
+};
+
+// The open list of a TDropDown: a row per entry, the one under the mouse highlighted. Hidden while closed.
+class TDropDownList final : public TWindow {
+public:
+	explicit TDropDownList(TDropDown *_Owner);
+	void Draw(int Surface, int x, int y) override;
+	void Arrange() override;
+	bool MouseMove(int x, int y) override;
+	bool LeftButtonDown([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Flags) override { return true; }
+	bool LeftButtonUp(int x, int y, int Flags) override;
+	bool RightButtonUp(int x, int y, int Flags) override;
+	void Open();
+	[[nodiscard]] int RowHeight() const;
+	[[nodiscard]] int RowAt(int x, int y) const;
+
+	TDropDown *Owner;
+	bool Visible;
+	int Hover; // the row under the mouse, -1 for none
 };
 
 // A check box with a text.

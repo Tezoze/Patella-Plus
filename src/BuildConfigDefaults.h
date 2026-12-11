@@ -111,6 +111,8 @@ inline constexpr std::optional<bool> OptionShowNewHints = optional;   // (true) 
 inline constexpr std::optional<int> OptionCreatureInfo = optional;    // (2) "Show Names of Creatures": 2 yes, 0 no; forced, its key does nothing
 inline constexpr std::optional<bool> OptionTextualEffects = optional; // (true)
 inline constexpr std::optional<bool> OptionDragFullStacks = optional; // (false) Patella-Plus
+// Patella-Plus: a held walking key walks on as soon as a step is over; off, only the keyboard's repeat walks on.
+inline constexpr std::optional<bool> OptionHeldKeyWalking = optional; // (true)
 // Advanced Graphics.
 inline constexpr std::optional<bool> OptionLightEffects = optional;        // (true) off: the original's dithered darkness
 inline constexpr std::optional<int> OptionNoStretching = optional;         // (chosen at the first start) 1 don't stretch the map, 0 stretch it
@@ -139,6 +141,9 @@ inline constexpr std::optional<bool> OptionSecureMode = optional; // (true)
 inline constexpr std::optional<bool> OptionLevelBar = optional;                 // (true)
 inline constexpr std::optional<bool> OptionMagLevelBar = optional;              // (true)
 inline constexpr std::optional<std::array<bool, 7>> OptionSkillBars = optional; // (all true)
+inline constexpr std::optional<bool> OptionStaminaBar = optional;               // (true) Patella-Plus: 8.00's stamina bar
+inline constexpr std::optional<bool> OptionLevelsInConsole = optional;          // (true) Patella-Plus: 8.00's speaker levels
+inline constexpr std::optional<int> OptionAmbientLight = optional;              // (32) Patella-Plus: 8.00's ambient light, 0-128
 // The VIP list's menu: "Hide offline VIPs".
 inline constexpr std::optional<bool> OptionBuddyHideOffline = optional; // (false)
 // Only in Patella.ini, no control (Patella-Plus): WalkFrameTime, the shortest time in milliseconds a walking creature
@@ -146,5 +151,8 @@ inline constexpr std::optional<bool> OptionBuddyHideOffline = optional; // (fals
 // very fast creature's legs flicker. With a value, a creature whose frames would change sooner changes them every
 // WalkFrameTime instead; a slower one looks as before. 60 calms the fastest walkers down a little.
 inline constexpr std::optional<int> OptionWalkFrameTime = optional; // (0)
+// The login dialog's client version (Patella-Plus): 772 or 800, the protocol spoken and the data files read (data/772,
+// data/800). Forced, the dialog has no version button.
+inline constexpr std::optional<int> OptionClientVersion = optional; // (772)
 
 } // namespace patella::buildconfig

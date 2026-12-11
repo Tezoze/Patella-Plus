@@ -258,11 +258,12 @@ void TMainWindow::ReleaseKeys()
 // second by default on Windows) once a key goes down and stop when another key goes down: a step shorter than that delay
 // was followed by a pause after the first step in a new direction (and after the first step from standing), and a
 // hotkey pressed while walking stopped the walk. The repeated presses still
-// come and still walk, as before. A key released before its step is over walks no further. A step that does not start
+// come and still walk, as before. Off (General Options' "Continuous Key Walking"), only they walk. A key released
+// before its step is over walks no further. A step that does not start
 // (the server refused it, or the field is blocked) is tried again at most every HeldWalkInterval, as by those presses.
 void TMainWindow::WalkHeldKey(int Flags)
 {
-	if (HeldKeys.empty() || !PlayerState().IsStanding())
+	if (!Preferences().GetHeldKeyWalking() || HeldKeys.empty() || !PlayerState().IsStanding())
 		return;
 	const int Now = GetMilliseconds();
 	if (Now - LastHeldWalk < HeldWalkInterval)
@@ -386,6 +387,10 @@ void TMainWindow::HandleEvent(int Event)
 		}
 		Session().SetConnectionState(CONNECTION_OFFLINE);
 		Interaction().SetActionState(ACTIONSTATE_NONE);
+		break;
+	case EVENT_QUESTS: // Patella-Plus: 8.00's (Tibia.exe 8.00 FUN_004c2690): asked for, and the log opens at once
+		Communication().SendRequestQuestLog();
+		Interaction().AddMessage(MESSAGE_QUEST_LOG_DIALOG, -1, 0);
 		break;
 	case EVENT_STOP:
 		PlayerState().ClearSteps();
@@ -570,7 +575,7 @@ void TMainWindow::ChangeMode(bool InGame)
 				OpenContentWindow(Identifier);
 		}
 		if (Count > 0) {
-			free(Dialogs);
+			delete[] Dialogs; // Patella-Plus: as GetOpenDialogs allocates (the original's free)
 			Dialogs = nullptr;
 		}
 		// Ctrl+L and Ctrl+Q log out, Ctrl+G asks for another character,

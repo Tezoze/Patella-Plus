@@ -88,6 +88,7 @@ public:
 	int NextOpponent;  // NOT_AN_OPPONENT when not in the list
 	int OutfitType;
 	std::array<int, 4> Colors; // head, body, legs, feet; Colors[0] is the object type when OutfitType is 0
+	int Addons;                // Patella-Plus: 8.00's addons, bit 0 addon 1, bit 1 addon 2 (0 in 7.72)
 	int LightStrength;
 	int LightColor;
 	int Mark;     // colour of the square around the creature
@@ -266,6 +267,7 @@ public:
 	void SetSoul(int Soul);
 	void SetCapacity(int Capacity);
 	void SetState(int State);
+	void SetStamina(int Minutes); // Patella-Plus: 8.00's stamina
 	[[nodiscard]] uint32 GetID() const;
 	[[nodiscard]] int GetHealth() const;
 	[[nodiscard]] int GetMaxHealth() const;
@@ -286,6 +288,8 @@ public:
 	[[nodiscard]] bool IsParalyzed() const;    // bit 5
 	[[nodiscard]] bool IsHasted() const;       // bit 6
 	[[nodiscard]] bool IsInFight() const;      // bit 7
+	[[nodiscard]] bool IsDrowning() const;     // Patella-Plus: 8.00's bit 8
+	[[nodiscard]] int GetStamina() const;      // Patella-Plus: 8.00's stamina in minutes (0 in 7.72)
 	[[nodiscard]] int GetStep(int Step) const;
 	void StartStep();
 	int FindPath();
@@ -320,6 +324,7 @@ private:
 	std::array<int, SKILLS> PlayerSkillValue{};
 	int PlayerCapacity{};
 	int PlayerSoul{};
+	int PlayerStamina{}; // Patella-Plus
 	int PlayerMaxMana{};
 	int PlayerMana{};
 	int PlayerMagicLevelProgress{};

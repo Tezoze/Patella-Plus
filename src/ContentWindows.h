@@ -256,10 +256,14 @@ public:
 	int GetMaximumHeight() override;
 	int GetContentHeight() override;
 	bool GetLine(int NumberOfLine, char *Text, int &Value, int &Progress) const;
+	static int NumberOfLines();            // Patella-Plus: 16 with 8.00's stamina
+	static constexpr int STAMINA_LINE = 7; // Patella-Plus: 8.00's
+	static bool IsStaminaLine(int NumberOfLine);
+	static TRGBColor BarColor(int NumberOfLine, int Progress);
 
 	TSkillContextMenu *ContextMenu; // while the skill menu (ContextMenus.cpp) is open
 	TScrollBar *ScrollBar;
-	int Lines; // 15
+	int Lines; // 15, 16 with 8.00's stamina (NumberOfLines)
 };
 
 // The battle list: the opponents (Creatures.cpp) with outfit, name, health

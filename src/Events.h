@@ -55,6 +55,10 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	MESSAGE_HOTKEY_DIALOG = 0x26,
 	MESSAGE_GENERAL_OPTIONS_DIALOG = 0x27,
 	MESSAGE_MESSAGE_OF_THE_DAY = 0x28,
+	// Patella-Plus: 8.00's windows (Param1/Param2: ReceiveQuestLog's and ReceiveQuestLine's blocks).
+	MESSAGE_QUEST_LOG_DIALOG = 0x29,
+	MESSAGE_QUEST_LINE_DIALOG = 0x2a,
+	MESSAGE_DEATH_DIALOG = 0x2b,
 	// Not windows: they start an action state or change the console.
 	MESSAGE_USE_WITH = 0x2c,   // ACTIONSTATE_USE_WITH
 	MESSAGE_TRADE_WITH = 0x2d, // ACTIONSTATE_TRADE_WITH
@@ -96,9 +100,9 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_SELECT_ALL = 20,
 	// A list box's selection changed (the ignore list and the hotkey dialogs).
 	EVENT_LIST_SELECTED = 11,
-	EVENT_ABORT = 29, // the Abort of a waiting dialog; TMainWindow disconnects
-	EVENT_TIMER = 31, // the tick of a dialog's timer
-	EVENT_HELP = 701, // a Help button: the main window's opens the help dialog, a dialog's the page of its subject
+	EVENT_ABORT = 29,            // the Abort of a waiting dialog; TMainWindow disconnects
+	EVENT_TIMER = 31,            // the tick of a dialog's timer
+	EVENT_HELP = 701,            // a Help button: the main window's opens the help dialog, a dialog's the page of its subject
 	EVENT_OPTIONS_HOTKEYS = 403, // TOptionsDialog's button and TConsoleWindow's Ctrl+K
 
 	// TTabBar.
@@ -158,6 +162,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_MINIMISE_INVENTORY = 23,
 	EVENT_MAXIMISE_INVENTORY = 24,
 	EVENT_STOP = 32,
+	EVENT_QUESTS = 39,    // Patella-Plus: 8.00's Quests button
 	EVENT_COPY_LINK = 33, // the answer Yes to the link copy warning
 	EVENT_TOGGLE_FULLSCREEN = 504,
 	EVENT_BUG_REPORT = 505,
@@ -188,6 +193,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_OPTIONS_MOTD = 406,
 	EVENT_OPTIONS_ADVANCED = 407,
 	// TOutfitDialog: a part is the first plus 0-3, a colour the first plus 0-215.
+	EVENT_OUTFIT_PREV = 5, // Patella-Plus: 8.00's Prev.
 	EVENT_OUTFIT_NEXT = 6,
 	EVENT_OUTFIT_PART = 1000,
 	EVENT_OUTFIT_PART_LAST = 1003,
@@ -215,7 +221,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_MENU_STOP_FOLLOW = 10007,
 	EVENT_MENU_SET_OUTFIT = 10008,
 	EVENT_MENU_MOVE_UP = 10010,
-	EVENT_MENU_OPEN = 10011,            // in the window of the container it is in
+	EVENT_MENU_OPEN = 10011, // in the window of the container it is in
 	EVENT_MENU_OPEN_NEW_WINDOW = 10012,
 	EVENT_MENU_TRADE_WITH = 10013,
 	EVENT_MENU_ROTATE = 10014,
@@ -266,6 +272,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_MENU_FISHING_BAR = 10508,
 	EVENT_MENU_SHOW_ALL_BARS = 10509,
 	EVENT_MENU_HIDE_ALL_BARS = 10510,
+	EVENT_MENU_STAMINA_BAR = 10511, // Patella-Plus: 8.00
 };
 
 // The connection states, in the order a login goes through them. ConnectToLoginServer (Network.cpp) sets 1 or 2 and

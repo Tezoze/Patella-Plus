@@ -462,7 +462,7 @@ void patella::TTalk::ClearBuddyIgnore()
 {
 	for (int i = BuddyExemptionList.min; i <= BuddyExemptionList.max; i++)
 		if (BuddyExemptionList(i) != nullptr) {
-			free(BuddyExemptionList(i));
+			delete BuddyExemptionList(i);
 			BuddyExemptionList(i) = nullptr;
 		}
 }
@@ -471,7 +471,7 @@ void patella::TTalk::AddBuddyIgnore(const char *Addressee, bool Permanent)
 {
 	const int Filter = FindTalkFilter(TALK_NONE, Addressee, -1, BuddyExemptionList);
 	if (Filter != -1) {
-		free(BuddyExemptionList(Filter));
+		delete BuddyExemptionList(Filter);
 		BuddyExemptionList(Filter) = nullptr;
 	}
 	AddTalkFilter(TALK_NONE, Addressee, -1, nullptr, BuddyExemptionList, Permanent);
@@ -486,7 +486,7 @@ void patella::TTalk::ClearTemporaryIgnore()
 {
 	for (int i = TemporaryIgnoreList.min; i <= TemporaryIgnoreList.max; i++)
 		if (TemporaryIgnoreList(i) != nullptr) {
-			free(TemporaryIgnoreList(i));
+			delete TemporaryIgnoreList(i);
 			TemporaryIgnoreList(i) = nullptr;
 		}
 }
@@ -495,7 +495,7 @@ void patella::TTalk::AddTemporaryIgnore(const char *Addressee)
 {
 	const int Filter = FindTalkFilter(TALK_NONE, Addressee, -1, TemporaryIgnoreList);
 	if (Filter != -1) {
-		free(TemporaryIgnoreList(Filter));
+		delete TemporaryIgnoreList(Filter);
 		TemporaryIgnoreList(Filter) = nullptr;
 	}
 	AddTalkFilter(TALK_NONE, Addressee, -1, nullptr, TemporaryIgnoreList, false);
@@ -504,7 +504,7 @@ void patella::TTalk::RemoveTemporaryIgnore(const char *Addressee)
 {
 	const int Filter = FindTalkFilter(TALK_NONE, Addressee, -1, TemporaryIgnoreList);
 	if (Filter != -1) {
-		free(TemporaryIgnoreList(Filter));
+		delete TemporaryIgnoreList(Filter);
 		TemporaryIgnoreList(Filter) = nullptr;
 	}
 }
@@ -537,7 +537,7 @@ void patella::TTalk::ClearIgnoreList()
 {
 	for (int i = IgnoreList.min; i <= IgnoreList.max; i++)
 		if (IgnoreList(i) != nullptr) {
-			free(IgnoreList(i));
+			delete IgnoreList(i);
 			IgnoreList(i) = nullptr;
 		}
 }
@@ -546,7 +546,7 @@ void patella::TTalk::AddIgnoreFilter(int Mode, const char *Addressee, bool Perma
 {
 	const int Filter = FindTalkFilter(Mode, Addressee, -1, IgnoreList);
 	if (Filter != -1) {
-		free(IgnoreList(Filter));
+		delete IgnoreList(Filter);
 		IgnoreList(Filter) = nullptr;
 	}
 	AddTalkFilter(Mode, Addressee, -1, nullptr, IgnoreList, Permanent);
@@ -568,7 +568,7 @@ void patella::TTalk::RemoveIgnoreFilter(int Mode, const char *Addressee)
 {
 	const int Filter = FindTalkFilter(Mode, Addressee, -1, IgnoreList);
 	if (Filter != -1) {
-		free(IgnoreList(Filter));
+		delete IgnoreList(Filter);
 		IgnoreList(Filter) = nullptr;
 	}
 }
@@ -593,18 +593,18 @@ void patella::TTalk::ShowPermanentIgnoreWarning()
 	}
 }
 void patella::TTalk::AddTextBufferLine(TTalkBuffer *TargetBuffer, uint32 StatementID, const char *Text,
-	int TalkMode, const char *Name, int Time)
+	int TalkMode, const char *Name, int Time, int Level)
 {
 	PATELLA_ASSERT(TargetBuffer!=nullptr);
 	TTalkLine *Line;
 	if (Name == nullptr)
 		Line = new (std::nothrow) TTalkLine(StatementID, TalkMode, Text, 0);
 	else
-		Line = new (std::nothrow) TTalkLine(StatementID, TalkMode, Name, Text, Time);
+		Line = new (std::nothrow) TTalkLine(StatementID, TalkMode, Name, Text, Time, Level);
 	TargetBuffer->Append(Line);
 	ConsoleChanged = true;
 }
-void patella::TTalk::AddConsoleText(uint32 StatementID, const char *Text, int TalkMode, const char *Name, int Channel, int Time)
+void patella::TTalk::AddConsoleText(uint32 StatementID, const char *Text, int TalkMode, const char *Name, int Channel, int Time, int Level)
 {
 	PATELLA_ASSERT(Text!=nullptr);
 	bool Broadcast;
@@ -629,7 +629,7 @@ void patella::TTalk::AddConsoleText(uint32 StatementID, const char *Text, int Ta
 				TargetBuffer = Filter->TextBuffer;
 		}
 		if (TargetBuffer != nullptr)
-			AddTextBufferLine(TargetBuffer, StatementID, Text, TalkMode, Name, Time);
+			AddTextBufferLine(TargetBuffer, StatementID, Text, TalkMode, Name, Time, Level);
 		return;
 	}
 	}
@@ -711,11 +711,11 @@ void patella::TTalk::DeleteTextBuffer(TTalkBuffer *TextBuffer)
 	if (TextBuffer != DefaultTextBuffer) {
 		const int Filter = FindTextBuffer(TextBuffer, ConsoleFilterList);
 		PATELLA_ASSERT(Filter!=-1);
-		free(ConsoleFilterList(Filter));
+		delete ConsoleFilterList(Filter);
 		ConsoleFilterList(Filter) = nullptr;
 		if (TextBuffer != nullptr) {
 			TextBuffer->TTalkBuffer::~TTalkBuffer(); // non-virtual, by its qualified name (Clang's warning)
-			free(TextBuffer);
+			::operator delete(TextBuffer);           // Patella-Plus: as new allocated it (the original's free)
 		}
 	}
 }
@@ -749,8 +749,8 @@ void TTalkBuffer::AddText(int Mode, const char *text, int DiffTime)
 		Append(new (std::nothrow) TTalkLine(0, Mode, text, DiffTime));
 	}
 }
-// The original frees with free() what AddText allocates with new (VC7.1's new was malloc): GCC's
-// -Wmismatched-new-delete (mingw-w64, where it inlines AddText here) names it, allowed for this function.
+// The original frees with free() what AddText allocates with new (VC7.1's new was malloc). Patella-Plus: freed as
+// allocated, the line's text with delete[] and the line without its destructor (as the original), ::operator delete.
 PATELLA_GCC_DIAGNOSTIC("GCC diagnostic push")
 PATELLA_GCC_DIAGNOSTIC("GCC diagnostic ignored \"-Wmismatched-new-delete\"")
 void TTalkBuffer::Append(TTalkLine *line)
@@ -758,8 +758,8 @@ void TTalkBuffer::Append(TTalkLine *line)
 	if (!Enabled) {
 		if (line != nullptr) {
 			if (line->Line != nullptr)
-				free(line->Line);
-			free(line);
+				delete[] line->Line;
+			::operator delete(line);
 		}
 		return;
 	}
@@ -806,8 +806,8 @@ void TTalkBuffer::Remove(TTalkLine *line)
 		cursor = line->Next;
 	if (line != nullptr) {
 		if (line->Line != nullptr)
-			free(line->Line);
-		free(line);
+			delete[] line->Line;
+		::operator delete(line);
 	}
 	lines--;
 	if (cursor == nullptr)
@@ -959,7 +959,7 @@ TTalkLine::TTalkLine(uint32 _StatementID, int _Mode, const char *_Line, int Diff
 	TrimString(Line + strlen(Stamp), _Line);
 	WithoutTime = Text = Line + strlen(Stamp);
 }
-TTalkLine::TTalkLine(uint32 _StatementID, int _Mode, const char *_Addressee, const char *_Line, int DiffTime)
+TTalkLine::TTalkLine(uint32 _StatementID, int _Mode, const char *_Addressee, const char *_Line, int DiffTime, int Level)
 {
 	PATELLA_ASSERT_VALUES(_Mode>=0&&_Mode<TALK_MODE_BEYONDLAST, _Mode);
 	PATELLA_ASSERT(_Line!=nullptr);
@@ -971,12 +971,17 @@ TTalkLine::TTalkLine(uint32 _StatementID, int _Mode, const char *_Addressee, con
 	TFixedString<8> Stamp;
 	Stamp.Format("{:02}:{:02} ", LocalTime.tm_hour, LocalTime.tm_min);
 	CopyString(Addressee.Chars, _Addressee);
-	const std::size_t Size = strlen(Stamp) + strlen(Addressee) + strlen(_Line) + 3;
+	TFixedString<48> Prefix;                             // Patella-Plus: with 8.00's level, "Name [Level]: "
+	if (Level > 0 && Preferences().GetLevelsInConsole()) // 8.00's "Show Levels in Console"
+		Prefix.Format("{} [{}]: ", Addressee, Level);
+	else
+		Prefix.Format("{}: ", Addressee);
+	const std::size_t Size = strlen(Stamp) + strlen(Prefix) + strlen(_Line) + 1;
 	Line = new (std::nothrow) char[Size];
 	TStringBuffer(Line, Size).Assign(Stamp);
 	WithoutTime = Line + strlen(Stamp);
-	TStringBuffer(WithoutTime, Size - strlen(Stamp)).Format("{}: ", Addressee);
-	Text = WithoutTime + strlen(Addressee) + 2;
+	TStringBuffer(WithoutTime, Size - strlen(Stamp)).Assign(Prefix);
+	Text = WithoutTime + strlen(Prefix);
 	TrimString(Text, _Line);
 }
 void patella::TTalk::Reset()
@@ -1007,7 +1012,9 @@ void patella::TTalk::Exit()
 	ClearIgnoreList();
 	if (DefaultTextBuffer != nullptr) {
 		DefaultTextBuffer->TTalkBuffer::~TTalkBuffer(); // non-virtual, by its qualified name
-		free(DefaultTextBuffer);
+		// Patella-Plus: the memory goes back the way Init's new got it (the original's free; AddressSanitizer's
+		// alloc-dealloc-mismatch).
+		::operator delete(DefaultTextBuffer);
 	}
 	DefaultTextBuffer = nullptr;
 }

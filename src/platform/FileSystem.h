@@ -41,6 +41,12 @@ public:
 	virtual bool Open(TFile &File, const char *Name, TFile::TAccess Access, TFile::TContent Content) = 0;
 	// True when the file Name is there (std::filesystem::exists; false where it cannot be told).
 	[[nodiscard]] virtual bool Exists(const char *Name) = 0;
+	// Patella-Plus, not in the original: Tibia.dat, Tibia.spr and Tibia.pic from Folder (ASCII, relative to the data
+	// folder: data/800) where it holds Tibia.dat, else, and with nullptr, from the data folder. True where Folder was
+	// taken.
+	virtual bool SetGameDataFolder(const char *Folder) = 0;
+	// Patella-Plus: Folder (as SetGameDataFolder's) holds Tibia.dat; nothing changes.
+	[[nodiscard]] virtual bool HasGameDataFolder(const char *Folder) = 0;
 
 protected:
 	// Never destroyed through the interface (Clock.h's IClock).
@@ -139,6 +145,13 @@ public:
 			return false;
 		}
 	}
+	bool SetGameDataFolder(const char *Folder) override
+	{
+		std::optional<std::filesystem::path> Found = GameDataPath(Folder);
+		GameData = Found ? std::move(*Found) : std::filesystem::path();
+		return Found.has_value();
+	}
+	[[nodiscard]] bool HasGameDataFolder(const char *Folder) override { return GameDataPath(Folder).has_value(); }
 	[[nodiscard]] bool Exists(const char *Name) override
 	{
 		std::error_code Error;
@@ -155,14 +168,42 @@ public:
 	{
 		const std::filesystem::path Relative = PathOfName(Name);
 		const bool Settings = SameNameNoCase<char>(Name, SettingsFileName) && !Where.Settings.empty();
-		const std::filesystem::path &Folder = Settings ? Where.Settings : Where.Data;
+		const bool Game = !GameData.empty() && IsGameDataName(Name);
+		const std::filesystem::path &Folder = Settings ? Where.Settings : (Game ? GameData : Where.Data);
 		return Where.CaseInsensitive ? FindNoCase(Folder, Relative) : Folder / Relative;
 	}
 
 private:
 	TFileLocations Where;
+	std::filesystem::path GameData; // Patella-Plus: SetGameDataFolder's; empty: the data folder
 
-	[[nodiscard]] bool Plain() const { return Where.Data.empty() && Where.Settings.empty() && !Where.CaseInsensitive; }
+	[[nodiscard]] bool Plain() const { return Where.Data.empty() && Where.Settings.empty() && !Where.CaseInsensitive && GameData.empty(); }
+	// The path of Folder (relative to the data folder) where it holds Tibia.dat.
+	[[nodiscard]] std::optional<std::filesystem::path> GameDataPath(const char *Folder) const
+	{
+		if (Folder == nullptr || *Folder == 0)
+			return std::nullopt;
+		try {
+			std::error_code Error;
+			const std::filesystem::path Base = Where.Data.empty() ? std::filesystem::current_path(Error) : Where.Data;
+			if (Error)
+				return std::nullopt;
+			std::filesystem::path Candidate = Where.CaseInsensitive ? FindNoCase(Base, PathOfName(Folder)) : Base / PathOfName(Folder);
+			const std::filesystem::path DataFile = Where.CaseInsensitive ? FindNoCase(Candidate, PathOfName(patella::buildconfig::DataFileName))
+																		 : Candidate / PathOfName(patella::buildconfig::DataFileName);
+			if (!std::filesystem::is_regular_file(DataFile, Error))
+				return std::nullopt;
+			return Candidate;
+		} catch (...) { // std::bad_alloc of a path
+			return std::nullopt;
+		}
+	}
+	// Tibia.dat, Tibia.spr or Tibia.pic (BuildConfig.h's names), the files of a client version.
+	[[nodiscard]] static bool IsGameDataName(std::string_view Name)
+	{
+		return SameNameNoCase<char>(Name, patella::buildconfig::DataFileName) || SameNameNoCase<char>(Name, patella::buildconfig::SpriteFileName)
+			|| SameNameNoCase<char>(Name, patella::buildconfig::PictureFileName);
+	}
 };
 
 } // namespace patella::platform

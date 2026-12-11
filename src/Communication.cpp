@@ -17,15 +17,18 @@
 #include "Utils.h"
 #include "TRSA.h"
 #include "Preferences.h"
+#include "ClientVersion.h"
 #include "Status.h"
 #include "Talk.h"
 #include "common.h"
+#include "log/Log.h"
 #include "compat/span.h"
 #include "types/FixedString.h"
 #include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <ostream>
 #include <sstream>
 #include <string>
@@ -110,7 +113,7 @@ void patella::TCommunication::SendLogin(uint32 AccountID, const char *Password)
 	}
 	Network.BeginCommand(LOGIN_SEND_LOGIN);
 	Network.SendWord(CLIENT_OS_WINDOWS);
-	Network.SendWord(CLIENT_VERSION);
+	Network.SendWord(Preferences().GetClientVersion()); // Patella-Plus: 772 or 800, the login dialog's
 	Network.SendQuad(ObjectTypes.DatSignature);
 	Network.SendQuad(Signatures.SpriteSignature());
 	Network.SendQuad(Signatures.PictureSignature());
@@ -168,7 +171,7 @@ void patella::TCommunication::SendGameLogin(uint32 AccountID, const char *Name, 
 	}
 	Network.BeginCommand(GAME_SEND_LOGIN);
 	Network.SendWord(CLIENT_OS_WINDOWS);
-	Network.SendWord(CLIENT_VERSION);
+	Network.SendWord(Preferences().GetClientVersion()); // Patella-Plus: 772 or 800, the login dialog's
 	Network.SendBytes(Data);
 	Network.SendCommand(false);
 }
@@ -208,6 +211,14 @@ void patella::TCommunication::SendWalk()
 	PrepareMovement();
 	const int Steps = PlayerState.GetNumberOfSteps();
 	PATELLA_ASSERT_VALUES(Steps>0, Steps);
+	if (patella::log::Enabled(patella::log::TLevel::Debug)) { // Patella-Plus: the desync trace
+		int x, y, z;
+		PlayerState.GetPosition(&x, &y, &z);
+		std::string StepList;
+		for (int i = 0; i < Steps; i++)
+			StepList += std::format(" {}", PlayerState.GetStep(i));
+		patella::log::Debug("walk from [{},{},{}], steps:{}", x, y, z, StepList);
+	}
 	if (Steps == 1) {
 		switch (PlayerState.GetStep(0)) {
 		case STEP_EAST: Network.BeginCommand(GAME_SEND_WALK_EAST); break;
@@ -585,8 +596,53 @@ void patella::TCommunication::SendStopAttackAndWalk()
 	Network.SendCommand(true);
 }
 
+// Patella-Plus, not in the original: a field's objects for the desync log, " (type,data)" each from the top of its
+// stack (at most ten), " (empty)" without any.
+namespace {
+std::string FieldContents(patella::TMap &Map, int NoObjectType, int rx, int ry, int rz)
+{
+	std::string Text;
+	try {
+		for (int i = 0; i < 10; i++) {
+			const TObject Object = Map.GetMapObject(rx, ry, rz, i);
+			if (Object.Type == NoObjectType)
+				break;
+			Text += std::format(" ({},{})", Object.Type, Object.Data);
+		}
+	} catch (...) { // NOLINT(bugprone-empty-catch): a field outside the map, said so
+		Text += " (outside the map)";
+	}
+	return Text.empty() ? " (empty)" : Text;
+}
+
+// Patella-Plus, not in the original: whether the client's map already holds the creature on some field, and where (map
+// coordinates), for the desync log.
+bool FindCreatureOnMap(patella::TMap &Map, int NoObjectType, uint32 CreatureID, int *FoundX, int *FoundY, int *FoundZ)
+{
+	for (int rz = 0; rz < MAPSIZE_Z; rz++) {
+		for (int rx = 0; rx < MAPSIZE_X; rx++) {
+			for (int ry = 0; ry < MAPSIZE_Y; ry++) {
+				for (int i = 0; i < 10; i++) {
+					const TObject Object = Map.GetMapObject(rx, ry, rz, i);
+					if (Object.Type == NoObjectType)
+						break;
+					if (Object.Type == CREATURE && static_cast<uint32>(Object.Data) == CreatureID) {
+						*FoundX = rx;
+						*FoundY = ry;
+						*FoundZ = rz;
+						return true;
+					}
+				}
+			}
+		}
+	}
+	return false;
+}
+} // namespace
+
 void patella::TCommunication::SendRefreshField(int x, int y, int z)
 {
+	patella::log::Info("desync: asked the server to send field [{},{},{}] again", x, y, z); // Patella-Plus
 	Network.BeginCommand(GAME_SEND_REFRESH_FIELD);
 	Network.SendWord(x);
 	Network.SendWord(y);
@@ -613,7 +669,7 @@ void patella::TCommunication::SendRequestOutfit()
 	}
 }
 
-void patella::TCommunication::SendOutfit(int OutfitType, const int *Colors)
+void patella::TCommunication::SendOutfit(int OutfitType, const int *Colors, int Addons)
 {
 	PATELLA_ASSERT(Colors!=nullptr);
 	Network.BeginCommand(GAME_SEND_OUTFIT);
@@ -622,6 +678,39 @@ void patella::TCommunication::SendOutfit(int OutfitType, const int *Colors)
 	Network.SendByte(Colors[1]);
 	Network.SendByte(Colors[2]);
 	Network.SendByte(Colors[3]);
+	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800)
+		Network.SendByte(Addons); // Patella-Plus: 8.00's addons
+	Network.SendCommand(true);
+}
+
+// Patella-Plus, not in the original: 8.00's quest log (Tibia.exe 8.00 FUN_0040a9a0), asked for once until it comes
+// (ReceiveQuestLog); the kept log is emptied until then.
+void patella::TCommunication::SendRequestQuestLog()
+{
+	if (QuestLogRequested) {
+		patella::log::Info("quest log: still waiting for the server's answer (0xf0)");
+		return;
+	}
+	QuestLogRequested = true;
+	QuestLog.clear();
+	QuestLogChanges++;
+	patella::log::Info("quest log: asked the server (0xf0)");
+	Network.BeginCommand(GAME_SEND_REQUEST_QUEST_LOG);
+	Network.SendCommand(true);
+}
+
+// Patella-Plus, not in the original: the missions of one of 8.00's quest lines (Tibia.exe 8.00 FUN_0040ab60, ReceiveQuestLine),
+// not again while the same one is awaited; the kept missions are emptied until they come.
+void patella::TCommunication::SendRequestQuestLine(int QuestID)
+{
+	if (QuestLineRequested == QuestID)
+		return;
+	QuestLineRequested = QuestID;
+	QuestLine.clear();
+	QuestLineID = QuestID;
+	QuestLineChanges++;
+	Network.BeginCommand(GAME_SEND_REQUEST_QUEST_LINE);
+	Network.SendWord(QuestID);
 	Network.SendCommand(true);
 }
 
@@ -663,6 +752,8 @@ void patella::TCommunication::ReceiveLoginError()
 {
 	const char *Text = Network.GetString();
 	Interaction().AddMessage(1, reinterpret_cast<std::intptr_t>("Sorry"), reinterpret_cast<std::intptr_t>(Text));
+	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800)
+		Interaction().AddMessage(MESSAGE_LOGIN_DIALOG, 0, 0); // Patella-Plus: 8.00 opens the login dialog again after it
 	Network.Disconnect(false);
 	Session.SetConnectionState(CONNECTION_OFFLINE);
 }
@@ -758,6 +849,8 @@ void patella::TCommunication::ReceiveGameError()
 {
 	const char *Text = Network.GetString();
 	Interaction().AddMessage(1, reinterpret_cast<std::intptr_t>("Sorry"), reinterpret_cast<std::intptr_t>(Text));
+	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800)
+		Interaction().AddMessage(MESSAGE_CHARACTER_LIST_DIALOG, 300, 0); // Patella-Plus: 8.00 opens the character list (300 seconds) again after it
 	Network.Disconnect(false);
 	Session.SetConnectionState(CONNECTION_OFFLINE);
 }
@@ -782,6 +875,39 @@ void patella::TCommunication::ReceivePing()
 }
 
 // A missing known creature consumes a byte, not a word, for outfit type and skips no skull/shield bytes.
+// Patella-Plus, not in the original: an object's data byte, after its type wherever the server sends an object. 7.72
+// reads a byte for each of CUMULATIVE, LIQUIDPOOL and LIQUIDCONTAINER the type has (the last one counts), as the
+// original did inline; 8.00 reads one byte if the type has any of them or 8.00's CHARGES. 0 without a byte.
+int patella::TCommunication::ReadObjectData(int Type)
+{
+	int Data = 0;
+	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800) {
+		if (ObjectTypes.GetObjectFlag(Type, CUMULATIVE) || ObjectTypes.GetObjectFlag(Type, LIQUIDPOOL)
+			|| ObjectTypes.GetObjectFlag(Type, LIQUIDCONTAINER) || ObjectTypes.GetObjectFlag(Type, CHARGES))
+			Data = Network.GetByte();
+		return Data;
+	}
+	if (ObjectTypes.GetObjectFlag(Type, 5))
+		Data = Network.GetByte();
+	if (ObjectTypes.GetObjectFlag(Type, 11))
+		Data = Network.GetByte();
+	if (ObjectTypes.GetObjectFlag(Type, 10))
+		Data = Network.GetByte();
+	return Data;
+}
+
+// Patella-Plus, not in the original: 8.00's addons byte after an outfit's four colours; 0 in 7.72, which has none.
+// With OutfitType (a creature's), 8.00's check first: an outfit of a creature has four directions (its pattern width;
+// Tibia.exe 8.00's assertion "GetOutfitPatternWidth(Creature->OutfitType)").
+int patella::TCommunication::ReadAddons(int OutfitType)
+{
+	if (Preferences().GetClientVersion() != patella::CLIENT_VERSION_800)
+		return 0;
+	if (OutfitType != 0 && ObjectTypes.GetOutfitPatternWidth(OutfitType) != 4)
+		TERROR1("creature outfit without four directions", OutfitType);
+	return Network.GetByte();
+}
+
 uint32 patella::TCommunication::ReadCreature(int Type, int x, int y, int z)
 {
 	uint32 CreatureID = 0;
@@ -799,11 +925,13 @@ uint32 patella::TCommunication::ReadCreature(int Type, int x, int y, int z)
 		Creature->OutfitType = Network.GetWord();
 		if (Creature->OutfitType == 0) {
 			Creature->Colors[0] = Network.GetWord();
+			Creature->Addons = 0;
 		} else {
 			Creature->Colors[0] = Network.GetByte();
 			Creature->Colors[1] = Network.GetByte();
 			Creature->Colors[2] = Network.GetByte();
 			Creature->Colors[3] = Network.GetByte();
+			Creature->Addons = ReadAddons(Creature->OutfitType);
 		}
 		Creature->LightStrength = Network.GetByte();
 		Creature->LightColor = Network.GetByte();
@@ -815,7 +943,24 @@ uint32 patella::TCommunication::ReadCreature(int Type, int x, int y, int z)
 	} else if (Type == OUTDATEDCREATURE) {
 		CreatureID = Network.GetQuad();
 		Creature = Creatures.GetCreature(CreatureID);
-		if (Creature == nullptr) {
+		if (Creature == nullptr && Preferences().GetClientVersion() == patella::CLIENT_VERSION_800) {
+			// Patella-Plus: 8.00's unknown creature skipped by its real size (health, direction, outfit with its
+			// colours and addons or its object, light, speed, skull, shield); the original's skip below is kept for
+			// 7.72.
+			Network.GetByte();
+			Network.GetByte();
+			if (Network.GetWord() == 0) {
+				Network.GetWord();
+			} else {
+				for (int i = 0; i < 5; i++)
+					Network.GetByte();
+			}
+			Network.GetByte();
+			Network.GetByte();
+			Network.GetWord();
+			Network.GetByte();
+			Network.GetByte();
+		} else if (Creature == nullptr) {
 			Network.GetByte();
 			Network.GetByte();
 			if (Network.GetByte() == 0) {
@@ -838,11 +983,13 @@ uint32 patella::TCommunication::ReadCreature(int Type, int x, int y, int z)
 			Creature->OutfitType = Network.GetWord();
 			if (Creature->OutfitType == 0) {
 				Creature->Colors[0] = Network.GetWord();
+				Creature->Addons = 0;
 			} else {
 				Creature->Colors[0] = Network.GetByte();
 				Creature->Colors[1] = Network.GetByte();
 				Creature->Colors[2] = Network.GetByte();
 				Creature->Colors[3] = Network.GetByte();
+				Creature->Addons = ReadAddons(Creature->OutfitType);
 			}
 			Creature->LightStrength = Network.GetByte();
 			Creature->LightColor = Network.GetByte();
@@ -893,12 +1040,7 @@ void patella::TCommunication::ReadField(int rx, int ry, int rz)
 				Map.AppendObject(rx, ry, rz, TObject{CREATURE, (int)CreatureID, 0});
 			} else {
 				int Data = 0;
-				if (ObjectTypes.GetObjectFlag(Type, 5))
-					Data = Network.GetByte();
-				if (ObjectTypes.GetObjectFlag(Type, 11))
-					Data = Network.GetByte();
-				if (ObjectTypes.GetObjectFlag(Type, 10))
-					Data = Network.GetByte();
+				Data = ReadObjectData(Type);
 				Map.AppendObject(rx, ry, rz, TObject{Type, Data, 0});
 			}
 		}
@@ -1011,10 +1153,12 @@ void patella::TCommunication::ReceiveField()
 	rx = Network.GetWord();
 	ry = Network.GetWord();
 	rz = Network.GetByte();
+	const int wx = rx, wy = ry, wz = rz; // Patella-Plus: the desync log's
 	Map.WorldToMap(&rx, &ry, &rz);
 	Map.ClearField(rx, ry, rz, false);
 	SkipFields = 0;
 	ReadField(rx, ry, rz);
+	patella::log::Debug("field [{},{},{}] sent again:{}", wx, wy, wz, FieldContents(Map, ObjectTypes.NoObject.Type, rx, ry, rz));
 	if (rz == Map.GetLevel())
 		Map.UpdateAutomap(rx, ry);
 }
@@ -1027,6 +1171,7 @@ void patella::TCommunication::ReceiveAddObject()
 	rx = Network.GetWord();
 	ry = Network.GetWord();
 	rz = Network.GetByte();
+	const int wx = rx, wy = ry, wz = rz; // Patella-Plus: the desync log's
 	Map.WorldToMap(&rx, &ry, &rz);
 	const int Type = Network.GetWord();
 	TObject Object;
@@ -1036,17 +1181,26 @@ void patella::TCommunication::ReceiveAddObject()
 		Object.Data2 = 0;
 	} else {
 		int Data = 0;
-		if (ObjectTypes.GetObjectFlag(Type, 5))
-			Data = Network.GetByte();
-		if (ObjectTypes.GetObjectFlag(Type, 11))
-			Data = Network.GetByte();
-		if (ObjectTypes.GetObjectFlag(Type, 10))
-			Data = Network.GetByte();
+		Data = ReadObjectData(Type);
 		Object.Type = Type;
 		Object.Data = Data;
 		Object.Data2 = 0;
 	}
+	if (Object.Type == CREATURE && Object.Data != 0) {
+		// Patella-Plus: a creature the map has already, which the server adds without removing it first: the old field
+		// keeps a copy that never moves again (the server took the creature's step for one the player could not see).
+		int ox = 0, oy = 0, oz = 0;
+		if (FindCreatureOnMap(Map, ObjectTypes.NoObject.Type, static_cast<uint32>(Object.Data), &ox, &oy, &oz)) {
+			Map.MapToWorld(&ox, &oy, &oz);
+			const TCreature *Creature = Creatures.GetCreature(static_cast<uint32>(Object.Data));
+			patella::log::Warn("desync: the server adds creature {} ({}) at [{},{},{}], but the client has it at [{},{},{}] "
+							   "already and the server never removed it there: a frozen copy stays",
+				Object.Data, Creature != nullptr ? Creature->Name.Chars : "unknown", wx, wy, wz, ox, oy, oz);
+		}
+	}
 	Map.AddObject(rx, ry, rz, Object);
+	patella::log::Debug("add ({},{}) at [{},{},{}], field now:{}", Object.Type, Object.Data, wx, wy, wz,
+		FieldContents(Map, ObjectTypes.NoObject.Type, rx, ry, rz));
 	if (rz == Map.GetLevel())
 		Map.UpdateAutomap(rx, ry);
 }
@@ -1060,21 +1214,21 @@ void patella::TCommunication::ReceiveChangeObject()
 	ry = Network.GetWord();
 	rz = Network.GetByte();
 	const int Position = Network.GetByte(); // read before the conversion
+	const int wx = rx, wy = ry, wz = rz;    // Patella-Plus: the desync log's
 	Map.WorldToMap(&rx, &ry, &rz);
 	const TObject OldObject = Map.GetMapObject(rx, ry, rz, Position);
 	if (OldObject.Type == ObjectTypes.NoObject.Type) {
+		patella::log::Warn("desync: the server changes stack position {} of [{},{},{}], which the client does not have{}; "
+						   "field:{}",
+			Position, wx, wy, wz, Map.FieldRefreshRequested(rx, ry, rz) ? " (field already asked for again)" : "",
+			FieldContents(Map, ObjectTypes.NoObject.Type, rx, ry, rz));
 		PATELLA_ASSERT_VALUES(Map.FieldRefreshRequested(rx,ry,rz), rx, ry);
 		const int Type = Network.GetWord();
 		if (Type == UNKNOWNCREATURE || Type == OUTDATEDCREATURE || Type == CREATURE) {
 			ReadCreature(Type, rx, ry, rz);
 			return;
 		}
-		if (ObjectTypes.GetObjectFlag(Type, 5))
-			Network.GetByte();
-		if (ObjectTypes.GetObjectFlag(Type, 11))
-			Network.GetByte();
-		if (ObjectTypes.GetObjectFlag(Type, 10))
-			Network.GetByte();
+		static_cast<void>(ReadObjectData(Type));
 	} else {
 		if (OldObject.Type == CREATURE) {
 			TCreature *Creature = Creatures.GetCreature(OldObject.Data);
@@ -1089,17 +1243,14 @@ void patella::TCommunication::ReceiveChangeObject()
 			Object.Data2 = 0;
 		} else {
 			int Data = 0;
-			if (ObjectTypes.GetObjectFlag(Type, 5))
-				Data = Network.GetByte();
-			if (ObjectTypes.GetObjectFlag(Type, 11))
-				Data = Network.GetByte();
-			if (ObjectTypes.GetObjectFlag(Type, 10))
-				Data = Network.GetByte();
+			Data = ReadObjectData(Type);
 			Object.Type = Type;
 			Object.Data = Data;
 			Object.Data2 = 0;
 		}
 		Map.ChangeObject(rx, ry, rz, Position, Object);
+		patella::log::Debug("change [{},{},{}] stack {}: ({},{}) to ({},{})", wx, wy, wz, Position, OldObject.Type,
+			OldObject.Data, Object.Type, Object.Data);
 		if (rz == Map.GetLevel())
 			Map.UpdateAutomap(rx, ry);
 	}
@@ -1114,9 +1265,14 @@ void patella::TCommunication::ReceiveDeleteObject()
 	ry = Network.GetWord();
 	rz = Network.GetByte();
 	const int Position = Network.GetByte();
+	const int wx = rx, wy = ry, wz = rz; // Patella-Plus: the desync log's
 	Map.WorldToMap(&rx, &ry, &rz);
 	const TObject Object = Map.GetMapObject(rx, ry, rz, Position);
 	if (Object.Type == ObjectTypes.NoObject.Type) {
+		patella::log::Warn("desync: the server deletes stack position {} of [{},{},{}], which the client does not have{}; "
+						   "field:{}",
+			Position, wx, wy, wz, Map.FieldRefreshRequested(rx, ry, rz) ? " (field already asked for again)" : "",
+			FieldContents(Map, ObjectTypes.NoObject.Type, rx, ry, rz));
 		PATELLA_ASSERT_VALUES(Map.FieldRefreshRequested(rx,ry,rz), rx, ry);
 	} else {
 		if (Object.Type == CREATURE) {
@@ -1125,6 +1281,9 @@ void patella::TCommunication::ReceiveDeleteObject()
 				Creature->Visible = false;
 		}
 		const bool Refresh = Map.DeleteObject(rx, ry, rz, Position);
+		patella::log::Debug("delete [{},{},{}] stack {}: ({},{}), field now:{}{}", wx, wy, wz, Position, Object.Type,
+			Object.Data, FieldContents(Map, ObjectTypes.NoObject.Type, rx, ry, rz),
+			Refresh ? " (it was full: asked for again)" : "");
 		if (rz == Map.GetLevel())
 			Map.UpdateAutomap(rx, ry);
 		Map.MapToWorld(&rx, &ry, &rz);
@@ -1156,10 +1315,15 @@ void patella::TCommunication::ReceiveMoveCreature()
 	Map.WorldToMap(&sx, &sy, &sz);
 	Map.WorldToMap(&zx, &zy, &zz);
 	const TObject Object = Map.GetMapObject(sx, sy, sz, Position);
+	patella::log::Debug("move creature [{},{},{}] stack {} to [{},{},{}]{}: ({},{})", abs_sx, abs_sy, abs_sz, Position,
+		abs_zx, abs_zy, abs_zz, Teleport ? " (teleport)" : "", Object.Type, Object.Data); // Patella-Plus
 	std::string Error;
 	TCreature *Creature = nullptr;
 	if (Object.Type == ObjectTypes.NoObject.Type || Object.Type != CREATURE) {
 		if (Map.FieldRefreshRequested(sx, sy, sz)) {
+			patella::log::Warn("desync: the server moves a creature from stack position {} of [{},{},{}], where the client "
+							   "has none (field already asked for again); field:{}",
+				Position, abs_sx, abs_sy, abs_sz, FieldContents(Map, ObjectTypes.NoObject.Type, sx, sy, sz));
 			Map.MapToWorld(&zx, &zy, &zz);
 			SendRefreshField(zx, zy, zz);
 			return;
@@ -1260,6 +1424,7 @@ void patella::TCommunication::ReceiveMoveCreature()
 			Text << std::endl
 				 << " DeltaX: " << Creature->DeltaX << " DeltaY: " << Creature->DeltaY;
 		}
+		patella::log::Error("desync: {}\n{}", Error, Text.str()); // Patella-Plus: the details, which the box leaves out
 		throw TMYEXCEPTION(Error.c_str(), "", 0, "", 0, Text.str().c_str());
 	}
 	if (Map.DeleteObject(sx, sy, sz, Position)) {
@@ -1282,6 +1447,8 @@ void patella::TCommunication::ReceiveOpenContainer(int &Container)
 	if (Inventory.IsContainerOpen(Container))
 		Inventory.CloseContainer(Container);
 	const int Type = Network.GetWord();
+	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800)
+		static_cast<void>(ReadObjectData(Type)); // Patella-Plus: 8.00's data byte of the container itself
 	TFixedString<40> Name;
 	Network.GetString(patella::TSpan<char>(Name.Chars).first(30));
 	const int Capacity = Network.GetByte();
@@ -1291,12 +1458,7 @@ void patella::TCommunication::ReceiveOpenContainer(int &Container)
 	for (int i = 0; i < Count; i++) {
 		const int ObjectType = Network.GetWord();
 		int Data = 0;
-		if (ObjectTypes.GetObjectFlag(ObjectType, 5))
-			Data = Network.GetByte();
-		if (ObjectTypes.GetObjectFlag(ObjectType, 11))
-			Data = Network.GetByte();
-		if (ObjectTypes.GetObjectFlag(ObjectType, 10))
-			Data = Network.GetByte();
+		Data = ReadObjectData(ObjectType);
 		Inventory.AppendContainerObject(Container, TObject{ObjectType, (int)Data, 0});
 	}
 }
@@ -1315,12 +1477,7 @@ void patella::TCommunication::ReceiveContainerAddObject()
 	Container = Network.GetByte();
 	Type = Network.GetWord();
 	int Data = 0;
-	if (ObjectTypes.GetObjectFlag(Type, 5))
-		Data = Network.GetByte();
-	if (ObjectTypes.GetObjectFlag(Type, 11))
-		Data = Network.GetByte();
-	if (ObjectTypes.GetObjectFlag(Type, 10))
-		Data = Network.GetByte();
+	Data = ReadObjectData(Type);
 	if (Inventory.IsContainerOpen(Container))
 		Inventory.InsertContainerObject(Container, TObject{Type, (int)Data, 0});
 }
@@ -1333,12 +1490,7 @@ void patella::TCommunication::ReceiveContainerChangeObject()
 	const int Position = Network.GetByte();
 	Type = Network.GetWord();
 	int Data = 0;
-	if (ObjectTypes.GetObjectFlag(Type, 5))
-		Data = Network.GetByte();
-	if (ObjectTypes.GetObjectFlag(Type, 11))
-		Data = Network.GetByte();
-	if (ObjectTypes.GetObjectFlag(Type, 10))
-		Data = Network.GetByte();
+	Data = ReadObjectData(Type);
 	if (Inventory.IsContainerOpen(Container))
 		Inventory.ChangeContainerObject(Container, Position, TObject{Type, (int)Data, 0});
 }
@@ -1362,12 +1514,7 @@ void patella::TCommunication::ReceiveInventoryObject()
 	Position = Network.GetByte();
 	Type = Network.GetWord();
 	int Data = 0;
-	if (ObjectTypes.GetObjectFlag(Type, 5))
-		Data = Network.GetByte();
-	if (ObjectTypes.GetObjectFlag(Type, 11))
-		Data = Network.GetByte();
-	if (ObjectTypes.GetObjectFlag(Type, 10))
-		Data = Network.GetByte();
+	Data = ReadObjectData(Type);
 	Inventory.SetBodyObject(Position, TObject{Type, (int)Data, 0});
 }
 
@@ -1387,12 +1534,7 @@ void patella::TCommunication::ReceiveOwnTrade()
 	for (int i = 0; i < Count; i++) {
 		const int Type = Network.GetWord();
 		int Data = 0;
-		if (ObjectTypes.GetObjectFlag(Type, 5))
-			Data = Network.GetByte();
-		if (ObjectTypes.GetObjectFlag(Type, 11))
-			Data = Network.GetByte();
-		if (ObjectTypes.GetObjectFlag(Type, 10))
-			Data = Network.GetByte();
+		Data = ReadObjectData(Type);
 		Inventory.AddOwnOfferObject(TObject{Type, (int)Data, 0});
 	}
 }
@@ -1406,12 +1548,7 @@ void patella::TCommunication::ReceiveCounterTrade()
 	for (int i = 0; i < Count; i++) {
 		const int Type = Network.GetWord();
 		int Data = 0;
-		if (ObjectTypes.GetObjectFlag(Type, 5))
-			Data = Network.GetByte();
-		if (ObjectTypes.GetObjectFlag(Type, 11))
-			Data = Network.GetByte();
-		if (ObjectTypes.GetObjectFlag(Type, 10))
-			Data = Network.GetByte();
+		Data = ReadObjectData(Type);
 		if (Open)
 			Inventory.AddCounterOfferObject(TObject{Type, (int)Data, 0});
 	}
@@ -1526,6 +1663,7 @@ void patella::TCommunication::ReceiveCreatureOutfit()
 			Network.GetByte();
 			Network.GetByte();
 			Network.GetByte();
+			static_cast<void>(ReadAddons());
 			return;
 		}
 		Network.GetWord();
@@ -1537,9 +1675,11 @@ void patella::TCommunication::ReceiveCreatureOutfit()
 		Creature->Colors[1] = Network.GetByte();
 		Creature->Colors[2] = Network.GetByte();
 		Creature->Colors[3] = Network.GetByte();
+		Creature->Addons = ReadAddons(Creature->OutfitType);
 		return;
 	}
 	Creature->Colors[0] = Network.GetWord();
+	Creature->Addons = 0;
 }
 
 void patella::TCommunication::ReceiveCreatureSpeed()
@@ -1591,6 +1731,22 @@ void patella::TCommunication::ReceiveEditText()
 	Info[2] = Network.GetWord();
 	char *Text = Network.GetString();
 	char *Writer = Network.GetString();
+	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800) {
+		// Patella-Plus: 8.00's date of the writing, shown after the writer's name ("written by <writer> on <date>").
+		char *Date = Network.GetString();
+		if (Writer[0] != 0 && Date[0] != 0) {
+			const std::size_t WriterLength = strlen(Writer);
+			const std::size_t DateLength = strlen(Date);
+			// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): replaces Writer in the message queue's block
+			char *Both = new char[WriterLength + 4 + DateLength + 1];
+			memcpy(Both, Writer, WriterLength);
+			memcpy(Both + WriterLength, " on ", 4);
+			memcpy(Both + WriterLength + 4, Date, DateLength + 1);
+			delete[] Writer; // NOLINT(cppcoreguidelines-owning-memory): GetString's block
+			Writer = Both;
+		}
+		delete[] Date; // NOLINT(cppcoreguidelines-owning-memory): GetString's block
+	}
 	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): a block of the message queue (AddMessage), freed by its reader
 	char **Strings = new char *[2];
 	Strings[0] = Writer;
@@ -1623,6 +1779,8 @@ void patella::TCommunication::ReceivePlayerStats()
 	const int MagicLevel = Network.GetByte();
 	const int MagicLevelPercent = Network.GetByte();
 	const int Soul = Network.GetByte();
+	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800)
+		PlayerState.SetStamina(Network.GetWord()); // Patella-Plus: 8.00's stamina in minutes
 	PlayerState.SetHealth(Health, MaxHealth);
 	PlayerState.SetCapacity(Capacity);
 	PlayerState.SetMana(Mana, MaxMana);
@@ -1643,7 +1801,8 @@ void patella::TCommunication::ReceivePlayerSkills()
 
 void patella::TCommunication::ReceivePlayerIcons()
 {
-	const int Icons = Network.GetByte();
+	// Patella-Plus: 8.00's icons are a word (bit 8: drowning).
+	const int Icons = Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 ? Network.GetWord() : Network.GetByte();
 	PlayerState.SetState(Icons);
 }
 
@@ -1659,6 +1818,9 @@ void patella::TCommunication::ReceiveTalk()
 	const uint32 StatementID = Network.GetQuad();
 	TFixedString<36> Name;
 	Network.GetString(patella::TSpan<char>(Name.Chars).first(30));
+	int Level = 0; // Patella-Plus: 8.00's speaker level, shown after the name in the console
+	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800)
+		Level = Network.GetWord();
 	Mode = Network.GetByte();
 	TFixedString<632> Text;
 	int Time = 0;
@@ -1724,7 +1886,7 @@ void patella::TCommunication::ReceiveTalk()
 	default:
 		TERROR1_REASON("unknown talk mode", Mode, "[bug0000649]");
 	}
-	Talk().AddConsoleText(StatementID, Text, Mode, Name, TargetChannel, Time);
+	Talk().AddConsoleText(StatementID, Text, Mode, Name, TargetChannel, Time, Level);
 }
 
 void patella::TCommunication::ReceiveChannelList()
@@ -1866,6 +2028,8 @@ void patella::TCommunication::ReceiveCancelWalk()
 	LastCancelX = x;
 	LastCancelY = y;
 	LastCancelZ = z;
+	patella::log::Info("desync: the server refused a step towards direction {} at [{},{},{}] ({} in a row here)", Direction,
+		x, y, z, CancelCount + 1); // Patella-Plus
 	if (CancelCount > 15) {
 		PlayerState.ClearSteps();
 		Creatures.SetAttackID(0);
@@ -1950,6 +2114,38 @@ void patella::TCommunication::ReceiveFloorDown()
 void patella::TCommunication::ReceiveOutfit()
 {
 	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): a block of the message queue (AddMessage), freed by its reader
+	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800) {
+		// Patella-Plus: 8.00's list: the current outfit, its colours and addons, then up to 25 outfits with their
+		// names and the addons the player may wear. The block (TOutfitDialog): type, four colours, OUTFIT_LIST, count,
+		// addons, then type and addons per outfit; the names, 32 bytes each, go in a second block.
+		const int Type = Network.GetWord();
+		std::array<int, 4> Colors{};
+		for (int &Color : Colors)
+			Color = Network.GetByte();
+		const int Addons = Network.GetByte();
+		const int Count = Network.GetByte();
+		if (Count < 1 || Count > 25)
+			TERROR1("bad number of outfits", Count);
+		// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): a block of the message queue (AddMessage), freed by its reader
+		int *Outfit = new int[8 + 2 * Count];
+		// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): a block of the message queue (AddMessage), freed by its reader
+		char *Names = new char[32 * Count];
+		Outfit[0] = Type;
+		for (int i = 0; i < 4; i++)
+			Outfit[1 + i] = Colors[i];
+		Outfit[5] = OUTFIT_LIST;
+		Outfit[6] = Count;
+		Outfit[7] = Addons;
+		for (int i = 0; i < Count; i++) {
+			Outfit[8 + 2 * i] = Network.GetWord();
+			Network.GetString(patella::TSpan<char>(Names + 32 * i, 31));
+			Names[32 * i + 31] = 0;
+			Outfit[9 + 2 * i] = Network.GetByte();
+		}
+		Interaction().AddMessage(MESSAGE_OUTFIT_DIALOG, reinterpret_cast<std::intptr_t>(Outfit),
+			reinterpret_cast<std::intptr_t>(Names));
+		return;
+	}
 	int *Outfit = new int[7];
 	Outfit[0] = Network.GetWord();
 	Outfit[1] = Network.GetByte();
@@ -1989,6 +2185,49 @@ void patella::TCommunication::ReceiveBuddyLogout()
 }
 
 // Empty. ExitControl calls it where Communication.cpp's exit belongs in the reverse order of InitControl.
+// Patella-Plus, not in the original: 8.00's death (no data): the "You are dead" dialog.
+void patella::TCommunication::ReceiveDeath()
+{
+	Interaction().AddMessage(MESSAGE_DEATH_DIALOG, 0, 0);
+}
+
+// Patella-Plus, not in the original: 8.00's quest log (Tibia.exe 8.00 FUN_004137d0): a word count, then per quest its
+// word ID, its name and a byte whether it is completed. It replaces the kept log, which an open quest log shows.
+void patella::TCommunication::ReceiveQuestLog()
+{
+	const int Count = Network.GetWord();
+	QuestLog.clear();
+	for (int i = 0; i < Count; i++) {
+		TQuestEntry Entry{};
+		Entry.ID = Network.GetWord();
+		Network.GetString(patella::TSpan<char>(Entry.Name).first(51));
+		Entry.Completed = Network.GetByte() != 0;
+		QuestLog.push_back(Entry);
+	}
+	QuestLogRequested = false;
+	QuestLogChanges++;
+	patella::log::Info("quest log: the server sent {} quests", Count);
+}
+
+// Patella-Plus, not in the original: one of 8.00's quest lines (Tibia.exe 8.00 FUN_004139c0): its word ID, a byte count,
+// then per mission its name and its description. Kept only if it is the quest line asked for last (SendRequestQuestLine).
+void patella::TCommunication::ReceiveQuestLine()
+{
+	const int QuestID = Network.GetWord();
+	const int Count = Network.GetByte();
+	const bool Wanted = QuestID == QuestLineRequested;
+	for (int i = 0; i < Count; i++) {
+		TMissionEntry Entry{};
+		Network.GetString(patella::TSpan<char>(Entry.Name).first(51));
+		Network.GetString(patella::TSpan<char>(Entry.Description).first(201));
+		if (Wanted)
+			QuestLine.push_back(Entry);
+	}
+	if (Wanted)
+		QuestLineChanges++;
+	QuestLineRequested = -1;
+}
+
 void patella::TCommunication::Exit()
 {
 }

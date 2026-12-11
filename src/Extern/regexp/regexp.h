@@ -14,6 +14,16 @@
 #ifndef REGEXP_H
 #define REGEXP_H
 
+/*
+ * Patella-Plus: the linked names are Patella's own. Named regcomp and regexec,
+ * the executable's would stand in for the C library's for every library it
+ * loads: Mesa's Vulkan driver compiled its drirc patterns with this regcomp
+ * and freed them with the C library's regfree, and crashed.
+ */
+#define regcomp patella_regcomp
+#define regexec patella_regexec
+#define regerrorhandler patella_regerrorhandler
+
 #define NSUBEXP  10
 typedef struct regexp {
 	char *startp[NSUBEXP];

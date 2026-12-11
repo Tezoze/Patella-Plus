@@ -3,6 +3,7 @@
 
 #include "Objects.h"
 #include "BuildConfig.h"
+#include "ClientVersion.h"
 #include "Help.h" // HELP_NONE
 #include "Script.h"
 #include "Container.h"
@@ -92,6 +93,13 @@ int GetEntrySpriteNumber(TProperties &Entry, int X, int Y, int Layer, int Patter
 } // namespace
 
 // --- Object types ------------------------------------------------------------
+
+// Patella-Plus, not in the original: whether the loaded Tibia.dat has the object, for numbers from Patella.ini (8.00's
+// hotkey objects).
+bool patella::TObjectTypes::IsObjectType(int Type) const
+{
+	return ObjectProperties != nullptr && In(Type, ObjectProperties->low(), ObjectProperties->high());
+}
 
 bool patella::TObjectTypes::GetObjectFlag(int Type, int Flag) const
 {
@@ -242,9 +250,19 @@ int patella::TObjectTypes::GetOutfitPhases(int Number) const
 	return (*OutfitProperties)(Number).Phases;
 }
 
-int patella::TObjectTypes::GetOutfitSpriteNumber(int Number, int X, int Y, int Layer, int Direction, int Phase) const
+int patella::TObjectTypes::GetOutfitSpriteNumber(int Number, int X, int Y, int Layer, int Direction, int Phase, int PatternY) const
 {
-	return GetEntrySpriteNumber((*OutfitProperties)(Number), X, Y, Layer, Direction + 1, 1, 1, Phase);
+	return GetEntrySpriteNumber((*OutfitProperties)(Number), X, Y, Layer, Direction + 1, PatternY, 1, Phase);
+}
+
+int patella::TObjectTypes::GetOutfitPatternWidth(int Number) const
+{
+	return (*OutfitProperties)(Number).PatternWidth;
+}
+
+int patella::TObjectTypes::GetOutfitPatternHeight(int Number) const
+{
+	return (*OutfitProperties)(Number).PatternHeight;
 }
 
 // --- Effects -----------------------------------------------------------------
@@ -385,13 +403,42 @@ void patella::TObjectTypes::GetCumulativePattern(TObject &Obj, int *PatternX, in
 	*PatternY = *PatternY % PATELLA_DIVISOR(GetObjectPatternHeight(Obj.Type)) + 1;
 }
 
+namespace {
+// Patella-Plus: 8.00's liquids (Tibia.exe 8.00 FUN_004e9440): the server sends the liquid's type, the client draws its
+// colour; 7.72's server sends the colour itself.
+int LiquidColor800(int Liquid)
+{
+	switch (Liquid) {
+	case 0: return 0;
+	case 2:
+	case 10: return 7;
+	case 3:
+	case 4:
+	case 7:
+	case 13:
+	case 16:
+	case 17: return 3;
+	case 5:
+	case 11: return 2;
+	case 6: return 4;
+	case 8:
+	case 12:
+	case 14: return 5;
+	case 9:
+	case 15: return 6;
+	default: return 1;
+	}
+}
+} // namespace
+
 // Obj.Data is the liquid: four columns per row. A pattern size of 0 in Tibia.dat throws a TMyException
 // (PATELLA_DIVISOR).
 void patella::TObjectTypes::GetLiquidPattern(TObject &Obj, int *PatternX, int *PatternY) const
 {
 	PATELLA_ASSERT(GetObjectFlag(Obj,LIQUIDPOOL) || GetObjectFlag(Obj,LIQUIDCONTAINER));
-	*PatternX = Obj.Data % 4 % PATELLA_DIVISOR(GetObjectPatternWidth(Obj.Type)) + 1;
-	*PatternY = Obj.Data / 4 % PATELLA_DIVISOR(GetObjectPatternHeight(Obj.Type)) + 1;
+	const int Color = LoadedVersion == patella::CLIENT_VERSION_800 ? LiquidColor800(Obj.Data) : Obj.Data;
+	*PatternX = Color % 4 % PATELLA_DIVISOR(GetObjectPatternWidth(Obj.Type)) + 1;
+	*PatternY = Color / 4 % PATELLA_DIVISOR(GetObjectPatternHeight(Obj.Type)) + 1;
 }
 
 // Obj.Data2 holds the wall flag the object hangs on (HOOKSOUTH or
@@ -446,11 +493,20 @@ void patella::TObjectTypes::Release()
 
 namespace {
 
+// Patella-Plus, not in the original: the flag a byte of Tibia.dat stands for. 7.72's bytes are the flags; 8.00 put
+// CHARGES at 8 and every flag from 8 on one higher, so its bytes above 8 are 7.72's one lower.
+int FlagOfByte(int Byte, int Version)
+{
+	if (Version != patella::CLIENT_VERSION_800 || Byte < 8)
+		return Byte;
+	return Byte == 8 ? CHARGES : Byte - 1;
+}
+
 // Reads one entry: flags with their values up to 0xff, then the sizes and
 // the sprite numbers. Unknown flags are only recorded; a flag above 31 (not
 // in Tibia.dat) sets a bit in the fields after Flags, up to offset 0x43, as
-// in the original.
-void LoadProperties(TReadBinaryFile *File, TProperties *Entry)
+// in the original. Version (Patella-Plus) chooses the flags' numbering.
+void LoadProperties(TReadBinaryFile *File, TProperties *Entry, int Version)
 {
 	for (int i = 0; i < 4; i++)
 		Entry->Flags[i] = 0;
@@ -464,9 +520,10 @@ void LoadProperties(TReadBinaryFile *File, TProperties *Entry)
 	Entry->AutomapColor = 0;
 	Entry->LensHelp = HELP_NONE;
 	while (true) {
-		const int Flag = File->readByte();
-		if (Flag == 0xff)
+		const int Byte = File->readByte();
+		if (Byte == 0xff)
 			break;
+		const int Flag = FlagOfByte(Byte, Version);
 		FlagByte(*Entry, Flag) |= (uint8)(1 << (Flag % 8));
 		switch (Flag) {
 		case BANK:
@@ -508,8 +565,13 @@ void LoadProperties(TReadBinaryFile *File, TProperties *Entry)
 	Entry->PatternHeight = File->readByte();
 	Entry->PatternDepth = File->readByte();
 	Entry->Phases = File->readByte();
-	const int Count = Entry->Width * Entry->Height * Entry->Layers * Entry->PatternWidth * Entry->PatternHeight
-		* Entry->PatternDepth * Entry->Phases;
+	const long long Sprites = static_cast<long long>(Entry->Width) * Entry->Height * Entry->Layers * Entry->PatternWidth
+		* Entry->PatternHeight * Entry->PatternDepth * Entry->Phases;
+	// Patella-Plus: 8.00 refuses an entry of more than 0x4000 sprites (Tibia.exe 8.00 FUN_004eb010, "throw 4"); 7.72 does
+	// not check.
+	if (Version == patella::CLIENT_VERSION_800 && Sprites > 0x4000)
+		TERROR1("too many sprites in an entry of Tibia.dat", Sprites);
+	const int Count = static_cast<int>(Sprites);
 	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the entry's sprite table, deleted by TObjectTypes::Release
 	Entry->Sprites = new uint16[Count];
 	for (int i = 0; i < Count; i++)
@@ -521,10 +583,11 @@ void LoadProperties(TReadBinaryFile *File, TProperties *Entry)
 // Header: signature, then the highest object type (types start at 100)
 // and the numbers of outfits, effects and missiles. The file is closed
 // twice: by close() and by the destructor.
-void patella::TObjectTypes::Load(const char *FileName)
+void patella::TObjectTypes::Load(const char *FileName, int Version)
 {
 	PATELLA_ASSERT(FileName!=nullptr);
 	Release();
+	LoadedVersion = Version;
 	TReadBinaryFile File;
 	File.open(FileName);
 	DatSignature = File.readQuad();
@@ -553,13 +616,13 @@ void patella::TObjectTypes::Load(const char *FileName)
 	MissileProperties.reset(new array<TProperties>(1, Missiles));
 	ClearSprites(*MissileProperties);
 	for (int i = 100; i <= Objects; i++)
-		LoadProperties(&File, &(*ObjectProperties)(i));
+		LoadProperties(&File, &(*ObjectProperties)(i), Version);
 	for (int i = 1; i <= Outfits; i++)
-		LoadProperties(&File, &(*OutfitProperties)(i));
+		LoadProperties(&File, &(*OutfitProperties)(i), Version);
 	for (int i = 1; i <= Effects; i++)
-		LoadProperties(&File, &(*EffectProperties)(i));
+		LoadProperties(&File, &(*EffectProperties)(i), Version);
 	for (int i = 1; i <= Missiles; i++)
-		LoadProperties(&File, &(*MissileProperties)(i));
+		LoadProperties(&File, &(*MissileProperties)(i), Version);
 	File.close();
 }
 
@@ -567,7 +630,7 @@ void patella::TObjectTypes::Load(const char *FileName)
 // down. Every exception is caught, not only a TMyException: LoadProperties'
 // new[] of a size from Tibia.dat can throw std::bad_array_new_length or
 // std::bad_alloc (TObjectTypes::Load throws no PROGRAM_ERROR).
-void patella::TObjectTypes::Init()
+void patella::TObjectTypes::Init(int Version)
 {
 	// Cleared, not freed, as the original does (release, not reset).
 	static_cast<void>(ObjectProperties.release());  // NOLINT(bugprone-unused-return-value): the leak is the original's
@@ -575,7 +638,7 @@ void patella::TObjectTypes::Init()
 	static_cast<void>(EffectProperties.release());  // NOLINT(bugprone-unused-return-value): the leak is the original's
 	static_cast<void>(MissileProperties.release()); // NOLINT(bugprone-unused-return-value): the leak is the original's
 	try {
-		Load(patella::buildconfig::DataFileName);
+		Load(patella::buildconfig::DataFileName, Version);
 	} catch (...) {
 		throw TProgramError{PROGRAM_ERROR::OBJECTS_FILE};
 	}
