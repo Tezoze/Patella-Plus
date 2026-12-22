@@ -3,6 +3,8 @@
 // link check).
 
 #include "Status.h"
+#include "ClientVersion.h"
+#include "Preferences.h"
 #include "Utils.h"
 #include "sysinc.h"
 #include "types/Regexp.h"
@@ -10,10 +12,13 @@
 #include "common.h"
 #include "compat/span.h"
 #include "types/FixedString.h"
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 // cppcoreguidelines-owning-memory off for the file: the original's raw owners: the window tree owns its children, the
@@ -39,6 +44,41 @@ const char *LinkPattern =
 	"|uk|um|us|uy|uz|va|vc|ve|vg|vi|vn|vu|wf|ws|ye|yt|yu|za|zm|zw)\\.?|[0-9][0-9]?[0-9]?(\\.|\\"
 	"%2e)[0-9][0-9]?[0-9]?(\\.|\\%2e)[0-9][0-9]?[0-9]?(\\.|\\%2e)[0-9][0-9]?[0-9]?)([?#& .,:;/@"
 	"<>|()\"\r\n%]|$)";
+
+// Patella-Plus: 8.60's link pattern (Tibia.exe 8.60 at 0x5cef40, compiled by FUN_00522720), which MaskLinks looks for.
+const char *LinkPattern860 =
+	"(([a-z0-9_$\\+-]+\\.)+(xn\\-\\-hlcj6aya9esc7a|xn\\-\\-hgbk6aj7f53bba|xn\\-\\-11b5bs3a9aj6g|xn\\-\\-80akhbyknj4"
+	"f|xn\\-\\-9t4b11yi5a|xn\\-\\-kgbechtv|xn\\-\\-jxalpdlp|xn\\-\\-g6w251d|xn\\-\\-deba0ad|xn\\-\\-0zwm56d|xn\\-\\-zck"
+	"zah|travel|museum|name|mobi|jobs|info|coop|asia|arpa|aero|tel|pro|org|net|mil|int|gov|edu|com|cat|bi"
+	"z|zw|zm|za|yu|yt|ye|ws|wf|vu|vn|vi|vg|ve|vc|va|uz|uy|us|uk|ug|ua|tz|tw|tv|tt|tr|tp|to|tn|tm|tl|tk|tj"
+	"|th|tg|tf|td|tc|sz|sy|sv|su|st|sr|so|sn|sm|sl|sk|sj|si|sh|sg|se|sd|sc|sb|sa|rw|ru|rs|ro|re|qa|py|pw|"
+	"pt|ps|pr|pn|pm|pl|pk|ph|pg|pf|pe|pa|om|nz|nu|nr|np|no|nl|ni|ng|nf|ne|nc|na|mz|my|mx|mw|mv|mu|mt|ms|m"
+	"r|mq|mp|mo|mn|mm|ml|mk|mh|mg|me|md|mc|ma|ly|lv|lu|lt|ls|lr|lk|li|lc|lb|la|kz|ky|kw|kr|kp|kn|km|ki|kh"
+	"|kg|ke|jp|jo|jm|je|it|is|ir|iq|io|in|im|il|ie|id|hu|ht|hr|hn|hm|hk|gy|gw|gu|gt|gs|gr|gq|gp|gn|gm|gl|"
+	"gi|gh|gg|gf|ge|gd|gb|ga|fr|fo|fm|fk|fj|fi|eu|et|es|er|eg|ee|ec|dz|do|dm|dk|dj|de|cz|cy|cx|cv|cu|cr|c"
+	"o|cn|cm|cl|ck|ci|ch|cg|cf|cd|cc|ca|bz|by|bw|bv|bt|bs|br|bo|bn|bm|bj|bi|bh|bg|bf|be|bd|bb|ba|az|ax|aw"
+	"|au|at|as|ar|aq|ao|an|am|al|ai|ag|af|ae|ad|ac)|[0-9][0-9]?[0-9]?\\.[0-9][0-9]?[0-9]?\\.[0-9][0-9]?[0-9"
+	"]?\\.[0-9][0-9]?[0-9]?)";
+
+// Patella-Plus: a character a link may have (Tibia.exe 8.60 FUN_005558b0).
+bool IsLinkCharacter(char c)
+{
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '$' || c == '+'
+		|| c == '-' || c == '_' || c == '.' || c == ';' || c == ':' || c == '/' || c == '?' || c == '&' || c == '=';
+}
+
+// Patella-Plus: replaces the characters among the first Count of Text that a link may not have, except blanks, '@'
+// and line breaks, with Replacement (Tibia.exe 8.60 FUN_00558250).
+void ReplaceNonLinkCharacters(char *Text, char Replacement, std::size_t Count)
+{
+	PATELLA_ASSERT(Text!=nullptr);
+	const std::size_t Length = std::min(strlen(Text), Count);
+	for (std::size_t i = 0; i < Length; i++) {
+		const char c = Text[i];
+		if (!IsLinkCharacter(c) && c != ' ' && c != '@' && c != '\n')
+			Text[i] = Replacement;
+	}
+}
 
 } // namespace
 
@@ -267,6 +307,12 @@ const char *patella::TSession::GetAccountNumberString() const
 	return AccountNumberString;
 }
 
+// Patella-Plus: 8.60's account name, empty with an account number (SetAccount).
+const char *patella::TSession::GetAccountName() const
+{
+	return AccountName;
+}
+
 const char *patella::TSession::GetAccountPassword() const
 {
 	return AccountPassword;
@@ -433,6 +479,7 @@ void patella::TInteraction::ExitStatus()
 	if (TaintedClipboardText != nullptr)
 		delete[] TaintedClipboardText;
 	LinkRegexp.Reset();
+	LinkRegexp860.Reset(); // Patella-Plus
 }
 
 void patella::TSession::SetRight(int rightid, int Value)
@@ -532,12 +579,27 @@ void patella::TSession::SetAccount(int Number, const char *Password)
 	AccountNumber = Number;
 	TStringBuffer(AccountNumberString, sizeof(AccountNumberString)).Format("{}", Number); // at most 11 characters
 	AccountNumberString[11] = 0;
+	AccountName[0] = 0; // Patella-Plus: no 8.60 account name with a number
 	// The original's copy, up to the buffer's 30 bytes (the assertion keeps the password shorter; GCC's
 	// -Wstringop-truncation sees the bound only).
 	PATELLA_GCC_DIAGNOSTIC("GCC diagnostic push")
 	PATELLA_GCC_DIAGNOSTIC("GCC diagnostic ignored \"-Wstringop-truncation\"")
 	strncpy(AccountPassword, Password, 30);
 	PATELLA_GCC_DIAGNOSTIC("GCC diagnostic pop")
+}
+
+// Patella-Plus: 8.60's SetAccount (Tibia.exe 8.60 FUN_0051ff30): the account is a name of up to 30 characters, the
+// password up to 29. The number is 0 and its text empty.
+void patella::TSession::SetAccountName(const char *Name, const char *Password)
+{
+	PATELLA_ASSERT(Name!=nullptr);
+	PATELLA_ASSERT(Password!=nullptr);
+	PATELLA_ASSERT_VALUES(strlen(Name)<31, strlen(Name));
+	PATELLA_ASSERT_VALUES(strlen(Password)<30, strlen(Password));
+	AccountNumber = 0;
+	AccountNumberString[0] = 0;
+	AccountName.Assign(Name);
+	AccountPassword.Assign(Password);
 }
 
 // Address is the IPv4 address in network order.
@@ -600,6 +662,15 @@ void patella::TInteraction::CheckClipboardText(patella::TSpan<const char> Charac
 	TaintedClipboardText = new char[Length + 1];
 	memcpy(TaintedClipboardText, Text, Length);
 	TaintedClipboardText[Length] = 0;
+	// Patella-Plus: 8.60 masks the links of the kept copy and warns if it has one (Tibia.exe 8.60 FUN_005218b0).
+	if (patella::HasLinkMasking(Preferences().GetClientVersion())) {
+		if (MaskLinks(TaintedClipboardText)) {
+			LinkWarningEventHandler();
+			return;
+		}
+		SetClipboardText(TaintedClipboardText);
+		return;
+	}
 	char *Lower = new char[Length + 1];
 	memcpy(Lower, TaintedClipboardText, Length + 1);
 	LowerString(Lower);
@@ -610,6 +681,41 @@ void patella::TInteraction::CheckClipboardText(patella::TSpan<const char> Charac
 		return;
 	}
 	SetClipboardText(TaintedClipboardText);
+}
+
+// Patella-Plus, 8.60's (Tibia.exe 8.60 FUN_00520ff0, Status.cpp): finds the links in Text, in a copy lower-cased and
+// with the characters a link may not have made '_', and in each replaces those characters (but blanks, '@' and line
+// breaks) with '?', so that no link hides behind characters that look like others. True if it found one. 8.60 runs it
+// on every received talk and text message, on the talk it sends and on copied text.
+bool patella::TInteraction::MaskLinks(char *Text)
+{
+	PATELLA_ASSERT(Text!=nullptr);
+	const std::size_t Length = strlen(Text);
+	const std::unique_ptr<char[]> Copy(new char[Length + 1]);
+	memcpy(Copy.get(), Text, Length + 1);
+	LowerString(Copy.get());
+	ReplaceNonLinkCharacters(Copy.get(), '_', Length);
+	const char *const CopyEnd = Copy.get() + Length;
+	const char *Search = Copy.get();
+	bool Found = false;
+	while (LinkRegexp860.Execute(Search) == 1) {
+		Found = true;
+		// The match is the widest of the subexpressions' ranges.
+		const regexp *Program = LinkRegexp860.Get();
+		const char *Begin = CopyEnd;
+		const char *End = Search;
+		for (int i = 0; i < NSUBEXP; i++) {
+			if (Program->startp[i] != nullptr && Program->startp[i] < Begin)
+				Begin = Program->startp[i];
+			if (Program->endp[i] != nullptr && Program->endp[i] > End)
+				End = Program->endp[i];
+		}
+		if (End <= Begin)
+			break;
+		ReplaceNonLinkCharacters(Text + (Begin - Copy.get()), '?', static_cast<std::size_t>(End - Begin));
+		Search = End;
+	}
+	return Found;
 }
 
 void patella::TInteraction::CopyToClipboard(const char *text)
@@ -634,6 +740,8 @@ void patella::TInteraction::InitStatus(bool Gamemaster, void (*linkwarningeventh
 	// The original set LinkRegexp to NULL first, so a second InitStatus without ExitStatus leaked the program;
 	// TRegexp's assignment frees it.
 	LinkRegexp = patella::TRegexp(LinkPattern);
+	// Patella-Plus: 8.60's link pattern too.
+	LinkRegexp860 = patella::TRegexp(LinkPattern860);
 	Session().Init(Gamemaster); // the session's part, in its order below
 	Messages.clear();           // the parameters not freed, as the original
 	ActionNumber = 0;
@@ -661,6 +769,7 @@ void patella::TSession::Init(bool Value)
 	ClearRights();
 	ConnectionState = CONNECTION_OFFLINE;
 	AccountNumber = 0;
+	AccountName[0] = 0;
 	AccountPassword[0] = 0;
 	AccountCharacters = 0;
 	Characters = nullptr;

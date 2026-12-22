@@ -37,20 +37,39 @@
 
 namespace {
 
+// Patella-Plus: 8.60's tutorial frame, orange and one pixel wide, drawn while Interaction's blink state is on
+// (Tibia.exe 8.60 FUN_0046c4b0, FUN_004472e0, FUN_00433d50).
+void DrawTutorialFrame(int Surface, TRect Rect)
+{
+	if (Interaction().GetBlinkState())
+		GraphicsEngine().GetSurface()->DrawFrame(Surface, Rect, 1, TRGBColor(255, 160, 0));
+}
+
 // The texts of the user interface that this file shows. The numbers are their places in the original's table of
 // texts, a header every file included.
-const char *TextPoisoned = "You are poisoned";                                  // 0
-const char *TextOnFire = "You are on fire";                                     // 1
-const char *TextMagicShield = "You are protected by a magic shield";            // 2
-const char *TextParalysed = "You are paralysed";                                // 3
-const char *TextHasted = "You are hasted";                                      // 4
-const char *TextNoLogoutInFight = "You may not logout during a fight";          // 5
-const char *TextDrunk = "You are drunk";                                        // 6
-const char *TextStruckByEnergy = "You are struck by magical energy";            // 7
-const char *TextMayBeAttacked = "You may be attacked by other players";         // 8
-const char *TextPartyMember = "You are a member of a party";                    // 9
-const char *TextAttackedUnmarked = "You have attacked an unmarked player";      // 10
-const char *TextDrowning = "You are drowning";                                  // Patella-Plus: 8.00
+const char *TextPoisoned = "You are poisoned";                             // 0
+const char *TextOnFire = "You are on fire";                                // 1
+const char *TextMagicShield = "You are protected by a magic shield";       // 2
+const char *TextParalysed = "You are paralysed";                           // 3
+const char *TextHasted = "You are hasted";                                 // 4
+const char *TextNoLogoutInFight = "You may not logout during a fight";     // 5
+const char *TextDrunk = "You are drunk";                                   // 6
+const char *TextStruckByEnergy = "You are struck by magical energy";       // 7
+const char *TextMayBeAttacked = "You may be attacked by other players";    // 8
+const char *TextPartyMember = "You are a member of a party";               // 9
+const char *TextAttackedUnmarked = "You have attacked an unmarked player"; // 10
+const char *TextDrowning = "You are drowning";                             // Patella-Plus: 8.00
+// Patella-Plus: 8.60's texts of the states (Tibia.exe 8.60 FUN_00444070), where they differ from 7.72's.
+const char *TextBurning = "You are burning";
+const char *TextElectrified = "You are electrified";
+const char *TextFreezing = "You are freezing";
+const char *TextDazzled = "You are dazzled";
+const char *TextCursed = "You are cursed";
+const char *TextStrengthened = "You are strengthened";
+const char *TextPZBlocked = "You may not logout or enter a protection zone";
+const char *TextInPZ = "You are within a protection zone";
+const char *TextExcessivelyKilled = "You have excessively killed unmarked players";
+const char *TextGuildWar = "You are involved in a guild war";
 const char *TextKilledTooMany = "You have killed too many unmarked players";    // 11
 const char *TextMaximiseInventory = "Maximise inventory";                       // 20
 const char *TextMinimiseInventory = "Minimise inventory";                       // 21
@@ -511,6 +530,13 @@ void TAutomapView::Draw(int Surface, int x, int y)
 			Window->Changed = true;
 		}
 	}
+	// Patella-Plus: 8.60's blinking highlight behind every mark after a tutorial hint, redrawn as it blinks (Tibia.exe
+	// 8.60 FUN_0042ea20).
+	const bool Highlight = Help().IsMarksHighlighted() && Interaction().GetBlinkState();
+	if (Highlight != MarksHighlighted) {
+		MarksHighlighted = Highlight;
+		Window->Changed = true;
+	}
 	if (Map().TakeAutomapChanged() || Window->Changed || GraphicsEngine().GetSurface()->SurfaceRecreated(0)) {
 		std::array<uint8, 106 * 106 * 3> Pixels;
 		for (int i = 0; i < 106; i++) {
@@ -575,8 +601,14 @@ void TAutomapView::Draw(int Surface, int x, int y)
 					if (Mark.x != 0 || Mark.y != 0) {
 						const int MarkX = (Mark.x - Left) * Window->Zoom / 2;
 						const int MarkY = (Mark.y - Top) * Window->Zoom / 2;
-						if (MarkX >= 0 && MarkY >= 0 && MarkX < 106 && MarkY < 106)
-							DrawSkinClipped(5, MarkX - 5, MarkY - 5, 11, 11, Mark.Type + SKIN_MARK_0, 0, 0, 106, 106, 0, 0);
+						if (MarkX >= 0 && MarkY >= 0 && MarkX < 106 && MarkY < 106) {
+							if (Highlight)
+								DrawSkinClipped(5, MarkX - 7, MarkY - 7, 15, 15, SKIN_MARK_HIGHLIGHT, 0, 0, 106, 106, 0, 0);
+							// Patella-Plus: 8.60's marks 14-19 have skins of their own (MarkSkin).
+							DrawSkinClipped(5, MarkX - 5, MarkY - 5, 11, 11,
+								MarkSkin(Mark.Type, patella::HasSkins860(Preferences().GetClientVersion())), 0, 0, 106,
+								106, 0, 0);
+						}
 					}
 				}
 			}
@@ -768,7 +800,10 @@ int TPlayerStates::GetNumberOfIcons() const
 		Count++;
 	if (PlayerState().HasSkull())
 		Count++;
-	if (PlayerState().IsInFight())
+	// Patella-Plus: 8.60 hides the swords while the player is blocked from a protection zone (Tibia.exe 8.60
+	// FUN_00430ab0).
+	const bool Is860 = patella::HasSkins860(Preferences().GetClientVersion());
+	if (PlayerState().IsInFight() && !(Is860 && PlayerState().IsPZBlocked()))
 		Count++;
 	if (PlayerState().IsDrunk())
 		Count++;
@@ -778,6 +813,22 @@ int TPlayerStates::GetNumberOfIcons() const
 		Count++;
 	if (PlayerState().IsDrowning()) // Patella-Plus: 8.00
 		Count++;
+	if (Is860) { // Patella-Plus: 8.60's states and the guild war emblem
+		if (PlayerState().IsFreezing())
+			Count++;
+		if (PlayerState().IsDazzled())
+			Count++;
+		if (PlayerState().IsCursed())
+			Count++;
+		if (PlayerState().IsStrengthened())
+			Count++;
+		if (PlayerState().IsPZBlocked())
+			Count++;
+		if (PlayerState().IsInPZ())
+			Count++;
+		if (Creatures().GetCreature(PlayerState().GetID())->WarEmblem != 0)
+			Count++;
+	}
 	if (Count > MaxIcons)
 		Count = MaxIcons;
 	return Count;
@@ -790,15 +841,16 @@ void TPlayerStates::MouseHover(int x, int y)
 		const int skin = GetIcon(Position);
 		if (skin != SKIN_NONE) {
 			const char *Text;
+			const bool Is860 = patella::HasSkins860(Preferences().GetClientVersion());
 			switch (skin) {
 			case SKIN_STATE_POISONED:
 				Text = TextPoisoned;
 				break;
 			case SKIN_STATE_BURNING:
-				Text = TextOnFire;
+				Text = Is860 ? TextBurning : TextOnFire;
 				break;
 			case SKIN_STATE_ELECTRIFIED:
-				Text = TextStruckByEnergy;
+				Text = Is860 ? TextElectrified : TextStruckByEnergy;
 				break;
 			case SKIN_STATE_DRUNK:
 				Text = TextDrunk;
@@ -829,6 +881,30 @@ void TPlayerStates::MouseHover(int x, int y)
 				break;
 			case SKIN_STATE_DROWNING:
 				Text = TextDrowning;
+				break;
+			case SKIN_STATE_FREEZING: // Patella-Plus: 8.60's
+				Text = TextFreezing;
+				break;
+			case SKIN_STATE_DAZZLED:
+				Text = TextDazzled;
+				break;
+			case SKIN_STATE_CURSED:
+				Text = TextCursed;
+				break;
+			case SKIN_STATE_STRENGTHENED:
+				Text = TextStrengthened;
+				break;
+			case SKIN_STATE_PZ_BLOCKED:
+				Text = TextPZBlocked;
+				break;
+			case SKIN_STATE_IN_PZ:
+				Text = TextInPZ;
+				break;
+			case SKIN_STATE_SKULL_5:
+				Text = TextExcessivelyKilled;
+				break;
+			case SKIN_STATE_GUILD_WAR:
+				Text = TextGuildWar;
 				break;
 			default:
 				TERROR1("unknown skin", skin);
@@ -866,13 +942,22 @@ int TPlayerStates::GetIcon(int Position)
 		SkinProperties().PlayerStates.NumberOfIcons);
 	int Skin = SKIN_NONE;
 	int Found = 0;
-	// Patella-Plus: 8.00's order (Tibia.exe 8.00 FUN_0042c910): poisoned, burning, electrified, drowning, drunk, mana
-	// shield, paralysed, hasted, in fight, skull; the cases below are 7.72's order, drowning last.
+	// Patella-Plus: each version's order of the cases below, which are 7.72's order, then drowning (8.00), then 8.60's
+	// states and guild war emblem. 8.00 (Tibia.exe 8.00 FUN_0042c910): poisoned, burning, electrified, drowning, drunk,
+	// mana shield, paralysed, hasted, in fight, skull. 8.60 (Tibia.exe 8.60 FUN_00430f50): burning, poisoned,
+	// electrified, freezing, dazzled, cursed, drowning, drunk, mana shield, paralysed, hasted, strengthened, in fight
+	// (not while blocked from a protection zone), protection zone block, protection zone, skull (1-5), guild war.
+	static constexpr std::array<int, 10> Order772{0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
 	static constexpr std::array<int, 10> Order800{0, 1, 7, 9, 6, 2, 3, 8, 5, 4};
-	const bool Is800 = Preferences().GetClientVersion() == patella::CLIENT_VERSION_800;
-	for (int i = 0; i <= 9 && Found <= Position; i++) {
+	static constexpr std::array<int, 17> Order860{1, 0, 7, 10, 11, 12, 9, 6, 2, 3, 8, 13, 5, 14, 15, 4, 16};
+	const int Version = Preferences().GetClientVersion();
+	const bool Is860 = patella::HasSkins860(Version);
+	const patella::TSpan<const int> Order = Is860 ? patella::TSpan<const int>(Order860)
+		: patella::HasStateWord(Version)          ? patella::TSpan<const int>(Order800)
+												  : patella::TSpan<const int>(Order772);
+	for (std::size_t i = 0; i < Order.size() && Found <= Position; i++) {
 		Skin = SKIN_NONE;
-		switch (Is800 ? Order800[static_cast<std::size_t>(i)] : i) {
+		switch (Order[i]) {
 		case 0:
 			if (PlayerState().IsPoisoned()) {
 				Found++;
@@ -915,12 +1000,18 @@ int TPlayerStates::GetIcon(int Position)
 				Found++;
 				Skin = SKIN_STATE_SKULL_4;
 				break;
+			case PK_BLACK: // Patella-Plus: 8.60's
+				if (Is860) {
+					Found++;
+					Skin = SKIN_STATE_SKULL_5;
+				}
+				break;
 			default:
 				break;
 			}
 			break;
 		case 5:
-			if (PlayerState().IsInFight()) {
+			if (PlayerState().IsInFight() && !(Is860 && PlayerState().IsPZBlocked())) {
 				Found++;
 				Skin = SKIN_STATE_IN_FIGHT;
 			}
@@ -949,7 +1040,49 @@ int TPlayerStates::GetIcon(int Position)
 				Skin = SKIN_STATE_DROWNING;
 			}
 			break;
-		default: // never reached (i is 0-9)
+		case 10: // Patella-Plus: 10-16 are 8.60's
+			if (PlayerState().IsFreezing()) {
+				Found++;
+				Skin = SKIN_STATE_FREEZING;
+			}
+			break;
+		case 11:
+			if (PlayerState().IsDazzled()) {
+				Found++;
+				Skin = SKIN_STATE_DAZZLED;
+			}
+			break;
+		case 12:
+			if (PlayerState().IsCursed()) {
+				Found++;
+				Skin = SKIN_STATE_CURSED;
+			}
+			break;
+		case 13:
+			if (PlayerState().IsStrengthened()) {
+				Found++;
+				Skin = SKIN_STATE_STRENGTHENED;
+			}
+			break;
+		case 14:
+			if (PlayerState().IsPZBlocked()) {
+				Found++;
+				Skin = SKIN_STATE_PZ_BLOCKED;
+			}
+			break;
+		case 15:
+			if (PlayerState().IsInPZ()) {
+				Found++;
+				Skin = SKIN_STATE_IN_PZ;
+			}
+			break;
+		case 16:
+			if (Creatures().GetCreature(PlayerState().GetID())->WarEmblem != 0) {
+				Found++;
+				Skin = SKIN_STATE_GUILD_WAR;
+			}
+			break;
+		default: // never reached (the orders hold 0-16)
 			break;
 		}
 	}
@@ -1077,6 +1210,11 @@ void TInventoryView::Draw(int Surface, int x, int y)
 			const int Empty = SkinProperties().InventoryView.EmptySlotSkins[i];
 			Graphics().DrawPicturePart(Surface, ObjX, ObjY, 4, Skins()[Empty].x, Skins()[Empty].y, Skins()[Empty].width,
 				Skins()[Empty].height);
+			// Patella-Plus: 8.60's blinking highlight over this empty slot after a tutorial hint (Tibia.exe 8.60
+			// FUN_00432260).
+			if (Empty == SKIN_EMPTY_SLOT_4 && Help().IsSlotHighlighted() && Interaction().GetBlinkState())
+				Graphics().DrawPicturePart(Surface, ObjX, ObjY, 4, Skins()[SKIN_SLOT_HIGHLIGHT].x,
+					Skins()[SKIN_SLOT_HIGHLIGHT].y, Skins()[SKIN_SLOT_HIGHLIGHT].width, Skins()[SKIN_SLOT_HIGHLIGHT].height);
 		} else {
 			Graphics().DrawObject(Surface, ObjX, ObjY, 32, Obj, TRGBColor(0, 0, 0), TRect(ObjX, ObjY, 32, 32),
 				SkinProperties().ObjectCountFont, false);
@@ -1229,8 +1367,8 @@ TCombatControls::TCombatControls(TWindow *Receiver, bool Large)
 	IsLarge = Large;
 	TCombatControlsProperties Layout = Large ? SkinProperties().LargeCombatControls : SkinProperties().SmallCombatControls;
 	// Patella-Plus: 8.00's large controls have a Quests button below Stop, Options and Help one row lower each.
-	const bool QuestsButton = IsLarge && Preferences().GetClientVersion() == patella::CLIENT_VERSION_800;
-	if (QuestsButton) {
+	const bool HasQuestsButton = IsLarge && patella::HasQuestLog(Preferences().GetClientVersion());
+	if (HasQuestsButton) {
 		Layout.Height += 16;
 		Layout.Buttons[8].x = Layout.Buttons[7].x;
 		Layout.Buttons[8].y = Layout.Buttons[7].y + 44;
@@ -1270,9 +1408,11 @@ TCombatControls::TCombatControls(TWindow *Receiver, bool Large)
 		InsertChild(new TSkinButton(Layout.Buttons[8].x, Layout.Buttons[8].y, SKIN_HELP_BUTTON_UP, SKIN_HELP_BUTTON_DOWN, TCallback(Receiver, EVENT_HELP),
 			TextOpenHelpMenu, false));
 	} else {
-		if (QuestsButton)
-			InsertChild(new TTextButton(Layout.Buttons[7].x, Layout.Buttons[7].y - 22, "Quests", TCallback(Receiver, EVENT_QUESTS),
-				TextOpenQuestLog));
+		if (HasQuestsButton) {
+			QuestsButton = new TTextButton(Layout.Buttons[7].x, Layout.Buttons[7].y - 22, "Quests",
+				TCallback(Receiver, EVENT_QUESTS), TextOpenQuestLog);
+			InsertChild(QuestsButton);
+		}
 		InsertChild(new TTextButton(Layout.Buttons[7].x, Layout.Buttons[7].y, "Options", TCallback(Receiver, EVENT_OPTIONS),
 			TextOpenOptions));
 		InsertChild(new TTextButton(Layout.Buttons[8].x, Layout.Buttons[8].y, "Help", TCallback(Receiver, EVENT_HELP),
@@ -1341,13 +1481,19 @@ void TCombatControls::Draw(int Surface, int x, int y)
 		break;
 	}
 	TWindow::Draw(Surface, x, y);
+	// Patella-Plus: 8.60's tutorial blinks a frame around the Quests button (hint 3) and the chase button (hint 18)
+	// (Tibia.exe 8.60 FUN_0046c4b0, FUN_004d1530, FUN_004d1380).
+	if (QuestsButton != nullptr && Help().IsQuestsButtonHighlighted())
+		DrawTutorialFrame(Surface, TRect(x + QuestsButton->OffsetX, y + QuestsButton->OffsetY, QuestsButton->Width, QuestsButton->Height));
+	if (Help().IsChaseButtonHighlighted())
+		DrawTutorialFrame(Surface, TRect(x + ChaseButton->OffsetX, y + ChaseButton->OffsetY, ChaseButton->Width, ChaseButton->Height));
 }
 
 bool TCombatControls::HelpMouseMove([[maybe_unused]] int x, int y)
 {
 	if (!IsLarge)
 		Help().SetHandle(HELP_COMBAT_CONTROLS_SMALL);
-	else if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 && y >= SkinProperties().LargeCombatControls.Buttons[6].y)
+	else if (patella::HasQuestLog(Preferences().GetClientVersion()) && y >= SkinProperties().LargeCombatControls.Buttons[6].y)
 		Help().SetHandle(HELP_INFORMATION_BUTTONS); // Patella-Plus: 8.00's (Tibia.exe 8.00 FUN_004b5ac0's 0x18)
 	else
 		Help().SetHandle(HELP_COMBAT_CONTROLS_LARGE);
@@ -1402,6 +1548,9 @@ TStatusWindow::TStatusWindow()
 void TStatusWindow::Draw(int Surface, int x, int y)
 {
 	TContentWindow::Draw(Surface, x, y);
+	// Patella-Plus: 8.60's tutorial hint 19 blinks a frame around the bars (Tibia.exe 8.60 FUN_00433d50).
+	if (Help().IsStatusBarsHighlighted())
+		DrawTutorialFrame(Surface, TRect(x, y, Width, Height));
 	const int Health = PlayerState().GetHealth();
 	const int MaxHealth = PlayerState().GetMaxHealth();
 	const int Mana = PlayerState().GetMana();
@@ -1513,6 +1662,12 @@ void TContainerWindowBody::Draw(int Surface, int x, int y)
 					const int ScreenY = Top + y;
 					const int SlotWidth = SkinProperties().ContainerSlotSizeAndObject.x;
 					Graphics().DrawPicturePart(Surface, ScreenX, ScreenY, 4, Skins()[SKIN_CONTAINER_SLOT].x, Skins()[SKIN_CONTAINER_SLOT].y, SlotWidth, ClipHeight);
+					// Patella-Plus: 8.60's blinking highlight under the objects after a tutorial hint (Tibia.exe 8.60
+					// FUN_004349e0), one pixel inside the slot. Unlike 8.60, cut where the slot is.
+					if (i < ObjectCount && ClipHeight > 1 && Help().IsContainersHighlighted() && Interaction().GetBlinkState())
+						Graphics().DrawPicturePart(Surface, ScreenX + 1, ScreenY + 1, 4, Skins()[SKIN_SLOT_HIGHLIGHT].x,
+							Skins()[SKIN_SLOT_HIGHLIGHT].y, Skins()[SKIN_SLOT_HIGHLIGHT].width,
+							(std::min)(Skins()[SKIN_SLOT_HIGHLIGHT].height, ClipHeight - 1));
 					if (i < ObjectCount)
 						Graphics().DrawObject(Surface, SkinProperties().ContainerSlotSizeAndObject.width + SlotX + x,
 							SkinProperties().ContainerSlotSizeAndObject.height + SlotY + y, 32, Inventory().GetContainerContent(Container, i),
@@ -1918,7 +2073,35 @@ void TSkillsWindowBody::MouseHover(int x, int y)
 					ClipHeight = Bottom - Top + 1;
 				if (Top <= y && y <= ClipHeight + Top && SkinProperties().SkillsHorizontalMargin <= x
 					&& x <= SkinProperties().SkillsHorizontalMargin + TextWidth && Progress != -1) {
-					if (IsStaminaLine(i)) // Patella-Plus: 8.00's
+					if (i == 1 && patella::HasExperienceBar(Preferences().GetClientVersion())) {
+						// Patella-Plus: 8.60's experience bar, the experience to the next level and the time it takes at
+						// the last 15 minutes' rate (Tibia.exe 8.60 FUN_00446a10, FUN_0045da20).
+						const int Next = PlayerState().GetLevel() + 1;
+						const long long NextExperience = In(Next, 1, 500)
+							? ((static_cast<long long>(PlayerState().GetLevel() - 5) * Next + 17) * Next - 12) / 6 * 100
+							: 0x7fffffff;
+						const int ToGo = static_cast<int>(NextExperience - PlayerState().GetExperience());
+						const int PerHour = PlayerState().GetExperiencePerHour();
+						if (PerHour == 0)
+							MsvcSnprintf(GUI.SkillMouseOverText, 256, "%d exp. for next level", ToGo);
+						else {
+							const int Minutes = PerHour < 1 ? 0 : static_cast<int>(static_cast<long long>(ToGo) * 60 / PerHour);
+							MsvcSnprintf(GUI.SkillMouseOverText, 256,
+								"%d exp. for next level, currently %d exp. per hour, next level in %d hours and %d minutes",
+								ToGo, PerHour, Minutes / 60, Minutes % 60);
+						}
+					} else if (IsStaminaLine(i) && patella::HasExperienceBar(Preferences().GetClientVersion())) {
+						// Patella-Plus: 8.60's stamina, with what it gives below 14 hours and above 40 (Tibia.exe 8.60
+						// FUN_00446a10, FUN_0045d6c0).
+						if (Value < 1)
+							MsvcSnprintf(GUI.SkillMouseOverText, 256, "You have no stamina left and receive no more experience and no loot");
+						else if (Value < 841)
+							MsvcSnprintf(GUI.SkillMouseOverText, 256, "You have %d hours and %d minutes left and receive 50%% less experience and no loot", Value / 60, Value % 60);
+						else if (Value > 2400)
+							MsvcSnprintf(GUI.SkillMouseOverText, 256, "You have %d hours and %d minutes left and receive 50%% more experience (premium only)", Value / 60, Value % 60);
+						else
+							MsvcSnprintf(GUI.SkillMouseOverText, 256, "You have %d hours and %d minutes left", Value / 60, Value % 60);
+					} else if (IsStaminaLine(i)) // Patella-Plus: 8.00's
 						MsvcSnprintf(GUI.SkillMouseOverText, 256, "You have %d hours and %d minutes left", Value / 60, Value % 60);
 					else
 						MsvcSnprintf(GUI.SkillMouseOverText, 256, TextPercentToGo, 100 - Progress);
@@ -2016,10 +2199,13 @@ bool TSkillsWindowBody::GetLine(int NumberOfLine, char *Text, int &Value, int &P
 	Progress = -1;
 	TStringBuffer Name(Text, 100); // every caller passes char[100]
 	if (IsStaminaLine(NumberOfLine)) {
-		// Patella-Plus: 8.00's stamina in minutes, the bar full at 56 hours (Tibia.exe 8.00 FUN_00432c20, FUN_00450cd0).
+		// Patella-Plus: 8.00's stamina in minutes, the bar full at 56 hours (Tibia.exe 8.00 FUN_00432c20, FUN_00450cd0),
+		// 8.60's at 42 hours (Tibia.exe 8.60 FUN_0045d690).
 		Name.Assign("Stamina");
 		Value = PlayerState().GetStamina();
-		Progress = Preferences().GetStaminaBar() ? std::min(100, Value * 100 / 3360) : -1;
+		Progress = Preferences().GetStaminaBar()
+			? std::min(100, Value * 100 / patella::StaminaMinutes(Preferences().GetClientVersion()))
+			: -1;
 		return true;
 	}
 	if (Lines > 15 && NumberOfLine > STAMINA_LINE)
@@ -2028,6 +2214,9 @@ bool TSkillsWindowBody::GetLine(int NumberOfLine, char *Text, int &Value, int &P
 	case 1:
 		Name.Assign("Experience");
 		Value = PlayerState().GetExperience();
+		// Patella-Plus: 8.60's experience bar, the level's progress (Tibia.exe 8.60 FUN_004374e0).
+		if (patella::HasExperienceBar(Preferences().GetClientVersion()) && Preferences().GetExperienceBar())
+			Progress = PlayerState().GetLevelProgress();
 		break;
 	case 2:
 		Name.Assign("Level");
@@ -2090,7 +2279,7 @@ bool TSkillsWindowBody::GetLine(int NumberOfLine, char *Text, int &Value, int &P
 // Patella-Plus: 15, 16 with 8.00's stamina as line 7, after the capacity.
 int TSkillsWindowBody::NumberOfLines()
 {
-	return Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 ? 16 : 15;
+	return patella::HasStamina(Preferences().GetClientVersion()) ? 16 : 15;
 }
 
 bool TSkillsWindowBody::IsStaminaLine(int NumberOfLine)
@@ -2155,6 +2344,9 @@ void TBattleWindowBody::Draw(int Surface, int x, int y)
 		PATELLA_ASSERT_VALUES(x>=0, x);
 		PATELLA_ASSERT_VALUES(y>=0, y);
 		DrawSkin(Surface, x, y, Width - ScrollBar->Width, Height, SKIN_BACKGROUND, 0, ScrollY % Skins()[SKIN_BACKGROUND].height);
+		// Patella-Plus: 8.60's tutorial hint 7 blinks a frame around the list (Tibia.exe 8.60 FUN_004472e0).
+		if (Help().IsBattleHighlighted())
+			DrawTutorialFrame(Surface, TRect(x, y, Width - ScrollBar->Width, Height));
 		const int ClipWidth = Width - ScrollBar->Width;
 		for (int i = 0; i < Opponents; i++) {
 			TCreature *Creature = Creatures().GetOpponent(i);
@@ -2210,8 +2402,12 @@ void TBattleWindowBody::Draw(int Surface, int x, int y)
 				SkinProperties().BattleWindow.OutfitHighlight, TRect(x, ClipY, ClipWidth, ClipHeight), SkinProperties().ObjectCountFont,
 				Creature->Addons);
 			GraphicsEngine().GetSurface()->Flag26 = false;
+			// Patella-Plus: 8.60's shields 5-10 (7 and 8 blink, keeping their place), black skull and guild war emblem
+			// after the skull (Tibia.exe 8.60 FUN_004472e0).
+			const bool Marks860 = patella::HasCreatureMarks860(Preferences().GetClientVersion());
 			if (Creature->PARTYFlag > PARTY_NONE) {
 				int Skin = SKIN_NONE; // none: no shield in the party (flag 1) or an unknown flag
+				bool Visible = true;
 				switch (Creature->PARTYFlag) {
 				case PARTY_INVITER:
 					if (!PlayerState().IsInParty())
@@ -2227,11 +2423,19 @@ void TBattleWindowBody::Draw(int Surface, int x, int y)
 					Skin = SKIN_BATTLE_SHIELD_4;
 					break;
 				default:
+					if (Marks860 && In(Creature->PARTYFlag, 5, 10)) {
+						static constexpr std::array<int, 6> Shields860{SKIN_BATTLE_SHIELD_5, SKIN_BATTLE_SHIELD_6,
+							SKIN_BATTLE_SHIELD_7, SKIN_BATTLE_SHIELD_8, SKIN_BATTLE_SHIELD_7, SKIN_BATTLE_SHIELD_8};
+						Skin = Shields860[static_cast<std::size_t>(Creature->PARTYFlag - 5)];
+						if (Creature->PARTYFlag == 7 || Creature->PARTYFlag == 8)
+							Visible = Interaction().GetBlinkState();
+					}
 					break;
 				}
 				if (Skin != SKIN_NONE) {
-					DrawSkinClipped(Surface, SkinProperties().BattleWindow.Name.x + x, SkinProperties().BattleWindow.Name.y + RowY + y,
-						Skins()[Skin].width, Skins()[Skin].height, Skin, x, ClipY, ClipWidth, ClipHeight, 0, 0);
+					if (Visible)
+						DrawSkinClipped(Surface, SkinProperties().BattleWindow.Name.x + x, SkinProperties().BattleWindow.Name.y + RowY + y,
+							Skins()[Skin].width, Skins()[Skin].height, Skin, x, ClipY, ClipWidth, ClipHeight, 0, 0);
 					Offset = SkinProperties().BattleWindow.FlagOffset;
 				}
 			}
@@ -2250,6 +2454,10 @@ void TBattleWindowBody::Draw(int Surface, int x, int y)
 				case PK_RED:
 					Skin = SKIN_BATTLE_SKULL_4;
 					break;
+				case PK_BLACK:
+					if (Marks860)
+						Skin = SKIN_BATTLE_SKULL_5;
+					break;
 				default:
 					break;
 				}
@@ -2260,6 +2468,13 @@ void TBattleWindowBody::Draw(int Surface, int x, int y)
 							ClipY, ClipWidth, ClipHeight, 0, 0);
 					Offset += SkinProperties().BattleWindow.FlagOffset;
 				}
+			}
+			if (Marks860 && In(Creature->WarEmblem, 1, 3)) {
+				const int Skin = SKIN_BATTLE_WAR_EMBLEM_1 + Creature->WarEmblem - 1;
+				DrawSkinClipped(Surface, SkinProperties().BattleWindow.Name.x + Offset + x,
+					SkinProperties().BattleWindow.Name.y + RowY + y, Skins()[Skin].width, Skins()[Skin].height, Skin, x,
+					ClipY, ClipWidth, ClipHeight, 0, 0);
+				Offset += SkinProperties().BattleWindow.FlagOffset;
 			}
 			const char *Name = Creature->Name;
 			const int MaxLength = Graphics().GetFittingTextLength(SkinProperties().BattleWindow.NameFont.FontNumber,
@@ -2336,7 +2551,7 @@ bool TBattleWindowBody::LeftButtonUp(int x, int y, int Flags)
 					PATELLA_ASSERT(SrcObj!=0);
 					PATELLA_ASSERT(SrcObj.Type!=CREATURE);
 					// Patella-Plus: 8.00 uses it on players too (Tibia.exe 8.00 FUN_0043eb1b).
-					if (!Creatures().IsPlayer(Creature->CreatureID) || Preferences().GetClientVersion() == patella::CLIENT_VERSION_800) {
+					if (!Creatures().IsPlayer(Creature->CreatureID) || patella::UsesObjectsOnPlayers(Preferences().GetClientVersion())) {
 						Communication().SendUseObjectOnCreature(SrcX, SrcY, SrcZ, SrcObj.Type, SrcIndex,
 							Creature->CreatureID);
 						return true;

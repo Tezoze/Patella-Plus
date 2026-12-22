@@ -465,9 +465,18 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	Put(File, "RememberLogin", YesNo(Values.RememberLogin));
 	if (Values.RememberLogin) {
 		Put(File, "LoginAccount", Number(Values.LoginAccount));
+		if (Values.LoginAccountName.empty()) {
+			File.Remove("LoginAccountName");
+			File.Remove("LoginNamePassword");
+		} else {
+			Put(File, "LoginAccountName", QuoteText(Values.LoginAccountName));
+			Put(File, "LoginNamePassword", QuoteText(Values.LoginNamePassword));
+		}
 		Put(File, "LoginPassword", QuoteText(Values.LoginPassword));
 	} else {
 		File.Remove("LoginAccount");
+		File.Remove("LoginAccountName");
+		File.Remove("LoginNamePassword");
 		File.Remove("LoginPassword");
 	}
 	Put(File, "WalkFrameTime", Number(Values.WalkFrameTime));
@@ -485,12 +494,19 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	Put(File, "White", Texts(Values.White));
 	Put(File, "Ignore", Texts(Values.Ignore));
 	Put(File, "KnownHints", Numbers(Values.KnownHints));
+	Put(File, "KnownTutorialHints", Numbers(Values.KnownTutorialHints)); // Patella-Plus: 8.60's
 	Put(File, "ShowNewHints", YesNo(Values.ShowNewHints));
 	Put(File, "LevelBar", YesNo(Values.LevelBar));
 	Put(File, "MagLevelBar", YesNo(Values.MagLevelBar));
 	Put(File, "StaminaBar", YesNo(Values.StaminaBar));
+	Put(File, "ExperienceBar", YesNo(Values.ExperienceBar)); // Patella-Plus: 8.60
 	Put(File, "LevelsInConsole", YesNo(Values.LevelsInConsole));
 	Put(File, "AmbientLight", Number(Values.AmbientLight));
+	Put(File, "SortOrderBuy", Number(Values.SortOrderBuy)); // Patella-Plus: 8.60
+	Put(File, "SortOrderSell", Number(Values.SortOrderSell));
+	Put(File, "BuyWithBackpacks", YesNo(Values.BuyWithBackpacks));
+	Put(File, "IgnoreCapacity", YesNo(Values.IgnoreCapacity));
+	Put(File, "SellEquipped", YesNo(Values.SellEquipped));
 	std::vector<int> Skills;
 	for (int i = 0; i < PreferenceSkills; i++) {
 		if (Values.SkillBars[static_cast<size_t>(i)])
@@ -587,6 +603,10 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 	Read.Flag("WasdWalking", Values.WasdWalking);
 	Read.Flag("RememberLogin", Values.RememberLogin);
 	Read.Number("LoginAccount", Values.LoginAccount);
+	if (const auto Fields = Read.Fields("LoginAccountName", "t"))
+		Values.LoginAccountName = (*Fields)[0].Text;
+	if (const auto Fields = Read.Fields("LoginNamePassword", "t"))
+		Values.LoginNamePassword = (*Fields)[0].Text;
 	if (const auto Fields = Read.Fields("LoginPassword", "t"))
 		Values.LoginPassword = (*Fields)[0].Text;
 	Read.Number("WalkFrameTime", Values.WalkFrameTime);
@@ -606,12 +626,19 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 	Read.TextList("White", Values.White);
 	Read.TextList("Ignore", Values.Ignore);
 	Read.NumberList("KnownHints", Values.KnownHints);
+	Read.NumberList("KnownTutorialHints", Values.KnownTutorialHints); // Patella-Plus: 8.60's
 	Read.Flag("ShowNewHints", Values.ShowNewHints);
 	Read.Flag("LevelBar", Values.LevelBar);
 	Read.Flag("MagLevelBar", Values.MagLevelBar);
 	Read.Flag("StaminaBar", Values.StaminaBar);
+	Read.Flag("ExperienceBar", Values.ExperienceBar); // Patella-Plus: 8.60
 	Read.Flag("LevelsInConsole", Values.LevelsInConsole);
 	Read.Number("AmbientLight", Values.AmbientLight);
+	Read.Number("SortOrderBuy", Values.SortOrderBuy); // Patella-Plus: 8.60
+	Read.Number("SortOrderSell", Values.SortOrderSell);
+	Read.Flag("BuyWithBackpacks", Values.BuyWithBackpacks);
+	Read.Flag("IgnoreCapacity", Values.IgnoreCapacity);
+	Read.Flag("SellEquipped", Values.SellEquipped);
 	if (const auto Fields = Read.Fields("SkillBars", "*n")) {
 		std::array<bool, PreferenceSkills> Bars{};
 		bool Valid = true;

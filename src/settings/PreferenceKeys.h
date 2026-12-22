@@ -25,6 +25,8 @@
 //	WasdWalking                           Patella-Plus, not in Tibia.cfg: W, A, S and D walk, Enter opens the console's line
 //	RememberLogin                         Patella-Plus, not in Tibia.cfg: the login dialog fills in the next two
 //	LoginAccount=123456                   Patella-Plus: the account number, a line only with RememberLogin
+//	LoginAccountName="text"               Patella-Plus: 8.60's account name, a line only with RememberLogin and a name
+//	LoginNamePassword="text"              Patella-Plus: 8.60's password as typed (not encrypted), with LoginAccountName
 //	LoginPassword="text"                  Patella-Plus: the password as typed (not encrypted), only with RememberLogin
 //	WalkFrameTime=0                       Patella-Plus, not in Tibia.cfg: the shortest time a walking frame is shown, in
 //	                                      ms, 0 to 1000 (0: the original); no control sets it, the user writes it
@@ -32,8 +34,11 @@
 //	White="name","name"                   the permanent entries of the buddy (white) list
 //	Ignore="name"                         the permanent entries of the ignore list
 //	KnownHints=1,2,3
+//	KnownTutorialHints=1,2,3              Patella-Plus: 8.60's tutorial hints the server has sent
 //	ShowNewHints, LevelBar, MagLevelBar
 //	SkillBars=0,1,2,3,4,5,6               the skills whose bars are shown
+//	SortOrderBuy=0, SortOrderSell=2       Patella-Plus: 8.60's NPC trade window's sort orders, 0-2
+//	BuyWithBackpacks, IgnoreCapacity, SellEquipped   Patella-Plus: its other options
 //
 // A value is a list of fields separated by ',' (spaces and tabs around them dropped): a number (decimal,
 // 32 bits, optionally '-'), yes or no, or a text in double quotes. In a text `\\` is a backslash, `\"` a quote,
@@ -148,8 +153,10 @@ struct TPreferenceValues {
 	bool Antialiasing = false;
 	bool WasdWalking = false;
 	bool RememberLogin = false;
-	int LoginAccount = 0;      // with RememberLogin
-	std::string LoginPassword; // with RememberLogin
+	int LoginAccount = 0;          // with RememberLogin
+	std::string LoginAccountName;  // with RememberLogin, 8.60's account
+	std::string LoginNamePassword; // with RememberLogin, 8.60's password
+	std::string LoginPassword;     // with RememberLogin
 	int WalkFrameTime = 0;
 	int ClientVersion = 772; // Patella-Plus: ClientVersion.h's
 	int AttackMode = ATTACK_BALANCED;
@@ -159,12 +166,20 @@ struct TPreferenceValues {
 	std::vector<std::string> White;
 	std::vector<std::string> Ignore;
 	std::vector<int> KnownHints;
+	std::vector<int> KnownTutorialHints; // Patella-Plus: 8.60's
 	bool ShowNewHints = true;
 	bool LevelBar = true;
 	bool MagLevelBar = true;
 	bool StaminaBar = true;      // Patella-Plus: 8.00
+	bool ExperienceBar = true;   // Patella-Plus: 8.60
 	bool LevelsInConsole = true; // Patella-Plus: 8.00
 	int AmbientLight = 32;       // Patella-Plus: 8.00, 0-128
+	// Patella-Plus: 8.60's NPC trade window; the sort orders 0-2.
+	int SortOrderBuy = 0;
+	int SortOrderSell = 2;
+	bool BuyWithBackpacks = false;
+	bool IgnoreCapacity = false;
+	bool SellEquipped = false;
 	std::array<bool, PreferenceSkills> SkillBars{true, true, true, true, true, true, true};
 
 	bool operator==(const TPreferenceValues &) const = default;

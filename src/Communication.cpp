@@ -22,7 +22,9 @@
 #include "Talk.h"
 #include "common.h"
 #include "log/Log.h"
+#include "platform/Platform.h"
 #include "compat/span.h"
+#include "platform/SystemInformation.h"
 #include "types/FixedString.h"
 #include <array>
 #include <cstdint>
@@ -33,6 +35,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -50,6 +53,43 @@ namespace {
 // The login server's request to update the client: the patch packets end the login with this text in the login error
 // dialog.
 constexpr std::string_view TextUpdateRefused = "This server wants to update the client";
+
+// Patella-Plus: a talk mode of the packets (0xaa and 0xb4 received, 0x96 sent) as Talk.h numbers it, -1 for one the
+// version does not know. 7.72's and 8.00's numbers are Talk.h's; 8.60 has 4 (the player to the NPCs), 5 (an NPC) and
+// 8 (a channel line without a name) new, so its private message and channel call are 6 and 7 and every later mode is
+// three higher (Tibia.exe 8.60 FUN_00412480, FUN_00413a80; rea-out/notes/860-receive.md).
+int ReceivedTalkMode(int Mode)
+{
+	if (!patella::UsesTalkModes860(Preferences().GetClientVersion()))
+		return Mode < TALK_NPC_TO ? Mode : -1;
+	switch (Mode) {
+	case 4: return TALK_NPC_TO;
+	case 5: return TALK_NPC_FROM;
+	case 6: return TALK_PRIVATE_MESSAGE;
+	case 7: return TALK_CHANNEL_CALL;
+	case 8: return TALK_CHANNEL_MESSAGE;
+	default: break;
+	}
+	if (Mode < 4)
+		return Mode;
+	return Mode < 30 ? Mode - 3 : -1;
+}
+
+// Patella-Plus: the mode byte the server gets for a talk mode (Tibia.exe 8.60 FUN_004073f0, FUN_004077a0,
+// FUN_00407c50: TALK_TO_NPC 4, TALK_PRIVATE_MESSAGE 6, TALK_CHANNEL_CALL 7, TALK_GAMEMASTER_REQUEST 9, ...).
+int SentTalkMode(int Mode)
+{
+	if (!patella::UsesTalkModes860(Preferences().GetClientVersion()))
+		return Mode;
+	switch (Mode) {
+	case TALK_NPC_TO: return 4;
+	case TALK_NPC_FROM: return 5;
+	case TALK_PRIVATE_MESSAGE: return 6;
+	case TALK_CHANNEL_CALL: return 7;
+	case TALK_CHANNEL_MESSAGE: return 8;
+	default: return Mode < TALK_PRIVATE_MESSAGE ? Mode : Mode + 3;
+	}
+}
 
 } // namespace
 
@@ -78,8 +118,21 @@ void patella::TCommunication::SendLogin(uint32 AccountID, const char *Password)
 	TWriteBuffer Buffer(Data);
 	Buffer.PutByte(0);
 	Buffer.PutBytes(Key);
-	Buffer.PutQuad(AccountID);
-	Buffer.PutString(Password);
+	if (patella::HasAccountNames(Preferences().GetClientVersion())) {
+		// Patella-Plus: 8.60's block (Tibia.exe 8.60 FUN_00415c70): the account's name, the password, then the system's
+		// information (platform/SystemInformation.h) if its 47 bytes fit, else 0xff.
+		Buffer.PutString(Session.GetAccountName());
+		Buffer.PutString(Password);
+		const std::array<uint8, patella::platform::SYSTEM_INFORMATION_SIZE> &Information =
+			patella::platform::SystemInformation();
+		if (Buffer.Position + static_cast<int>(Information.size()) <= static_cast<int>(Data.size()))
+			Buffer.PutBytes(Information);
+		else
+			Buffer.PutByte(0xff);
+	} else {
+		Buffer.PutQuad(AccountID);
+		Buffer.PutString(Password);
+	}
 	// Raw RSA, no padding: the protocol's block is the plain text (a zero byte, the XTEA key, the login data, rand()'s
 	// filler) raised to 65537 modulo the key, as the server expects.
 	try {
@@ -113,7 +166,7 @@ void patella::TCommunication::SendLogin(uint32 AccountID, const char *Password)
 	}
 	Network.BeginCommand(LOGIN_SEND_LOGIN);
 	Network.SendWord(CLIENT_OS_WINDOWS);
-	Network.SendWord(Preferences().GetClientVersion()); // Patella-Plus: 772 or 800, the login dialog's
+	Network.SendWord(Preferences().GetClientVersion()); // Patella-Plus: 772, 800 or 860, the login dialog's
 	Network.SendQuad(ObjectTypes.DatSignature);
 	Network.SendQuad(Signatures.SpriteSignature());
 	Network.SendQuad(Signatures.PictureSignature());
@@ -121,7 +174,9 @@ void patella::TCommunication::SendLogin(uint32 AccountID, const char *Password)
 	Network.SendCommand(false);
 }
 
-void patella::TCommunication::SendGameLogin(uint32 AccountID, const char *Name, const char *Password)
+// Patella-Plus: Timestamp and Random are 8.60's challenge (ReceiveChallenge), which its block ends with.
+void patella::TCommunication::SendGameLogin(uint32 AccountID, const char *Name, const char *Password, uint32 Timestamp,
+	uint8 Random)
 {
 	PATELLA_ASSERT(Name!=nullptr);
 	PATELLA_ASSERT(Password!=nullptr);
@@ -136,9 +191,19 @@ void patella::TCommunication::SendGameLogin(uint32 AccountID, const char *Name, 
 	Buffer.PutByte(0);
 	Buffer.PutBytes(Key);
 	Buffer.PutByte(Session.IsGamemaster() != 0);
-	Buffer.PutQuad(AccountID);
-	Buffer.PutString(Name);
-	Buffer.PutString(Password);
+	if (patella::HasAccountNames(Preferences().GetClientVersion())) {
+		// Patella-Plus: 8.60's block (Tibia.exe 8.60 FUN_004162d0): the account's name, the character's, the password and
+		// the server's challenge.
+		Buffer.PutString(Session.GetAccountName());
+		Buffer.PutString(Name);
+		Buffer.PutString(Password);
+		Buffer.PutQuad(Timestamp);
+		Buffer.PutByte(Random);
+	} else {
+		Buffer.PutQuad(AccountID);
+		Buffer.PutString(Name);
+		Buffer.PutString(Password);
+	}
 	// Raw RSA, no padding, as in SendLogin.
 	try {
 		TRSA RSA;
@@ -171,7 +236,7 @@ void patella::TCommunication::SendGameLogin(uint32 AccountID, const char *Name, 
 	}
 	Network.BeginCommand(GAME_SEND_LOGIN);
 	Network.SendWord(CLIENT_OS_WINDOWS);
-	Network.SendWord(Preferences().GetClientVersion()); // Patella-Plus: 772 or 800, the login dialog's
+	Network.SendWord(Preferences().GetClientVersion()); // Patella-Plus: 772, 800 or 860, the login dialog's
 	Network.SendBytes(Data);
 	Network.SendCommand(false);
 }
@@ -426,12 +491,14 @@ void patella::TCommunication::SendLook(int x, int y, int z, int ObjectType, int 
 	Network.SendCommand(true);
 }
 
+// Patella-Plus: the modes are Talk.h's, the packet gets the version's numbers (SentTalkMode); 8.60's TALK_NPC_TO is
+// sent here too.
 void patella::TCommunication::SendTalk(int Mode, const char *Text)
 {
-	PATELLA_ASSERT_VALUES(Mode==TALK_SAY || Mode==TALK_WHISPER || Mode==TALK_YELL || Mode==TALK_GAMEMASTER_REQUEST || Mode==TALK_PLAYER_ANSWER || Mode==TALK_GAMEMASTER_BROADCAST || Mode==TALK_ANONYMOUS_BROADCAST, Mode);
+	PATELLA_ASSERT_VALUES(Mode==TALK_SAY || Mode==TALK_WHISPER || Mode==TALK_YELL || Mode==TALK_GAMEMASTER_REQUEST || Mode==TALK_PLAYER_ANSWER || Mode==TALK_GAMEMASTER_BROADCAST || Mode==TALK_ANONYMOUS_BROADCAST || Mode==TALK_NPC_TO, Mode);
 	PATELLA_ASSERT(Text!=nullptr);
 	Network.BeginCommand(GAME_SEND_TALK);
-	Network.SendByte(Mode);
+	Network.SendByte(SentTalkMode(Mode));
 	Network.SendString(Text);
 	Network.SendCommand(true);
 }
@@ -442,7 +509,7 @@ void patella::TCommunication::SendTalk(int Mode, const char *Addressee, const ch
 	PATELLA_ASSERT(Addressee!=nullptr);
 	PATELLA_ASSERT(Text!=nullptr);
 	Network.BeginCommand(GAME_SEND_TALK);
-	Network.SendByte(Mode);
+	Network.SendByte(SentTalkMode(Mode));
 	Network.SendString(Addressee);
 	Network.SendString(Text);
 	Network.SendCommand(true);
@@ -453,7 +520,7 @@ void patella::TCommunication::SendTalk(int Mode, int ChannelID, const char *Text
 	PATELLA_ASSERT_VALUES(Mode==TALK_CHANNEL_CALL || Mode==TALK_GAMEMASTER_CHANNELCALL || Mode==TALK_ANONYMOUS_CHANNELCALL, Mode);
 	PATELLA_ASSERT(Text!=nullptr);
 	Network.BeginCommand(GAME_SEND_TALK);
-	Network.SendByte(Mode);
+	Network.SendByte(SentTalkMode(Mode));
 	Network.SendWord(ChannelID);
 	Network.SendString(Text);
 	Network.SendCommand(true);
@@ -521,6 +588,8 @@ void patella::TCommunication::SendAttack(uint32 CreatureID)
 		PlayerState.ClearSteps();
 	Network.BeginCommand(GAME_SEND_ATTACK);
 	Network.SendQuad(CreatureID);
+	if (patella::HasAttackSequence(Preferences().GetClientVersion()))
+		Network.SendQuad(++AttackSequence); // Patella-Plus: 8.60's sequence number (Tibia.exe 8.60 FUN_00408f20)
 	Network.SendCommand(true);
 }
 
@@ -530,6 +599,8 @@ void patella::TCommunication::SendFollow(uint32 CreatureID)
 		PlayerState.ClearSteps();
 	Network.BeginCommand(GAME_SEND_FOLLOW);
 	Network.SendQuad(CreatureID);
+	if (patella::HasAttackSequence(Preferences().GetClientVersion()))
+		Network.SendQuad(++AttackSequence); // Patella-Plus: 8.60's sequence number (Tibia.exe 8.60 FUN_004090f0)
 	Network.SendCommand(true);
 }
 
@@ -640,8 +711,12 @@ bool FindCreatureOnMap(patella::TMap &Map, int NoObjectType, uint32 CreatureID, 
 }
 } // namespace
 
+// Patella-Plus: 8.60 has no refresh of a field (no 0xc9 in Tibia.exe 8.60): nothing is asked for, and no field waits
+// for it, so a later packet for an object the client lacks fails as 8.60's does ("Object is not where it should be").
 void patella::TCommunication::SendRefreshField(int x, int y, int z)
 {
+	if (!patella::HasRefreshField(Preferences().GetClientVersion()))
+		return;
 	patella::log::Info("desync: asked the server to send field [{},{},{}] again", x, y, z); // Patella-Plus
 	Network.BeginCommand(GAME_SEND_REFRESH_FIELD);
 	Network.SendWord(x);
@@ -678,7 +753,7 @@ void patella::TCommunication::SendOutfit(int OutfitType, const int *Colors, int 
 	Network.SendByte(Colors[1]);
 	Network.SendByte(Colors[2]);
 	Network.SendByte(Colors[3]);
-	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800)
+	if (patella::HasAddons(Preferences().GetClientVersion()))
 		Network.SendByte(Addons); // Patella-Plus: 8.00's addons
 	Network.SendCommand(true);
 }
@@ -748,11 +823,94 @@ void patella::TCommunication::SendRuleViolationReport(const char *Name, uint8 Re
 	Network.SendCommand(true);
 }
 
+// Patella-Plus: 8.60's close of the NPCs tab (Tibia.exe 8.60 FUN_00408b90).
+void patella::TCommunication::SendCloseNpcChannel()
+{
+	Network.BeginCommand(GAME_SEND_CLOSE_NPC_CHANNEL);
+	Network.SendCommand(true);
+}
+
+// Patella-Plus: 8.60's party leader switches the shared experience, a quad 1 or 0 (Tibia.exe 8.60 FUN_0040a020).
+void patella::TCommunication::SendSharedExperience(bool Enabled)
+{
+	Network.BeginCommand(GAME_SEND_SHARED_EXPERIENCE);
+	Network.SendQuad(Enabled ? 1 : 0);
+	Network.SendCommand(true);
+}
+
+// Patella-Plus: 8.60's NPC trade window: a look at a ware (Tibia.exe 8.60 FUN_00405560), the object type and its data.
+void patella::TCommunication::SendLookInShop(int ObjectType, int Data)
+{
+	Network.BeginCommand(GAME_SEND_LOOK_IN_SHOP);
+	Network.SendWord(ObjectType);
+	Network.SendByte(Data);
+	Network.SendCommand(true);
+}
+
+// Patella-Plus: 8.60's NPC trade window's Buy (Tibia.exe 8.60 FUN_00405710; the window keeps Amount within 1-100).
+void patella::TCommunication::SendPurchase(int ObjectType, int Data, int Amount, bool IgnoreCapacity, bool BuyWithBackpacks)
+{
+	PATELLA_ASSERT_VALUES(In(Amount,1,100), Amount);
+	Network.BeginCommand(GAME_SEND_PURCHASE);
+	Network.SendWord(ObjectType);
+	Network.SendByte(Data);
+	Network.SendByte(Amount);
+	Network.SendByte(IgnoreCapacity ? 1 : 0);
+	Network.SendByte(BuyWithBackpacks ? 1 : 0);
+	Network.SendCommand(true);
+}
+
+// Patella-Plus: 8.60's NPC trade window's Sell (Tibia.exe 8.60 FUN_004058f0): the last byte is 1 unless equipped
+// objects may be sold too (its option SellEquipped).
+void patella::TCommunication::SendSell(int ObjectType, int Data, int Amount, bool SellEquipped)
+{
+	PATELLA_ASSERT_VALUES(In(Amount,1,100), Amount);
+	Network.BeginCommand(GAME_SEND_SELL);
+	Network.SendWord(ObjectType);
+	Network.SendByte(Data);
+	Network.SendByte(Amount);
+	Network.SendByte(SellEquipped ? 0 : 1);
+	Network.SendCommand(true);
+}
+
+// Patella-Plus: 8.60's NPC trade window closed by the player (Tibia.exe 8.60 FUN_00405ac0, from its destructor); the
+// kept trade ends with it.
+void patella::TCommunication::SendCloseNpcTrade()
+{
+	Network.BeginCommand(GAME_SEND_CLOSE_NPC_TRADE);
+	Network.SendCommand(true);
+	NpcTradeOpen = false;
+	NpcTradeChanges++;
+}
+
+// Patella-Plus: the Send of 8.60's "Report Offence" wizard (Tibia.exe 8.60 FUN_0040b720): byte type (0 a name, 1 a
+// statement, 2 a bot or macro), byte reason, the name (for a statement its speaker), the comment, then for type 0 the
+// translation and for type 1 the translation and the statement's ID. Its time is kept until the answer (0xf2).
+void patella::TCommunication::SendReportOffence(int Type, int Reason, const char *Name, const char *Comment,
+	const char *Translation, uint32 StatementID)
+{
+	PATELLA_ASSERT_VALUES(In(Type,0,2), Type);
+	PATELLA_ASSERT(Name!=nullptr);
+	PATELLA_ASSERT(Comment!=nullptr);
+	PATELLA_ASSERT(Type==2 || Translation!=nullptr);
+	Network.BeginCommand(GAME_SEND_REPORT_OFFENCE);
+	Network.SendByte(Type);
+	Network.SendByte(Reason);
+	Network.SendString(Name);
+	Network.SendString(Comment);
+	if (Type == 0 || Type == 1)
+		Network.SendString(Translation);
+	if (Type == 1)
+		Network.SendQuad(StatementID);
+	Network.SendCommand(true);
+	ReportOffenceTime = patella::platform::Platform().Clock.WallSeconds();
+}
+
 void patella::TCommunication::ReceiveLoginError()
 {
 	const char *Text = Network.GetString();
 	Interaction().AddMessage(1, reinterpret_cast<std::intptr_t>("Sorry"), reinterpret_cast<std::intptr_t>(Text));
-	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800)
+	if (patella::ReopensLoginDialogs(Preferences().GetClientVersion()))
 		Interaction().AddMessage(MESSAGE_LOGIN_DIALOG, 0, 0); // Patella-Plus: 8.00 opens the login dialog again after it
 	Network.Disconnect(false);
 	Session.SetConnectionState(CONNECTION_OFFLINE);
@@ -835,21 +993,31 @@ void patella::TCommunication::ReceiveGameLogin()
 	Interaction().SetActionState(ACTIONSTATE_NONE);
 }
 
+// Patella-Plus: 8.60 sends 20 bytes (Tibia.exe 8.60 FUN_0040d430), 7.72 and 8.00 32.
 void patella::TCommunication::ReceiveGamemasterActions()
 {
 	int i;
 	uint8 value = 0;
-	for (i = 0; i < 32; i++) {
+	const int Rights = patella::GamemasterRights(Preferences().GetClientVersion());
+	for (i = 0; i < Rights; i++) {
 		value = Network.GetByte();
 		Session.SetRight(i, value);
 	}
+}
+
+// Patella-Plus: 8.60's challenge (Tibia.exe 8.60 FUN_0040dca0), the game server's first packet: a timestamp and a
+// random byte, which the game login sends back (SendGameLogin). The session does not keep them.
+void patella::TCommunication::ReceiveChallenge(uint32 &Timestamp, uint8 &Random)
+{
+	Timestamp = Network.GetQuad();
+	Random = Network.GetByte();
 }
 
 void patella::TCommunication::ReceiveGameError()
 {
 	const char *Text = Network.GetString();
 	Interaction().AddMessage(1, reinterpret_cast<std::intptr_t>("Sorry"), reinterpret_cast<std::intptr_t>(Text));
-	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800)
+	if (patella::ReopensLoginDialogs(Preferences().GetClientVersion()))
 		Interaction().AddMessage(MESSAGE_CHARACTER_LIST_DIALOG, 300, 0); // Patella-Plus: 8.00 opens the character list (300 seconds) again after it
 	Network.Disconnect(false);
 	Session.SetConnectionState(CONNECTION_OFFLINE);
@@ -877,13 +1045,16 @@ void patella::TCommunication::ReceivePing()
 // A missing known creature consumes a byte, not a word, for outfit type and skips no skull/shield bytes.
 // Patella-Plus, not in the original: an object's data byte, after its type wherever the server sends an object. 7.72
 // reads a byte for each of CUMULATIVE, LIQUIDPOOL and LIQUIDCONTAINER the type has (the last one counts), as the
-// original did inline; 8.00 reads one byte if the type has any of them or 8.00's CHARGES. 0 without a byte.
+// original did inline; 8.00 and 8.60 read one byte if the type has any of them, 8.00 also for its CHARGES. 0 without a
+// byte.
 int patella::TCommunication::ReadObjectData(int Type)
 {
 	int Data = 0;
-	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800) {
+	const int Version = Preferences().GetClientVersion();
+	if (patella::HasOneObjectDataByte(Version)) {
 		if (ObjectTypes.GetObjectFlag(Type, CUMULATIVE) || ObjectTypes.GetObjectFlag(Type, LIQUIDPOOL)
-			|| ObjectTypes.GetObjectFlag(Type, LIQUIDCONTAINER) || ObjectTypes.GetObjectFlag(Type, CHARGES))
+			|| ObjectTypes.GetObjectFlag(Type, LIQUIDCONTAINER)
+			|| (patella::HasChargesFlag(Version) && ObjectTypes.GetObjectFlag(Type, CHARGES)))
 			Data = Network.GetByte();
 		return Data;
 	}
@@ -901,7 +1072,7 @@ int patella::TCommunication::ReadObjectData(int Type)
 // Tibia.exe 8.00's assertion "GetOutfitPatternWidth(Creature->OutfitType)").
 int patella::TCommunication::ReadAddons(int OutfitType)
 {
-	if (Preferences().GetClientVersion() != patella::CLIENT_VERSION_800)
+	if (!patella::HasAddons(Preferences().GetClientVersion()))
 		return 0;
 	if (OutfitType != 0 && ObjectTypes.GetOutfitPatternWidth(OutfitType) != 4)
 		TERROR1("creature outfit without four directions", OutfitType);
@@ -940,10 +1111,15 @@ uint32 patella::TCommunication::ReadCreature(int Type, int x, int y, int z)
 		Creature->SetSkull(Skull, false);
 		Creatures.NotifySkull(Creature->PKFlag);
 		Creature->PARTYFlag = Network.GetByte();
+		if (patella::HasCreatureMarks860(Preferences().GetClientVersion())) {
+			// Patella-Plus: 8.60's guild war emblem and unpassable byte (Tibia.exe 8.60 FUN_0040dff0).
+			Creature->WarEmblem = Network.GetByte();
+			Creature->Unpassable = Network.GetByte() != 0;
+		}
 	} else if (Type == OUTDATEDCREATURE) {
 		CreatureID = Network.GetQuad();
 		Creature = Creatures.GetCreature(CreatureID);
-		if (Creature == nullptr && Preferences().GetClientVersion() == patella::CLIENT_VERSION_800) {
+		if (Creature == nullptr && patella::HasAddons(Preferences().GetClientVersion())) {
 			// Patella-Plus: 8.00's unknown creature skipped by its real size (health, direction, outfit with its
 			// colours and addons or its object, light, speed, skull, shield); the original's skip below is kept for
 			// 7.72.
@@ -960,6 +1136,8 @@ uint32 patella::TCommunication::ReadCreature(int Type, int x, int y, int z)
 			Network.GetWord();
 			Network.GetByte();
 			Network.GetByte();
+			if (patella::HasCreatureMarks860(Preferences().GetClientVersion()))
+				Network.GetByte(); // Patella-Plus: 8.60's unpassable byte (16 or 13 bytes in all)
 		} else if (Creature == nullptr) {
 			Network.GetByte();
 			Network.GetByte();
@@ -998,6 +1176,8 @@ uint32 patella::TCommunication::ReadCreature(int Type, int x, int y, int z)
 			Creature->SetSkull(Skull, false);
 			Creatures.NotifySkull(Creature->PKFlag);
 			Creature->PARTYFlag = Network.GetByte();
+			if (patella::HasCreatureMarks860(Preferences().GetClientVersion()))
+				Creature->Unpassable = Network.GetByte() != 0; // Patella-Plus: 8.60's, no emblem here
 		}
 	} else {
 		if (Type != CREATURE)
@@ -1171,6 +1351,8 @@ void patella::TCommunication::ReceiveAddObject()
 	rx = Network.GetWord();
 	ry = Network.GetWord();
 	rz = Network.GetByte();
+	// Patella-Plus: 8.60's stack position, 0xff where the client places the object itself (Tibia.exe 8.60 FUN_0040e5e0).
+	const int Position = patella::HasAddObjectPosition(Preferences().GetClientVersion()) ? Network.GetByte() : 0xff;
 	const int wx = rx, wy = ry, wz = rz; // Patella-Plus: the desync log's
 	Map.WorldToMap(&rx, &ry, &rz);
 	const int Type = Network.GetWord();
@@ -1198,7 +1380,10 @@ void patella::TCommunication::ReceiveAddObject()
 				Object.Data, Creature != nullptr ? Creature->Name.Chars : "unknown", wx, wy, wz, ox, oy, oz);
 		}
 	}
-	Map.AddObject(rx, ry, rz, Object);
+	if (Position == 0xff)
+		Map.AddObject(rx, ry, rz, Object);
+	else
+		Map.InsertObject(rx, ry, rz, Position, Object);
 	patella::log::Debug("add ({},{}) at [{},{},{}], field now:{}", Object.Type, Object.Data, wx, wy, wz,
 		FieldContents(Map, ObjectTypes.NoObject.Type, rx, ry, rz));
 	if (rz == Map.GetLevel())
@@ -1447,7 +1632,7 @@ void patella::TCommunication::ReceiveOpenContainer(int &Container)
 	if (Inventory.IsContainerOpen(Container))
 		Inventory.CloseContainer(Container);
 	const int Type = Network.GetWord();
-	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800)
+	if (patella::HasContainerObjectData(Preferences().GetClientVersion()))
 		static_cast<void>(ReadObjectData(Type)); // Patella-Plus: 8.00's data byte of the container itself
 	TFixedString<40> Name;
 	Network.GetString(patella::TSpan<char>(Name.Chars).first(30));
@@ -1722,6 +1907,16 @@ void patella::TCommunication::ReceiveCreatureShield()
 	Network.GetByte();
 }
 
+// Patella-Plus: 8.60's creature unpassable (Tibia.exe 8.60 FUN_00411770): 0 lets the player walk through it.
+void patella::TCommunication::ReceiveCreatureUnpassable()
+{
+	const uint32 CreatureID = Network.GetQuad();
+	TCreature *Creature = Creatures.GetCreature(CreatureID);
+	const int Value = Network.GetByte();
+	if (Creature != nullptr)
+		Creature->Unpassable = Value != 0;
+}
+
 void patella::TCommunication::ReceiveEditText()
 {
 	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): a block of the message queue (AddMessage), freed by its reader
@@ -1731,7 +1926,7 @@ void patella::TCommunication::ReceiveEditText()
 	Info[2] = Network.GetWord();
 	char *Text = Network.GetString();
 	char *Writer = Network.GetString();
-	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800) {
+	if (patella::HasWritingDate(Preferences().GetClientVersion())) {
 		// Patella-Plus: 8.00's date of the writing, shown after the writer's name ("written by <writer> on <date>").
 		char *Date = Network.GetString();
 		if (Writer[0] != 0 && Date[0] != 0) {
@@ -1770,7 +1965,9 @@ void patella::TCommunication::ReceivePlayerStats()
 {
 	const int Health = Network.GetWord();
 	const int MaxHealth = Network.GetWord();
-	const int Capacity = Network.GetWord();
+	// Patella-Plus: 8.60's capacity is a quad in 1/100 oz (Tibia.exe 8.60 FUN_00411d00), shown in whole ounces.
+	const bool Hundredths = patella::HasCapacityHundredths(Preferences().GetClientVersion());
+	const int Capacity = Hundredths ? static_cast<int>(Network.GetQuad()) : Network.GetWord();
 	const uint32 Experience = Network.GetQuad();
 	const int Level = Network.GetWord();
 	const int LevelPercent = Network.GetByte();
@@ -1779,10 +1976,13 @@ void patella::TCommunication::ReceivePlayerStats()
 	const int MagicLevel = Network.GetByte();
 	const int MagicLevelPercent = Network.GetByte();
 	const int Soul = Network.GetByte();
-	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800)
+	if (patella::HasStamina(Preferences().GetClientVersion()))
 		PlayerState.SetStamina(Network.GetWord()); // Patella-Plus: 8.00's stamina in minutes
 	PlayerState.SetHealth(Health, MaxHealth);
-	PlayerState.SetCapacity(Capacity);
+	if (Hundredths)
+		PlayerState.SetCapacityHundredths(Capacity);
+	else
+		PlayerState.SetCapacity(Capacity);
 	PlayerState.SetMana(Mana, MaxMana);
 	PlayerState.SetSoul(Soul);
 	PlayerState.SetExperience(Experience, Level, LevelPercent);
@@ -1802,14 +2002,31 @@ void patella::TCommunication::ReceivePlayerSkills()
 void patella::TCommunication::ReceivePlayerIcons()
 {
 	// Patella-Plus: 8.00's icons are a word (bit 8: drowning).
-	const int Icons = Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 ? Network.GetWord() : Network.GetByte();
+	const int Icons = patella::HasStateWord(Preferences().GetClientVersion()) ? Network.GetWord() : Network.GetByte();
 	PlayerState.SetState(Icons);
 }
 
+// Patella-Plus: 8.60's carries a sequence number: the attack ends only for 0 or the number of the last attack or
+// follow sent (Tibia.exe 8.60 FUN_004122d0), not for an older one.
 void patella::TCommunication::ReceiveCancelAttack()
 {
+	if (patella::HasAttackSequence(Preferences().GetClientVersion())) {
+		const uint32 Sequence = Network.GetQuad();
+		if (Sequence != 0 && Sequence != AttackSequence)
+			return;
+	}
 	Creatures.SetAttackID(0);
 }
+
+namespace {
+// Patella-Plus: 8.60 masks the links of every received talk and text message (Tibia.exe 8.60 FUN_00412480,
+// FUN_00413a80: FUN_00520ff0).
+void MaskReceivedLinks(char *Text)
+{
+	if (patella::HasLinkMasking(Preferences().GetClientVersion()))
+		Interaction().MaskLinks(Text);
+}
+} // namespace
 
 void patella::TCommunication::ReceiveTalk()
 {
@@ -1819,31 +2036,44 @@ void patella::TCommunication::ReceiveTalk()
 	TFixedString<36> Name;
 	Network.GetString(patella::TSpan<char>(Name.Chars).first(30));
 	int Level = 0; // Patella-Plus: 8.00's speaker level, shown after the name in the console
-	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800)
+	if (patella::HasSpeakerLevel(Preferences().GetClientVersion()))
 		Level = Network.GetWord();
-	Mode = Network.GetByte();
+	const int WireMode = Network.GetByte(); // Patella-Plus: the packet's number, Mode Talk.h's
+	Mode = ReceivedTalkMode(WireMode);
 	TFixedString<632> Text;
 	int Time = 0;
 	int TargetChannel = -1;
 	switch (Mode) {
 	case TALK_SAY:
 	case TALK_WHISPER:
-	case TALK_YELL: {
+	case TALK_YELL:
+	case TALK_NPC_FROM: {
 		const int x = Network.GetWord();
 		const int y = Network.GetWord();
 		const int z = Network.GetByte();
 		Network.GetString(patella::TSpan<char>(Text.Chars).first(512));
+		MaskReceivedLinks(Text.Chars);
 		if (Talk().IsIgnored(Mode, Name, -1)) {
 			Talk().StartThrottle();
 			return;
 		}
 		Talk().AddTalkbox(Mode, Name, x, y, z, Text);
+		if (Mode == TALK_NPC_FROM) {
+			// Patella-Plus: 8.60's NPC talks in the NPCs tab, which opens when there is none (Tibia.exe 8.60
+			// FUN_0054e820: FUN_0054d5c0(5, 4, NULL, 0xfffe) and message 0x37).
+			if (Talk().GetTextBuffer(TALK_NPC_FROM, nullptr, TALK_NPC_CHANNEL) == nullptr) {
+				Talk().CreateTextBuffer(TALK_NPC_FROM, TALK_NPC_TO, nullptr, TALK_NPC_CHANNEL);
+				Interaction().AddMessage(MESSAGE_OPEN_NPC_CHANNEL, 0, 0);
+			}
+			TargetChannel = TALK_NPC_CHANNEL;
+		}
 		break;
 	}
 	case TALK_PRIVATE_MESSAGE:
 	case TALK_GAMEMASTER_BROADCAST:
 	case TALK_GAMEMASTER_MESSAGE:
 		Network.GetString(patella::TSpan<char>(Text.Chars).first(512));
+		MaskReceivedLinks(Text.Chars);
 		if (Talk().IsIgnored(Mode, Name, -1)) {
 			Talk().StartThrottle();
 			return;
@@ -1854,8 +2084,10 @@ void patella::TCommunication::ReceiveTalk()
 	case TALK_GAMEMASTER_CHANNELCALL:
 	case TALK_ORANGE_CHANNELCALL:
 	case TALK_ANONYMOUS_CHANNELCALL:
+	case TALK_CHANNEL_MESSAGE: // Patella-Plus: 8.60's
 		Channel = Network.GetWord();
 		Network.GetString(patella::TSpan<char>(Text.Chars).first(512));
+		MaskReceivedLinks(Text.Chars);
 		if (Talk().IsIgnored(Mode, Name, -1)) {
 			Talk().StartThrottle();
 			return;
@@ -1865,10 +2097,12 @@ void patella::TCommunication::ReceiveTalk()
 	case TALK_GAMEMASTER_REQUEST:
 		Time = -(int)Network.GetQuad();
 		Network.GetString(patella::TSpan<char>(Text.Chars).first(512));
+		MaskReceivedLinks(Text.Chars);
 		break;
 	case TALK_GAMEMASTER_ANSWER:
 	case TALK_PLAYER_ANSWER:
 		Network.GetString(patella::TSpan<char>(Text.Chars).first(512));
+		MaskReceivedLinks(Text.Chars);
 		break;
 	case TALK_ANIMAL_LOW:
 	case TALK_ANIMAL_LOUD: {
@@ -1876,6 +2110,7 @@ void patella::TCommunication::ReceiveTalk()
 		const int y = Network.GetWord();
 		const int z = Network.GetByte();
 		Network.GetString(patella::TSpan<char>(Text.Chars).first(512));
+		MaskReceivedLinks(Text.Chars);
 		if (!Talk().IsIgnored(Mode, Name, -1)) {
 			Talk().AddTalkbox(Mode, Name, x, y, z, Text);
 			return;
@@ -1884,7 +2119,7 @@ void patella::TCommunication::ReceiveTalk()
 		return;
 	}
 	default:
-		TERROR1_REASON("unknown talk mode", Mode, "[bug0000649]");
+		TERROR1_REASON("unknown talk mode", WireMode, "[bug0000649]");
 	}
 	Talk().AddConsoleText(StatementID, Text, Mode, Name, TargetChannel, Time, Level);
 }
@@ -1999,19 +2234,32 @@ void patella::TCommunication::ReceiveCloseChannel()
 	}
 }
 
+// Patella-Plus: the classes are Talk.h's after ReceivedTalkMode; 8.60 numbers them three higher, up to 29 (Tibia.exe
+// 8.60 FUN_00413a80), 7.72 and 8.00 up to 26.
 void patella::TCommunication::ReceiveTextMessage()
 {
-	int Mode = TALK_NONE;
-	Mode = Network.GetByte();
-	PATELLA_ASSERT_VALUES(Mode>=0&&Mode<TALK_MODE_BEYONDLAST, Mode);
+	int WireMode = TALK_NONE;
+	WireMode = Network.GetByte();
+	const int BeyondLast = patella::UsesTalkModes860(Preferences().GetClientVersion()) ? 30 : TALK_NPC_TO;
+	PATELLA_ASSERT_VALUES(WireMode>=0&&WireMode<BeyondLast, WireMode);
+	const int Mode = ReceivedTalkMode(WireMode);
 	TFixedString<632> Text;
 	Network.GetString(patella::TSpan<char>(Text.Chars).first(512));
+	MaskReceivedLinks(Text.Chars);
 	if (Mode == TALK_ADMIN_MESSAGE || Mode == TALK_EVENT_MESSAGE || Mode == TALK_INFO_MESSAGE)
 		Talk().AddMessageTalkbox(Mode, Text);
 	if (Mode == TALK_STATUS_ONLY_MESSAGE || Mode == TALK_STATUS_MESSAGE || Mode == TALK_EVENT_STATUS_MESSAGE)
 		Talk().SetStatusMessage(Text, false);
 	if (Mode != TALK_STATUS_ONLY_MESSAGE)
 		Talk().AddConsoleText(0, Text, Mode, nullptr, -1, 0);
+	// Patella-Plus: 8.60 shows the default tab for an event message on its tutorial island (Tibia.exe 8.60 FUN_00413a80,
+	// FUN_004d76e0's area, message 0x39: FUN_00427ce0).
+	if (Mode == TALK_EVENT_MESSAGE && patella::UsesTalkModes860(Preferences().GetClientVersion())) {
+		int x, y, z;
+		Map.GetPosition(&x, &y, &z);
+		if (In(x, 0x7ce0, 0x7d67) && In(y, 0x7dfc, 0x7e2c) && In(z, 4, 9))
+			Interaction().AddMessage(MESSAGE_SHOW_DEFAULT_CHANNEL, 0, 0);
+	}
 }
 
 void patella::TCommunication::ReceiveCancelWalk()
@@ -2114,7 +2362,7 @@ void patella::TCommunication::ReceiveFloorDown()
 void patella::TCommunication::ReceiveOutfit()
 {
 	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): a block of the message queue (AddMessage), freed by its reader
-	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800) {
+	if (patella::HasAddons(Preferences().GetClientVersion())) {
 		// Patella-Plus: 8.00's list: the current outfit, its colours and addons, then up to 25 outfits with their
 		// names and the addons the player may wear. The block (TOutfitDialog): type, four colours, OUTFIT_LIST, count,
 		// addons, then type and addons per outfit; the names, 32 bytes each, go in a second block.
@@ -2226,6 +2474,94 @@ void patella::TCommunication::ReceiveQuestLine()
 	if (Wanted)
 		QuestLineChanges++;
 	QuestLineRequested = -1;
+}
+
+// Patella-Plus, not in the original: 8.60's NPC trade window opened (Tibia.exe 8.60 FUN_0040f6a0): a byte count, then
+// per ware its word type, byte data, name (at most 35), weight in 1/100 oz and the buy and sell prices. The goods come
+// after it (0x7b).
+void patella::TCommunication::ReceiveNpcTradeOpen()
+{
+	const int Count = Network.GetByte();
+	NpcTradeOffers.clear();
+	NpcTradeGoods.clear();
+	NpcTradeMoney = 0;
+	for (int i = 0; i < Count; i++) {
+		TNpcTradeOffer Offer{};
+		Offer.Type = Network.GetWord();
+		Offer.Data = Network.GetByte();
+		TFixedString<40> Name;
+		Network.GetString(patella::TSpan<char>(Name.Chars).first(35));
+		Offer.Name = Name.Chars;
+		Offer.Weight = Network.GetQuad();
+		Offer.BuyPrice = Network.GetQuad();
+		Offer.SellPrice = Network.GetQuad();
+		NpcTradeOffers.push_back(std::move(Offer));
+	}
+	NpcTradeOpen = true;
+	NpcTradeChanges++;
+	patella::log::Info("NPC trade: the server opened it with {} wares", Count);
+}
+
+// Patella-Plus, not in the original: 8.60's player's money and the sellable goods the player owns (Tibia.exe 8.60
+// FUN_0040f900): quad money, byte count, then per type its word type and byte amount.
+void patella::TCommunication::ReceiveNpcTradeGoods()
+{
+	NpcTradeMoney = Network.GetQuad();
+	const int Count = Network.GetByte();
+	NpcTradeGoods.clear();
+	for (int i = 0; i < Count; i++) {
+		TNpcTradeGood Good{};
+		Good.Type = Network.GetWord();
+		Good.Amount = Network.GetByte();
+		NpcTradeGoods.push_back(Good);
+	}
+	NpcTradeChanges++;
+}
+
+// Patella-Plus, not in the original: 8.60's NPC trade window closed by the server (Tibia.exe 8.60 FUN_0040fb60).
+void patella::TCommunication::ReceiveNpcTradeClose()
+{
+	NpcTradeOpen = false;
+	NpcTradeOffers.clear();
+	NpcTradeGoods.clear();
+	NpcTradeChanges++;
+}
+
+// Patella-Plus, not in the original: one of 8.60's tutorial hints, a byte ID (Tibia.exe 8.60 FUN_004145d0), for the
+// message queue (MESSAGE_TUTORIAL_HINT).
+void patella::TCommunication::ReceiveTutorialHint()
+{
+	const int HintID = Network.GetByte();
+	Interaction().AddMessage(MESSAGE_TUTORIAL_HINT, HintID, 0);
+}
+
+// Patella-Plus, not in the original: a mark 8.60's server sets on the automap (Tibia.exe 8.60 FUN_00414780): the
+// position, a byte icon (0-19, else 9 as FUN_004dd540 takes it) and the description.
+void patella::TCommunication::ReceiveAutomapMark()
+{
+	TServerAutomapMark Mark{};
+	Mark.x = Network.GetWord();
+	Mark.y = Network.GetWord();
+	Mark.z = Network.GetByte();
+	Mark.Icon = Network.GetByte();
+	if (!In(Mark.Icon, 0, 19))
+		Mark.Icon = 9;
+	TFixedString<516> Text;
+	Network.GetString(patella::TSpan<char>(Text.Chars).first(512));
+	Mark.Text = Text.Chars;
+	AutomapMarks.push_back(std::move(Mark));
+	AutomapMarkChanges++;
+}
+
+// Patella-Plus, not in the original: 8.60's answer to a Report Offence (Tibia.exe 8.60 FUN_00414d70): the pending report
+// ends, the text is an info message in a talk box and in the console.
+void patella::TCommunication::ReceiveReportAnswer()
+{
+	ReportOffenceTime = 0;
+	TFixedString<632> Text;
+	Network.GetString(patella::TSpan<char>(Text.Chars).first(512));
+	Talk().AddMessageTalkbox(TALK_INFO_MESSAGE, Text);
+	Talk().AddConsoleText(0, Text, TALK_INFO_MESSAGE, nullptr, -1, 0);
 }
 
 void patella::TCommunication::Exit()

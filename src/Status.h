@@ -67,6 +67,7 @@ public:
 	[[nodiscard]] int GetConnectionState() const;
 	[[nodiscard]] int GetAccountNumber() const;
 	[[nodiscard]] const char *GetAccountNumberString() const;
+	[[nodiscard]] const char *GetAccountName() const;
 	[[nodiscard]] const char *GetAccountPassword() const;
 	void SetAccountCharacters(int Number);
 	void SetPremiumDays(int Days);
@@ -77,6 +78,7 @@ public:
 	void SetRight(int rightid, int Value);
 	[[nodiscard]] bool CheckRight(int rightid, int Bit) const;
 	void SetAccount(int Number, const char *Password);
+	void SetAccountName(const char *Name, const char *Password);
 	void SetCharacter(int Number, const char *Name, const char *World, const uint8 *Address, int Port);
 	void SetActiveCharacter(int Number);
 	[[nodiscard]] const char *GetCharacterName(int Number) const;
@@ -96,6 +98,8 @@ private:
 	TFixedString<30> AccountPassword{};
 	TFixedString<12> AccountNumberString{};
 	int AccountNumber{};
+	// Patella-Plus: 8.60's account name (Tibia.exe 8.60 DAT_0079cf04, 31 bytes), empty with an account number.
+	TFixedString<31> AccountName{};
 	int ConnectionState{}; // see SetConnectionState
 
 	// SetAccount copies up to 30 bytes of the password and ends the number's text at its twelfth byte.
@@ -157,9 +161,12 @@ public:
 	void CopyToClipboard(const char *text);
 	void CopyTaintedClipboardText();
 	void InitStatus(bool Gamemaster, void (*linkwarningeventhandler)());
+	// Patella-Plus: 8.60's link masking of a text (Status.cpp).
+	bool MaskLinks(char *Text);
 
 private:
 	TRegexp LinkRegexp;                  // LinkPattern compiled (owned)
+	TRegexp LinkRegexp860;               // Patella-Plus: LinkPattern860 compiled (owned)
 	char *TaintedClipboardText{};        // name from an assertion
 	void (*LinkWarningEventHandler)(){}; // from "linkwarningeventhandler!=NULL"
 	bool BlinkState{};                   // toggled every 300 ms

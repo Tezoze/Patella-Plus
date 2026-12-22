@@ -438,6 +438,9 @@ int TFormattedText::GetToken(const char *Text, int &TokenType, int &TokenData)
 			} else if (CompareStrings(Name, "green", Length) == 0) {
 				TokenType = 17;
 				State = 7;
+			} else if (CompareStrings(Name, "tutorialhintimage", Length) == 0) { // Patella-Plus: 8.60's
+				TokenType = 19;
+				State = 7;
 			} else {
 				if (CompareStrings(Name, "blue", Length) != 0)
 					return 0;
@@ -577,6 +580,10 @@ void TFormattedText::Arrange()
 		case 18:
 			Color = TRGBColor(Color.R, Color.G, TokenData);
 			break;
+		case 19: // Patella-Plus: 8.60's tutorial hint image
+			if (TokenData >= 0 && TokenData < TUTORIALHINTIMAGES)
+				Element = new TTutorialHintImage(TokenData);
+			break;
 		default:
 			TERROR1("unknown token type", TokenType);
 		}
@@ -714,6 +721,39 @@ void TSkinIcon::Draw(int Surface, int x, int y)
 	PATELLA_ASSERT_VALUES(x>=0, x);
 	PATELLA_ASSERT_VALUES(y>=0, y);
 	DrawSkin(Surface, x, y, Width, Height, Skin, 0, 0);
+}
+
+// --- TTutorialHintImage (Patella-Plus) --------------------------------------------
+
+namespace {
+// Tibia.exe 8.60's table at 0x5bed88: each image's rectangle in picture 2.
+constexpr std::array<TRect, TUTORIALHINTIMAGES> TutorialHintImages{{
+	{237, 355, 43, 30},
+	{284, 356, 18, 27},
+	{237, 245, 110, 110},
+	{187, 127, 160, 117},
+	{348, 127, 132, 222},
+	{0, 224, 169, 160},
+	{0, 127, 185, 96},
+	{0, 0, 203, 126},
+	{204, 0, 256, 126},
+	{129, 385, 175, 76},
+	{305, 355, 175, 106},
+	{172, 245, 64, 64},
+	{172, 310, 64, 64},
+}};
+} // namespace
+
+TTutorialHintImage::TTutorialHintImage(int _Image) : Image(_Image)
+{
+	PATELLA_ASSERT_VALUES(Image>=0&&Image<TUTORIALHINTIMAGES, Image);
+	TComponent::SetSize(TutorialHintImages[Image].width, TutorialHintImages[Image].height);
+}
+
+void TTutorialHintImage::Draw(int Surface, int x, int y)
+{
+	const TRect &Part = TutorialHintImages[Image];
+	Graphics().DrawPicturePart(Surface, x, y, 2, Part.x, Part.y, Part.width, Part.height);
 }
 
 // --- TObjectIcon ------------------------------------------------------------------

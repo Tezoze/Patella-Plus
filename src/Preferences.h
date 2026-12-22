@@ -170,7 +170,10 @@ public:
 	void SetLogin(bool Remember, int Account, const char *Password);
 	[[nodiscard]] bool GetRememberLogin() const;
 	[[nodiscard]] int GetLoginAccount() const;
+	void SetLoginName(bool Remember, const char *AccountName, const char *Password);
+	[[nodiscard]] const char *GetLoginAccountName() const;
 	[[nodiscard]] const char *GetLoginPassword() const;
+	[[nodiscard]] const char *GetLoginNamePassword() const;
 	void SetAntialiasing(bool Value);
 	[[nodiscard]] bool GetAntialiasing() const;
 	[[nodiscard]] int GetWalkFrameTime() const;
@@ -195,10 +198,23 @@ public:
 	void SetMagLevelBar(bool Value);
 	[[nodiscard]] bool GetStaminaBar() const;      // Patella-Plus: 8.00
 	void SetStaminaBar(bool Value);                // Patella-Plus: 8.00
+	[[nodiscard]] bool GetExperienceBar() const;   // Patella-Plus: 8.60
+	void SetExperienceBar(bool Value);             // Patella-Plus: 8.60
 	[[nodiscard]] bool GetLevelsInConsole() const; // Patella-Plus: 8.00
 	void SetLevelsInConsole(bool Value);           // Patella-Plus: 8.00
 	[[nodiscard]] int GetAmbientLight() const;     // Patella-Plus: 8.00's, 0-128
 	void SetAmbientLight(int Value);               // Patella-Plus: 8.00
+	// Patella-Plus: 8.60's NPC trade window (NpcTradeWindow.h), its menu's options; a sort order 0-2.
+	[[nodiscard]] int GetSortOrderBuy() const;
+	void SetSortOrderBuy(int Value);
+	[[nodiscard]] int GetSortOrderSell() const;
+	void SetSortOrderSell(int Value);
+	[[nodiscard]] bool GetBuyWithBackpacks() const;
+	void SetBuyWithBackpacks(bool Value);
+	[[nodiscard]] bool GetIgnoreCapacity() const;
+	void SetIgnoreCapacity(bool Value);
+	[[nodiscard]] bool GetSellEquipped() const;
+	void SetSellEquipped(bool Value);
 	void SetDefaults(TTalkLists &Lists);
 	void SetContentWindowSize(int ID, int Size);
 	int GetContentWindowSize(int ID);
@@ -206,6 +222,10 @@ public:
 	int GetOpenChannels(int **List);
 	void AddKnownHint(int Hint);
 	bool IsKnownHint(int Hint);
+	// Patella-Plus: 8.60's tutorial hints the server has sent (Tibia.exe 8.60 FUN_00510280, FUN_005102a0; Tibia.cfg's
+	// "KnownTutorialHints = {...}"), 1 to TUTORIALHINTS.
+	void AddKnownTutorialHint(int Hint);
+	bool IsKnownTutorialHint(int Hint);
 	void SetHotkey(int Number, const char *Text, bool AutoSend);
 	const char *GetHotkey(int Number, bool *AutoSend) const;
 	// Patella-Plus: 8.00's object hotkeys: the object's type (0 none), its data and how it is used (HOTKEY_USE_*).
@@ -239,8 +259,15 @@ private:
 	std::array<bool, SKILLS> SkillBars{}; // "SkillBars = {...}"
 	bool MagLevelBar{};
 	bool StaminaBar{};      // Patella-Plus
+	bool ExperienceBar{};   // Patella-Plus: 8.60
 	bool LevelsInConsole{}; // Patella-Plus
 	int AmbientLight{};     // Patella-Plus
+	// Patella-Plus: 8.60's NPC trade window.
+	int SortOrderBuy{};
+	int SortOrderSell{};
+	bool BuyWithBackpacks{};
+	bool IgnoreCapacity{};
+	bool SellEquipped{};
 	bool LevelBar{};
 	bool ShowNewHints{};
 	// NumberOfKnownHints and NumberOfBuddyEntries: KnownHints.size() and Buddies.size().
@@ -258,6 +285,8 @@ private:
 	// Patella-Plus, not in the original: the login dialog's saved account number and password (0 and empty without).
 	bool RememberLogin{};
 	int LoginAccount{};
+	std::string LoginAccountName;  // 8.60's account name, kept apart from LoginAccount (7.72's and 8.00's number)
+	std::string LoginNamePassword; // 8.60's password, kept apart from LoginPassword
 	std::string LoginPassword;
 	// NumberOfOpenChannels: OpenChannels.size().
 	bool PrivateMessages{};
@@ -299,6 +328,8 @@ private:
 	std::vector<int> OpenChannels; // "OpenChannel = ..."
 	std::vector<TBuddy> Buddies;   // "Buddy = (...)", deleted entries included
 	std::vector<int> KnownHints;   // "KnownHints = {...}"
+	// Patella-Plus: 8.60's, without duplicates.
+	std::vector<int> KnownTutorialHints;
 
 	patella::platform::IFileSystem &FileSystem;
 	patella::settings::TServerValues ServerValues; // Patella-Plus, not in the original

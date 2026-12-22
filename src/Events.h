@@ -82,6 +82,17 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	MESSAGE_CONNECT_LOGIN_SERVER = 0x3d,
 	MESSAGE_CONNECT_GAME_SERVER = 0x3e,
 	MESSAGE_RECONNECT = 0x3f, // now, or after the connection closes
+	// Patella-Plus: 8.60's. Param1 of the tutorial hint: its ID (ReceiveTutorialHint); the others have no parameters:
+	// the NPCs tab opened, the default tab shown (an event message on the tutorial island, ReceiveTextMessage).
+	MESSAGE_TUTORIAL_HINT = 0x40,
+	MESSAGE_OPEN_NPC_CHANNEL = 0x41,
+	MESSAGE_SHOW_DEFAULT_CHANNEL = 0x42,
+	// Patella-Plus: 8.60's Report Offence wizard (message 0x40), Param1 the step (1-4; OpenReportOffence, Dialogs.h).
+	MESSAGE_REPORT_OFFENCE_DIALOG = 0x43,
+	// Patella-Plus: 8.60's NPC trade window (NpcTradeWindow.h): its list's context menu, at the mouse (message 0x4a),
+	// Param1 1 to buy, 0 to sell; the window closed (message 0x3e), the inventory its opening minimised is restored.
+	MESSAGE_NPC_TRADE_MENU = 0x44,
+	MESSAGE_NPC_TRADE_CLOSED = 0x45,
 };
 
 enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
@@ -147,6 +158,12 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_TRADE_COUNTER_OFFER = 21,
 	EVENT_WINDOW_MINIMISE = 9, // minimises or restores it
 	EVENT_WINDOW_CLOSE = 10,
+	// Patella-Plus: 8.60's TNpcTradeTabs, TNpcTradeSummary and TNpcTradeWindowBody (NpcTradeWindow.h), its numbers.
+	EVENT_NPC_TRADE_BUY = 12,
+	EVENT_NPC_TRADE_SELL = 13,
+	EVENT_NPC_TRADE_AMOUNT = 21,
+	EVENT_NPC_TRADE_MODE = 40,
+	EVENT_NPC_TRADE_SELECTED = 41,
 	// TMapWindow.
 	EVENT_MAP_HINT = 27,
 	EVENT_CREATURE_INFO = 600,
@@ -179,6 +196,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_DEVICE_AUTOMATIC = 800,
 	EVENT_DEVICE_GPU = 801,
 	EVENT_DEVICE_CPU = 802,
+	EVENT_REPORT_OFFENCE = 803, // Patella-Plus: 8.60's Ctrl+J (Tibia.exe 8.60 FUN_004d4ea0, event 0x323)
 	// TStartWindow.
 	EVENT_ENTER_GAME = 501,
 	EVENT_INFO = 502,
@@ -234,6 +252,8 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_MENU_REVOKE_PARTY_INVITE = 10021,
 	EVENT_MENU_PASS_PARTY_LEADER = 10022,
 	EVENT_MENU_RULE_VIOLATION = 10023,
+	EVENT_MENU_SHARED_EXPERIENCE = 10024, // Patella-Plus: 8.60's (Tibia.exe 8.60's event 0x2728)
+	EVENT_MENU_REPORT_OFFENCE = 10025,    // Patella-Plus: 8.60's "Report Offence" (Tibia.exe 8.60's event 0x2729)
 	EVENT_MENU_PRIVATE_MESSAGE = 10100,
 	EVENT_MENU_SERVER_MESSAGES = 10100,
 	EVENT_MENU_IGNORE = 10101,
@@ -272,13 +292,26 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_MENU_FISHING_BAR = 10508,
 	EVENT_MENU_SHOW_ALL_BARS = 10509,
 	EVENT_MENU_HIDE_ALL_BARS = 10510,
-	EVENT_MENU_STAMINA_BAR = 10511, // Patella-Plus: 8.00
+	EVENT_MENU_STAMINA_BAR = 10511,      // Patella-Plus: 8.00
+	EVENT_MENU_RESET_EXPERIENCE = 10512, // Patella-Plus: 8.60's "Reset Experience Counter"
+	EVENT_MENU_EXPERIENCE_BAR = 10513,   // Patella-Plus: 8.60
+	// Patella-Plus: 8.60's NPC trade menu (TNpcTradeContextMenu), its numbers 0x2968-0x2970.
+	EVENT_MENU_BUY_SORT_BY_NAME = 10600,
+	EVENT_MENU_BUY_SORT_BY_PRICE = 10601,
+	EVENT_MENU_BUY_SORT_BY_WEIGHT = 10602,
+	EVENT_MENU_BUY_WITH_BACKPACKS = 10603, // or "Buy no backpacks"
+	EVENT_MENU_IGNORE_CAPACITY = 10604,    // or "Consider capacity"
+	EVENT_MENU_SELL_SORT_BY_NAME = 10605,
+	EVENT_MENU_SELL_SORT_BY_PRICE = 10606,
+	EVENT_MENU_SELL_SORT_BY_AMOUNT = 10607,
+	EVENT_MENU_SELL_EQUIPPED = 10608, // or "Ignore equipped"
 };
 
 // The connection states, in the order a login goes through them. ConnectToLoginServer (Network.cpp) sets 1 or 2 and
 // ConnectToGameServer 5; ConnectionEstablished (Control.cpp) sends the login packet and sets 3 or 6; ReceivePackets
 // (Control.cpp) moves 3 to 4 and 6 to 7 at the first packet, reads the login server's packets in state 4 and the game
 // server's otherwise, and sets 8 at the game server's packet 0x0a. A failure and a closed connection set 0.
+// Patella-Plus: in 8.60, 6 is the wait for the game server's challenge (0x1f), which the game login answers.
 enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	CONNECTION_OFFLINE = 0,
 	CONNECTION_RESOLVING_LOGIN_SERVER = 1,  // the lookup of the login server's name is under way (OnHostResolved)

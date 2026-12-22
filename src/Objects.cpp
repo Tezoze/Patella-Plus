@@ -109,6 +109,17 @@ bool patella::TObjectTypes::GetObjectFlag(int Type, int Flag) const
 	return GetEntryFlag((*ObjectProperties)(Type), Flag);
 }
 
+// Patella-Plus: bit 31 is 8.00's CHARGES in an 8.00 Tibia.dat, 8.60's LOOKTHROUGH in an 8.60 one (Objects.h).
+bool patella::TObjectTypes::GetObjectCharges(int Type) const
+{
+	return patella::HasChargesFlag(LoadedVersion) && GetObjectFlag(Type, CHARGES);
+}
+
+bool patella::TObjectTypes::GetObjectLookThrough(int Type) const
+{
+	return patella::HasLookThroughFlag(LoadedVersion) && GetObjectFlag(Type, LOOKTHROUGH);
+}
+
 int patella::TObjectTypes::GetObjectWaypoints(int Type) const
 {
 	return GetEntryWaypoints((*ObjectProperties)(Type));
@@ -436,7 +447,7 @@ int LiquidColor800(int Liquid)
 void patella::TObjectTypes::GetLiquidPattern(TObject &Obj, int *PatternX, int *PatternY) const
 {
 	PATELLA_ASSERT(GetObjectFlag(Obj,LIQUIDPOOL) || GetObjectFlag(Obj,LIQUIDCONTAINER));
-	const int Color = LoadedVersion == patella::CLIENT_VERSION_800 ? LiquidColor800(Obj.Data) : Obj.Data;
+	const int Color = patella::HasNewLiquids(LoadedVersion) ? LiquidColor800(Obj.Data) : Obj.Data;
 	*PatternX = Color % 4 % PATELLA_DIVISOR(GetObjectPatternWidth(Obj.Type)) + 1;
 	*PatternY = Color / 4 % PATELLA_DIVISOR(GetObjectPatternHeight(Obj.Type)) + 1;
 }
@@ -497,7 +508,7 @@ namespace {
 // CHARGES at 8 and every flag from 8 on one higher, so its bytes above 8 are 7.72's one lower.
 int FlagOfByte(int Byte, int Version)
 {
-	if (Version != patella::CLIENT_VERSION_800 || Byte < 8)
+	if (!patella::HasChargesFlag(Version) || Byte < 8)
 		return Byte;
 	return Byte == 8 ? CHARGES : Byte - 1;
 }
@@ -505,7 +516,8 @@ int FlagOfByte(int Byte, int Version)
 // Reads one entry: flags with their values up to 0xff, then the sizes and
 // the sprite numbers. Unknown flags are only recorded; a flag above 31 (not
 // in Tibia.dat) sets a bit in the fields after Flags, up to offset 0x43, as
-// in the original. Version (Patella-Plus) chooses the flags' numbering.
+// in the original. Version (Patella-Plus) chooses the flags' numbering; 8.60
+// refuses a flag above 31.
 void LoadProperties(TReadBinaryFile *File, TProperties *Entry, int Version)
 {
 	for (int i = 0; i < 4; i++)
@@ -524,6 +536,9 @@ void LoadProperties(TReadBinaryFile *File, TProperties *Entry, int Version)
 		if (Byte == 0xff)
 			break;
 		const int Flag = FlagOfByte(Byte, Version);
+		// Patella-Plus: 8.60 asserts "Flag < FLAGS" (32; Tibia.exe 8.60 FUN_00500830); 7.72 and 8.00 do not check.
+		if (patella::HasLookThroughFlag(Version) && Flag >= 32)
+			TERROR1("unknown flag in an entry of Tibia.dat", Flag);
 		FlagByte(*Entry, Flag) |= (uint8)(1 << (Flag % 8));
 		switch (Flag) {
 		case BANK:
@@ -569,7 +584,7 @@ void LoadProperties(TReadBinaryFile *File, TProperties *Entry, int Version)
 		* Entry->PatternHeight * Entry->PatternDepth * Entry->Phases;
 	// Patella-Plus: 8.00 refuses an entry of more than 0x4000 sprites (Tibia.exe 8.00 FUN_004eb010, "throw 4"); 7.72 does
 	// not check.
-	if (Version == patella::CLIENT_VERSION_800 && Sprites > 0x4000)
+	if (patella::HasSpriteLimit(Version) && Sprites > 0x4000)
 		TERROR1("too many sprites in an entry of Tibia.dat", Sprites);
 	const int Count = static_cast<int>(Sprites);
 	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the entry's sprite table, deleted by TObjectTypes::Release

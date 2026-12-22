@@ -223,6 +223,7 @@ public:
 	void AppendObject(int rx, int ry, int rz, TObject Obj);
 	bool DeleteObject(int rx, int ry, int rz, int Position);
 	void ChangeObject(int rx, int ry, int rz, int Position, TObject Obj);
+	void InsertObject(int rx, int ry, int rz, int Position, TObject Obj); // Patella-Plus: public for 8.60's AddObject
 
 	// Effects.
 	TEffectId GetFirstEffect(int rx, int ry, int rz);
@@ -266,12 +267,11 @@ public:
 	// Paths, initialisation.
 	int FindPath(int StartX, int StartY, int StartZ, int DestX, int DestY, int DestZ, bool MustReach, int *Steps,
 		int *Directions, bool ForceDiagonal);
-	void Init(void (*Callback)(int CreatureID));
+	void Init(void (*Callback)(int CreatureID), bool (*Unpassable)(int CreatureID));
 	void Exit();
 
 private:
 	void SortObjects(int rx, int ry, int rz);
-	void InsertObject(int rx, int ry, int rz, int Position, TObject Obj);
 	[[nodiscard]] TPointEffects PointEffects(const TMapPoint &Point) const noexcept { return Effects.Chain(Point.EffectNumber); }
 	TEffectId GetEffectIteratorNumber(int n);
 	TEffectId NewEffect(int Status, int rx, int ry, int rz);
@@ -292,6 +292,8 @@ private:
 	TObjectTypes &ObjectTypes;
 	TMapConsole &Console;
 
+	// Patella-Plus: whether a creature blocks its field (8.60's IsFieldPassable), false for an unknown one
+	bool (*UnpassableCallback)(int CreatureID){};
 	void (*CreatureCallback)(int CreatureID){}; // called for every creature ClearField removes
 	int AmbienteActualBrightness{};             // follows AmbienteBrightness step by step
 	int AmbienteBrightness{};                   // -1: take the next value at once

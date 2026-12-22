@@ -12,6 +12,11 @@ struct TRGBColor;
 // The talk modes: the mode byte of the talk and text message packets, and the mode of a talk box, a console line, a
 // filter and a text buffer. The names without a comment are the original's, from its assertions. The seven with one
 // are ours, each taken from what the client does with the mode. No code uses mode 26.
+//
+// Patella-Plus: these are the client's own numbers in every version, 7.72's and 8.00's packet numbers. 8.60 numbers
+// its packets differently (three new modes before the private message, the text messages three higher): the packets
+// translate at the wire (Communication.cpp's ReceivedTalkMode and SentTalkMode), and 8.60's three new modes are the
+// last three here, which only 8.60 uses.
 enum TALK_MODE : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants, the packets' talk modes ("The other ten stay unscoped")
 	TALK_NONE = 0,     // no mode: a filter with it matches every mode, a buffer with it as send mode sends nothing
 	TALK_SAY = 1,
@@ -39,8 +44,15 @@ enum TALK_MODE : int { // NOLINT(cppcoreguidelines-use-enum-class): int constant
 	TALK_STATUS_ONLY_MESSAGE = 23,  // on the status line and never in the console
 	TALK_BLUE_CONSOLE_MESSAGE = 24, // in the console only, in blue; AddChannelNotice's, for what the player sent
 	TALK_RED_CONSOLE_MESSAGE = 25,  // in the console only, in red
-	TALK_MODE_BEYONDLAST = 27
+	// Patella-Plus: 8.60's new modes (Tibia.exe 8.60 FUN_00412480 and FUN_004073f0; rea-out/notes/860-receive.md).
+	TALK_NPC_TO = 27,          // 8.60's 4: the player to the NPCs, written in the NPCs tab; its assertion name TALK_TO_NPC
+	TALK_NPC_FROM = 28,        // 8.60's 5: an NPC to the player, a talk box and the NPCs tab (opened on demand)
+	TALK_CHANNEL_MESSAGE = 29, // 8.60's 8: a channel line without the speaker's name
+	TALK_MODE_BEYONDLAST = 30
 };
+// Patella-Plus: the channel ID of 8.60's NPCs tab (receive mode TALK_NPC_FROM, send mode TALK_NPC_TO); closing it sends
+// 0x9e, not a leave of the channel.
+inline constexpr int TALK_NPC_CHANNEL = 0xfffe;
 enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants ("The other ten stay unscoped")
 	TALKBOXES = 10,
 	STATUSMESSAGE_LENGTH = 512,

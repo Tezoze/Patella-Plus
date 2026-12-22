@@ -79,9 +79,13 @@ enum : int {  // NOLINT(cppcoreguidelines-use-enum-class): int constants ("The o
 	AUTOMAP = 28,  // reads AutomapColor
 	LENSHELP = 29, // reads LensHelp
 	FULLBANK = 30, // ours: a ground that covers the whole field; MapWindow.cpp hides the levels below
-	// Patella-Plus: 8.00's flag 8, a count the object shows (a rune's charges); the item data byte carries it. Tibia.dat
-	// of 8.00 numbers the flags from 8 on one higher than 7.72's (FlagOfByte in Objects.cpp).
+	// Patella-Plus: bit 31 means one flag or the other by the loaded Tibia.dat's version, so ask for it with
+	// TObjectTypes::GetObjectCharges or GetObjectLookThrough, which check the version. CHARGES is 8.00's flag 8, a count
+	// the object shows (a rune's charges); the item data byte carries it. Tibia.dat of 8.00 numbers the flags from 8 on
+	// one higher than 7.72's (FlagOfByte in Objects.cpp). LOOKTHROUGH is 8.60's flag 31, no data: the object is never
+	// the one looked at, and a click goes through its ground (8.60 numbers 0-30 as 7.72).
 	CHARGES = 31,
+	LOOKTHROUGH = 31,
 };
 
 // One Tibia.dat entry; the same layout serves objects, outfits,
@@ -140,6 +144,8 @@ public:
 	[[nodiscard]] bool GetObjectFlag(int Type, int Flag) const;
 	[[nodiscard]] bool IsObjectType(int Type) const; // Patella-Plus: whether Tibia.dat has the object
 	[[nodiscard]] bool GetObjectFlag(const TObject &Obj, int Flag) const { return GetObjectFlag(Obj.Type, Flag); }
+	[[nodiscard]] bool GetObjectCharges(int Type) const;     // Patella-Plus: 8.00's CHARGES (false for other dats)
+	[[nodiscard]] bool GetObjectLookThrough(int Type) const; // Patella-Plus: 8.60's LOOKTHROUGH (false for other dats)
 	[[nodiscard]] int GetObjectWaypoints(int Type) const;
 	[[nodiscard]] int GetObjectBrightness(int Type) const;
 	[[nodiscard]] int GetObjectLightColor(int Type) const;

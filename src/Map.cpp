@@ -1,6 +1,7 @@
 // Map.cpp: the map points and their objects, the effects, the automap and the path finder.
 
 #include "Map.h"
+#include "ClientVersion.h"
 #include "Objects.h"
 #include "Script.h"
 #include "Utils.h"
@@ -182,6 +183,23 @@ TObject patella::TMap::GetTopLookObject(int rx, int ry, int rz, int &Position)
 	PATELLA_ASSERT_VALUES(In(ry,0,MAPSIZE_Y-1), ry);
 	PATELLA_ASSERT_VALUES(In(rz,0,MAPSIZE_Z-1), rz);
 	const TMapPoint &Point = Fields(FieldNumber(rx, ry, rz));
+	// Patella-Plus: 8.60 passes over a LOOKTHROUGH object above the lowest, keeping the object below it (Tibia.exe 8.60
+	// FUN_004e06a0).
+	if (patella::HasLookThroughFlag(ObjectTypes.LoadedVersion)) {
+		Position = -1;
+		for (int i = 0; i < PointObjectCount(Point); i++) {
+			const TObject &Obj = PointObject(Point, i);
+			if (Position != -1 && ObjectTypes.GetObjectLookThrough(Obj.Type))
+				continue;
+			Position = i;
+			if (!ObjectTypes.GetObjectFlag(Obj.Type, BANK) && !ObjectTypes.GetObjectFlag(Obj.Type, CLIP)
+				&& !ObjectTypes.GetObjectFlag(Obj.Type, BOTTOM) && !ObjectTypes.GetObjectFlag(Obj.Type, TOP))
+				break;
+		}
+		if (Position == -1)
+			Position = 0;
+		return PointObject(Point, Position);
+	}
 	Position = 0;
 	while (Position < PointObjectCount(Point) - 1) {
 		const TObject &Obj = PointObject(Point, Position);
@@ -838,10 +856,21 @@ bool patella::TMap::IsFieldPassable(int rx, int ry, int rz, bool CheckHeight)
 		if (GetFieldHeight(8, 6, GetLevel()) > 2)
 			return true;
 	}
+	// Patella-Plus: in 8.60 a creature blocks only when it is the field's first and unpassable (0x61, 0x62, 0x92); an
+	// unknown one does not, and a creature after the first is passed over (Tibia.exe 8.60 FUN_004e89a0).
+	const bool PassableCreatures = patella::HasPassableCreatures(ObjectTypes.LoadedVersion);
+	bool FirstCreature = true;
 	TObject Obj = GetFirstObject(rx, ry, rz);
 	while (Obj.Type != 0) {
-		if (ObjectTypes.GetObjectFlag(Obj.Type, UNPASS))
+		if (PassableCreatures && Obj.Type == CREATURE) {
+			if (FirstCreature) {
+				if (UnpassableCallback(Obj.Data))
+					return false;
+				FirstCreature = false;
+			}
+		} else if (ObjectTypes.GetObjectFlag(Obj.Type, UNPASS)) {
 			return false;
+		}
 		Obj = GetNextObject();
 	}
 	return true;
@@ -884,6 +913,9 @@ void patella::TMap::GetFieldAutomapInfo(int rx, int ry, int rz, uint8 *Color, ui
 	bool Blocked = false;
 	TObject Obj = GetFirstObject(rx, ry, rz);
 	if (Obj.Type == 0)
+		Blocked = true;
+	// Patella-Plus: 8.60 blocks a point whose first object is no ground as well (Tibia.exe 8.60 FUN_004e9010).
+	else if (patella::BlocksAutomapWithoutGround(ObjectTypes.LoadedVersion) && !ObjectTypes.GetObjectFlag(Obj.Type, BANK))
 		Blocked = true;
 	while (Obj.Type != 0) {
 		if (ObjectTypes.GetObjectFlag(Obj.Type, BANK)) {
@@ -1389,8 +1421,9 @@ int patella::TMap::GetAmbientBrightness() const
 }
 
 // Every map position gets its own point; the automap cache is empty.
-// Callback receives the creatures ClearField removes.
-void patella::TMap::Init(void (*Callback)(int CreatureID))
+// Callback receives the creatures ClearField removes; Patella-Plus: Unpassable tells IsFieldPassable whether a creature
+// blocks its field.
+void patella::TMap::Init(void (*Callback)(int CreatureID), bool (*Unpassable)(int CreatureID))
 {
 	for (int x = 0; x < MAPSIZE_X; x++)
 		for (int y = 0; y < MAPSIZE_Y; y++)
@@ -1412,6 +1445,7 @@ void patella::TMap::Init(void (*Callback)(int CreatureID))
 	LeastRecentBlock = AUTOMAP_BLOCKS - 1;
 	AutomapChanged = true;
 	CreatureCallback = Callback;
+	UnpassableCallback = Unpassable;
 }
 
 // Saves the cached automap blocks.

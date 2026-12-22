@@ -74,6 +74,16 @@ TDialog *CreateAdvancedGraphicsDialog(void (*OpenURL)(const char *URL), TCompone
 TDialog *CreateConsoleOptionsDialog(void (*OpenURL)(const char *URL));
 TDialog *CreateNetworkOptionsDialog(void (*OpenURL)(const char *URL));
 TDialog *CreateHotkeyDialog(int ObjectType = 0, int ObjectData = 0);
+// Patella-Plus: 8.60's tutorial hint (1 to TUTORIALHINTS, Help.h).
+TDialog *CreateTutorialHintDialog(int Hint);
+// Patella-Plus: 8.60's "Report Rule Violation" wizard (Tibia.exe 8.60 FUN_004a3cf0, message 0x40): step 1 to 4 of the
+// kept report; NULL, with a message, while the last report sent waits for its answer (ten minutes at most).
+TDialog *CreateReportOffenceDialog(int Step);
+// Patella-Plus: 8.60's "Report Offence" of a context menu (Tibia.exe 8.60 FUN_0044e960 and others, case 0x2729): a new
+// report for a character (BotAllowed: the bot/macro report too, as for creatures on the map or the battle list), for a
+// statement in the console (Statement, the name its speaker) or for nobody (Name NULL), and its wizard's first step
+// (MESSAGE_REPORT_OFFENCE_DIALOG).
+void OpenReportOffence(const char *Name, bool BotAllowed, const TTalkLine *Statement);
 
 // --- The frame ------------------------------------------------------------------
 
@@ -197,7 +207,7 @@ public:
 
 // --- Login and character list ------------------------------------------------
 
-// "Enter Game": account number and password, both shown as stars, and a
+// "Enter Game": account number (8.60: name) and password, both shown as stars, and a
 // link to the account creation. Patella-Plus: above them the client version
 // (a drop-down list of the versions whose data files are there; a choice
 // reads them at once) and the server as host:port, each gone when a
@@ -211,13 +221,17 @@ public:
 	void KeyPress(int Key) override;
 	void HandleEvent(int Event) override;
 
-	TPasswordEditLine *Account;
+	TPasswordEditLine *Account; // Patella-Plus: room for 8.60's name (30), MaxLength 8 for 7.72's and 8.00's number
 	TPasswordEditLine *Password;
+	TLabel *AccountLabel;      // Patella-Plus: "Account number:" or 8.60's "Account name:"
 	TCheckBox *Remember;       // Patella-Plus, not in the original
 	TDropDown *VersionList;    // Patella-Plus, not in the original; nullptr: forced
 	TEditLine *Server;         // Patella-Plus, not in the original: host:port; nullptr: both forced
 	std::vector<int> Versions; // Patella-Plus: VersionList's entries, the versions with their data files
 	std::unique_ptr<TFocusGroup> FocusGroup;
+
+private:
+	bool ShowAccount(); // Patella-Plus: the account row and the saved login of the client's version
 };
 
 // "Select Character": the account's characters and its premium state. With a
@@ -562,6 +576,91 @@ public:
 	TListBox *ListBox; // double click 1
 };
 
+// "Tutorial Hint" (Patella-Plus: 8.60's, Tibia.exe 8.60 FUN_004a3ac0 and FUN_00495ee0): the hint's formatted text.
+// Close puts the text, without its tokens, into the console and starts its highlight (FUN_00496310).
+class TTutorialHintDialog final : public TWindow {
+public:
+	TTutorialHintDialog(int _Hint);
+	void HandleEvent(int Event) override;
+
+	int Hint;
+};
+
+// --- Report Offence (Patella-Plus: 8.60's) ---------------------------------------
+
+// The report the wizard builds (Tibia.exe 8.60 FUN_0051ce50, FUN_0051d920, FUN_0051cea0, kept in DAT_0079ce00), and
+// the kind chosen in step 1 with its reason and texts (FUN_0051da40: a new kind starts them anew).
+struct TReportOffence {
+	TFixedString<30> Name{};
+	bool NameEditable{true}; // no character was given
+	TFixedString<256> Statement{};
+	uint32 StatementID{};
+	bool BotAllowed{};
+	int Type{-1};   // 0 character name, 1 statement, 2 bot/macro; -1 none chosen
+	int Reason{-1}; // the line of the kind's reason list
+	TFixedString<301> Comment{};
+	TFixedString<301> Translation{};
+};
+
+// Step 1 (FUN_0049c660): what is reported, one button per kind the report allows.
+class TReportOffenceStep1 final : public TWindow {
+public:
+	TReportOffenceStep1(TReportOffence *_Report);
+	void Draw(int Surface, int x, int y) override;
+	void KeyPress(int Key) override;
+	void HandleEvent(int Event) override;
+
+	TReportOffence *Report;
+	TEditLine *NameEdit{};
+	TLabel *NameHint{};     // "%d characters left" or "Please enter a name." (FUN_00496730)
+	int NameHintLength{-1}; // the name's length NameHint shows
+};
+
+// Step 2 (FUN_0049d220): the reason, with its explanation below.
+class TReportOffenceStep2 final : public TWindow {
+public:
+	TReportOffenceStep2(TReportOffence *_Report);
+	void KeyPress(int Key) override;
+	void HandleEvent(int Event) override;
+	void ShowReason();
+
+	TReportOffence *Report;
+	TListBox *ReasonList;
+	TEditText *Explanation;
+	TLabel *Warning; // "Please select a reason." (FUN_00496c00)
+};
+
+// Step 3 (FUN_0049d8c0): the statement, the translation and the comment.
+class TReportOffenceStep3 final : public TWindow {
+public:
+	TReportOffenceStep3(const TReportOffenceStep3 &) = delete;
+	TReportOffenceStep3 &operator=(const TReportOffenceStep3 &) = delete;
+	TReportOffenceStep3(TReportOffence *_Report);
+	~TReportOffenceStep3() override { FocusGroup.reset(); }
+	void Draw(int Surface, int x, int y) override;
+	void KeyPress(int Key) override;
+	void HandleEvent(int Event) override;
+	void Keep();
+
+	TReportOffence *Report;
+	std::unique_ptr<TFocusGroup> FocusGroup;
+	TEditText *TranslationEdit{};
+	TEditText *CommentEdit{};
+	TLabel *TranslationHint{};
+	TLabel *CommentHint{};         // "%d characters left" or "Please enter a comment." (FUN_00497050)
+	int TranslationHintLength{-1}; // the lengths the hints show
+	int CommentHintLength{-1};
+};
+
+// Step 4 (FUN_00497480, events FUN_00498070): everything once more, Send sends it.
+class TReportOffenceStep4 final : public TWindow {
+public:
+	TReportOffenceStep4(TReportOffence *_Report);
+	void HandleEvent(int Event) override;
+
+	TReportOffence *Report;
+};
+
 // --- Rule violations (gamemasters) ----------------------------------------------
 
 // "Rule Violation": a gamemaster's report of a player, optionally about a
@@ -607,7 +706,7 @@ public:
 	TMark Mark;
 	TEditLine *TextEdit;
 	std::unique_ptr<TRadioButtonGroup> TypeGroup;
-	std::array<TIconButton *, 14> TypeButtons;
+	std::array<TIconButton *, 20> TypeButtons{}; // Patella-Plus: 8.60's 20, 14 in the others (AutomapMarkTypes)
 };
 
 // --- Options -----------------------------------------------------------------------

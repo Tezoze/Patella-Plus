@@ -53,6 +53,9 @@ public:
 	bool LeftButtonUp(int x, int y, int Flags) override;
 	bool RightButtonUp(int x, int y, int Flags) override;
 	virtual TMark GetMark(int x, int y);
+
+private:
+	bool MarksHighlighted{}; // Patella-Plus: 8.60's mark highlight, as last drawn (Help.h)
 };
 
 // The compass rose of the automap window: a click on one of its five areas
@@ -178,6 +181,7 @@ public:
 	TSkinButton *StandButton;
 	TSkinButton *ChaseButton;
 	TToggleButton *SecureButton; // State: attacks on unmarked players allowed
+	TTextButton *QuestsButton{}; // Patella-Plus: 8.00's, null without it; 8.60's tutorial blinks it
 };
 
 // Identifier 4: the hit point and mana bars with their values.

@@ -167,6 +167,8 @@ private:
 
 	void DropFrame(int FrameEnd);
 	void ApplyServerOverride();
+	void SendCommand860(bool Encrypt);    // Patella-Plus: 8.60's framing (HasChecksum)
+	bool PrepareFrame860(int PacketSize); // Patella-Plus: the same
 
 	TPreferences &Preferences;
 	TNetworkSession &Session;

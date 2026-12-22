@@ -85,6 +85,17 @@ constexpr bool IsComment(const char *Value) noexcept
 	return true;
 }
 
+// Patella-Plus: every text of a list IsText.
+template <typename TList>
+constexpr bool AreTexts(const TList &List) noexcept
+{
+	for (const char *Entry : List) {
+		if (!IsText(Entry))
+			return false;
+	}
+	return true;
+}
+
 constexpr bool IsHint(buildconfig::THint Hint) noexcept
 {
 	return static_cast<int>(Hint) >= FirstHint && static_cast<int>(Hint) <= LastHint;
@@ -124,6 +135,7 @@ constexpr bool AreHintAreas(const TList &List) noexcept
 
 static_assert(check::IsText(ClientVersion), "ClientVersion must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(ClientVersion800), "ClientVersion800 must be ASCII text that is not empty, with no control character but \n");
+static_assert(check::IsText(ClientVersion860), "ClientVersion860 must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(ErrorCaption), "ErrorCaption must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(InternalErrorCaption), "InternalErrorCaption must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(InternalErrorText), "InternalErrorText must be ASCII text that is not empty, with no control character but \n");
@@ -177,6 +189,7 @@ static_assert(check::FormatPictures(HelpBattle) == 0, "HelpBattle must be text w
 static_assert(check::FormatPictures(HelpVip) == 0, "HelpVip must be text with exactly 0 {} (a button's picture each; {{ and }} for a brace) and at most 2047 characters");
 static_assert(check::FormatPictures(HelpOpenContainers) == 1, "HelpOpenContainers must be text with exactly 1 {} (a button's picture each; {{ and }} for a brace) and at most 2047 characters");
 static_assert(check::FormatPictures(HelpTrade) == 0, "HelpTrade must be text with exactly 0 {} (a button's picture each; {{ and }} for a brace) and at most 2047 characters");
+static_assert(check::FormatPictures(HelpNpcTrade) == 0, "HelpNpcTrade must be text with exactly 0 {} (a button's picture each; {{ and }} for a brace) and at most 2047 characters");
 static_assert(check::FormatPictures(HelpConsole) == 3, "HelpConsole must be text with exactly 3 {} (a button's picture each; {{ and }} for a brace) and at most 2047 characters");
 static_assert(check::FormatPictures(HelpConsoleChannels) == 4, "HelpConsoleChannels must be text with exactly 4 {} (a button's picture each; {{ and }} for a brace) and at most 2047 characters");
 static_assert(check::FormatPictures(HelpCreatures) == 0, "HelpCreatures must be text with exactly 0 {} (a button's picture each; {{ and }} for a brace) and at most 2047 characters");
@@ -198,5 +211,18 @@ static_assert(check::FormatPictures(HelpBooksAndScrolls) == 0, "HelpBooksAndScro
 static_assert(check::IsComment(SettingsFileComment), "SettingsFileComment must be one line of ASCII text starting with '#' or ';'");
 static_assert(check::AreHintCreatures(HintCreatures), "HintCreatures: every name must be 1 to 31 ASCII characters without control characters, every hint a THint");
 static_assert(check::AreHintAreas(HintAreas), "HintAreas: every area must have MinX <= MaxX and MinY <= MaxY within 0 to 65535, a floor from 0 to 15 and a THint");
+
+// Patella-Plus: 8.60's tutorial hints.
+static_assert(check::AreTexts(TutorialHintTitles), "TutorialHintTitles must be ASCII texts that are not empty, with no control character but \n");
+static_assert(check::AreTexts(TutorialHintTexts), "TutorialHintTexts must be ASCII texts that are not empty, with no control character but \n");
+
+static_assert(check::IsText(ReportOffenceStep1), "ReportOffenceStep1 must be ASCII text that is not empty, with no control character but \n");
+static_assert(check::IsText(ReportOffenceStep2), "ReportOffenceStep2 must be ASCII text that is not empty, with no control character but \n");
+static_assert(check::AreTexts(ReportNameReasons), "ReportNameReasons must be ASCII texts that are not empty, with no control character but \n");
+static_assert(check::AreTexts(ReportNameExplanations), "ReportNameExplanations must be ASCII texts that are not empty, with no control character but \n");
+static_assert(check::AreTexts(ReportStatementReasons), "ReportStatementReasons must be ASCII texts that are not empty, with no control character but \n");
+static_assert(check::AreTexts(ReportStatementExplanations), "ReportStatementExplanations must be ASCII texts that are not empty, with no control character but \n");
+static_assert(check::AreTexts(ReportBotReasons), "ReportBotReasons must be ASCII texts that are not empty, with no control character but \n");
+static_assert(check::AreTexts(ReportBotExplanations), "ReportBotExplanations must be ASCII texts that are not empty, with no control character but \n");
 
 } // namespace patella::buildtexts

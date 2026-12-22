@@ -6,6 +6,7 @@
 #include "sysinc.h"
 #include "types/IndexedVector.h"
 #include "Preferences.h"
+#include "ClientVersion.h"
 #include "common.h"
 #include "platform/Platform.h"
 #include "types/File.h"
@@ -96,6 +97,18 @@ TRGBColor *patella::TTalk::GetColor(TRGBColor *Color, int TalkMode)
 		Color->R = 0; Color->G = 240; Color->B = 0; break;
 	case TALK_BLUE_CONSOLE_MESSAGE:
 		Color->R = 160; Color->G = 160; Color->B = 255; break;
+	// Patella-Plus: 8.60's new modes, coloured as Tibia.exe 8.60's table (0x542d10) colours them: an NPC as a private
+	// message, the player to the NPCs as the own notices, a channel line without a name white.
+	case TALK_NPC_FROM:
+		Color->R = 96; Color->G = 248; Color->B = 248; break;
+	case TALK_NPC_TO:
+		Color->R = 160; Color->G = 160; Color->B = 255; break;
+	case TALK_CHANNEL_MESSAGE:
+		Color->R = 240; Color->G = 240; Color->B = 240; break;
+	case 26: // Patella-Plus: 8.60's text message class 29 (7.72 and 8.00 do not know it), red
+		if (!patella::UsesTalkModes860(Preferences().GetClientVersion()))
+			TERROR1("something unknown is talking", TalkMode);
+		Color->R = 248; Color->G = 96; Color->B = 96; break;
 	default: TERROR1("something unknown is talking", TalkMode);
 		// clang-format on
 	}
@@ -160,7 +173,8 @@ void patella::TTalk::RemoveTalkbox(int Position)
 		if (Search == Position || Other.State != 2)
 			continue;
 		bool Match = false;
-		if (Box.Mode == TALK_SAY || Box.Mode == TALK_WHISPER || Box.Mode == TALK_YELL)
+		// Patella-Plus: 8.60's NPC talk box as a said one (Tibia.exe 8.60 FUN_00543eb0).
+		if (Box.Mode == TALK_SAY || Box.Mode == TALK_WHISPER || Box.Mode == TALK_YELL || Box.Mode == TALK_NPC_FROM)
 			Match = Other.Mode == Box.Mode && strcmp(Other.Text[0], Box.Text[0]) == 0
 				&& Other.x == Box.x && Other.y == Box.y && Other.z == Box.z;
 		if (Box.Mode == TALK_ANIMAL_LOW || Box.Mode == TALK_ANIMAL_LOUD)
@@ -218,10 +232,11 @@ void patella::TTalk::WrapTalkbox(TTalkbox *Talkbox, const char *Text)
 }
 void patella::TTalk::AddTalkbox(int Mode, const char *Speaker, int x, int y, int z, const char *Text)
 {
-	PATELLA_ASSERT_VALUES(Mode==TALK_SAY || Mode==TALK_WHISPER || Mode==TALK_YELL || Mode==TALK_PRIVATE_MESSAGE || Mode==TALK_GAMEMASTER_BROADCAST || Mode==TALK_GAMEMASTER_MESSAGE || Mode==TALK_ANIMAL_LOW || Mode==TALK_ANIMAL_LOUD, Mode);
+	PATELLA_ASSERT_VALUES(Mode==TALK_SAY || Mode==TALK_WHISPER || Mode==TALK_YELL || Mode==TALK_PRIVATE_MESSAGE || Mode==TALK_GAMEMASTER_BROADCAST || Mode==TALK_GAMEMASTER_MESSAGE || Mode==TALK_ANIMAL_LOW || Mode==TALK_ANIMAL_LOUD || Mode==TALK_NPC_FROM, Mode);
 	PATELLA_ASSERT(Speaker!=nullptr);
 	PATELLA_ASSERT(Text!=nullptr);
-	if (Mode == TALK_PRIVATE_MESSAGE && !Preferences().GetPrivateMessages())
+	// Patella-Plus: 8.60's NPC talk box goes with the private ones (Tibia.exe 8.60 FUN_0054a6a0).
+	if ((Mode == TALK_PRIVATE_MESSAGE || Mode == TALK_NPC_FROM) && !Preferences().GetPrivateMessages())
 		return;
 	const int Position = FindFreeTalkbox();
 	TTalkbox &Box = Talkboxes[Position];
@@ -240,7 +255,8 @@ void patella::TTalk::AddTalkbox(int Mode, const char *Speaker, int x, int y, int
 	case TALK_YELL: Verb = " yells:"; break;
 	case TALK_PRIVATE_MESSAGE:
 	case TALK_GAMEMASTER_BROADCAST:
-	case TALK_GAMEMASTER_MESSAGE: Verb = ":"; break;
+	case TALK_GAMEMASTER_MESSAGE:
+	case TALK_NPC_FROM: Verb = ":"; break; // Patella-Plus: 8.60's NPC
 	default:
 		break;
 	}
@@ -255,7 +271,7 @@ void patella::TTalk::AddTalkbox(int Mode, const char *Speaker, int x, int y, int
 		TTalkbox &Other = Talkboxes[Search];
 		if (Search == Position || Other.State == 0)
 			continue;
-		if ((Mode == TALK_SAY || Mode == TALK_WHISPER || Mode == TALK_YELL) && Other.Mode == Mode
+		if ((Mode == TALK_SAY || Mode == TALK_WHISPER || Mode == TALK_YELL || Mode == TALK_NPC_FROM) && Other.Mode == Mode
 			&& strcmp(Other.Text[0], Box.Text[0]) == 0 && Other.x == x && Other.y == y && Other.z == z) {
 			for (int Line = 1; Line < Box.Lines; Line++)
 				if (Other.Lines < 10)
@@ -375,6 +391,9 @@ bool TTalkFilter::Matches(int _Mode, const char *_Addressee, int _Channel)
 {
 	if (_Mode == TALK_GAMEMASTER_MESSAGE || _Mode == TALK_GAMEMASTER_BROADCAST || _Mode == TALK_GAMEMASTER_CHANNELCALL || _Mode == TALK_ORANGE_CHANNELCALL)
 		return false;
+	// Patella-Plus: what the player says to the NPCs belongs to 8.60's NPCs tab (Tibia.exe 8.60 FUN_00544ef0).
+	if (_Mode == TALK_NPC_TO && Mode == TALK_NPC_FROM && _Channel == TALK_NPC_CHANNEL && Channel == TALK_NPC_CHANNEL)
+		return true;
 	if ((Mode != _Mode && Mode != TALK_NONE) || (Channel != _Channel && Channel != -1))
 		return false;
 	if (strlen(Addressee) != 0 && _Addressee == nullptr)
@@ -608,7 +627,11 @@ void patella::TTalk::AddConsoleText(uint32 StatementID, const char *Text, int Ta
 {
 	PATELLA_ASSERT(Text!=nullptr);
 	bool Broadcast;
-	switch (TalkMode) {
+	// Patella-Plus: 8.60 shows a gamemaster's broadcast and message in every tab, as an admin message (Tibia.exe 8.60
+	// FUN_0054e820).
+	const bool Broadcast860 = (TalkMode == TALK_GAMEMASTER_BROADCAST || TalkMode == TALK_GAMEMASTER_MESSAGE)
+		&& patella::UsesTalkModes860(Preferences().GetClientVersion());
+	switch (Broadcast860 ? static_cast<int>(TALK_ADMIN_MESSAGE) : TalkMode) {
 	case TALK_ADMIN_MESSAGE: Broadcast = true; break;
 	case TALK_EVENT_MESSAGE:
 	case TALK_EVENT_STATUS_MESSAGE: Broadcast = Preferences().GetEventMessages(); break;
@@ -617,14 +640,16 @@ void patella::TTalk::AddConsoleText(uint32 StatementID, const char *Text, int Ta
 	case TALK_STATUS_ONLY_MESSAGE: return;
 	default: {
 		TTalkBuffer *TargetBuffer = DefaultTextBuffer;
+		// Patella-Plus: 8.60's channel line without a name (TALK_CHANNEL_MESSAGE) as a channel call.
 		if (TalkMode == TALK_CHANNEL_CALL || TalkMode == TALK_GAMEMASTER_REQUEST || TalkMode == TALK_GAMEMASTER_ANSWER || TalkMode == TALK_PLAYER_ANSWER
-			|| TalkMode == TALK_GAMEMASTER_CHANNELCALL || TalkMode == TALK_ANONYMOUS_CHANNELCALL || TalkMode == TALK_ORANGE_CHANNELCALL)
+			|| TalkMode == TALK_GAMEMASTER_CHANNELCALL || TalkMode == TALK_ANONYMOUS_CHANNELCALL || TalkMode == TALK_ORANGE_CHANNELCALL
+			|| TalkMode == TALK_CHANNEL_MESSAGE)
 			TargetBuffer = nullptr;
-		if (TalkMode == TALK_ANONYMOUS_CHANNELCALL)
+		if (TalkMode == TALK_ANONYMOUS_CHANNELCALL || TalkMode == TALK_CHANNEL_MESSAGE)
 			Name = nullptr;
 		for (int i = ConsoleFilterList.min; i <= ConsoleFilterList.max; i++) {
 			TTalkFilter *Filter = ConsoleFilterList(i);
-			const int Mode = TalkMode == TALK_GAMEMASTER_CHANNELCALL || TalkMode == TALK_ANONYMOUS_CHANNELCALL || TalkMode == TALK_ORANGE_CHANNELCALL ? TALK_CHANNEL_CALL : TalkMode;
+			const int Mode = TalkMode == TALK_GAMEMASTER_CHANNELCALL || TalkMode == TALK_ANONYMOUS_CHANNELCALL || TalkMode == TALK_ORANGE_CHANNELCALL || TalkMode == TALK_CHANNEL_MESSAGE ? TALK_CHANNEL_CALL : TalkMode;
 			if (Filter != nullptr && Filter->Matches(Mode, Name, Channel))
 				TargetBuffer = Filter->TextBuffer;
 		}
@@ -636,14 +661,14 @@ void patella::TTalk::AddConsoleText(uint32 StatementID, const char *Text, int Ta
 	if (Broadcast) {
 		TTalkBuffer *TargetBuffer = DefaultTextBuffer;
 		PATELLA_ASSERT(TargetBuffer!=nullptr);
-		AddTextBufferLine(TargetBuffer, StatementID, Text, TalkMode, Name, Time);
+		AddTextBufferLine(TargetBuffer, StatementID, Text, TalkMode, Name, Time, Level); // Level: 8.60's broadcasters'
 		for (int i = ConsoleFilterList.min; i <= ConsoleFilterList.max; i++) {
 			const TTalkFilter *Filter = ConsoleFilterList(i);
 			if (Filter != nullptr) {
 				TargetBuffer = Filter->TextBuffer;
 				PATELLA_ASSERT(TargetBuffer!=nullptr);
 				if (TargetBuffer->ShowMessages && !TargetBuffer->IsRuleViolationChannel())
-					AddTextBufferLine(TargetBuffer, StatementID, Text, TalkMode, Name, Time);
+					AddTextBufferLine(TargetBuffer, StatementID, Text, TalkMode, Name, Time, Level);
 			}
 		}
 	}
@@ -693,7 +718,13 @@ TTalkBuffer *patella::TTalk::CreateTextBuffer(int ReceiveTalkMode, int SendTalkM
 			TextBuffer = new (std::nothrow) TPrivateChannel(ReceiveTalkMode, Channel);
 	} else if (Name != nullptr && Channel == -1 && ReceiveTalkMode == SendTalkMode)
 		TextBuffer = new (std::nothrow) TPrivateTalkBuffer(ReceiveTalkMode, Name);
-	else if (ReceiveTalkMode == TALK_GAMEMASTER_ANSWER || ReceiveTalkMode == TALK_PLAYER_ANSWER)
+	else if (Name == nullptr && Channel == TALK_NPC_CHANNEL && ReceiveTalkMode == TALK_NPC_FROM) {
+		// Patella-Plus: 8.60's NPCs tab, a channel that receives the NPCs' mode and sends the player's (Tibia.exe 8.60
+		// FUN_0054d5c0(5, 4, NULL, 0xfffe)).
+		TextBuffer = new (std::nothrow) TChannelTalkBuffer(ReceiveTalkMode, Channel);
+		if (TextBuffer != nullptr)
+			TextBuffer->SendTalkMode = SendTalkMode;
+	} else if (ReceiveTalkMode == TALK_GAMEMASTER_ANSWER || ReceiveTalkMode == TALK_PLAYER_ANSWER)
 		TextBuffer = new (std::nothrow) TRuleViolationTalkBuffer(ReceiveTalkMode, SendTalkMode, Name);
 	else {
 		if (Name != nullptr || Channel == -1 || ReceiveTalkMode != TALK_GAMEMASTER_REQUEST)

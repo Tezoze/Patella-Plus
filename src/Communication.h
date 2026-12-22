@@ -12,6 +12,8 @@
 #include "Status.h"
 #include "Protocol.h" // the packet types of the Send functions and of ReceivePackets (Control.cpp), named
 #include <array>
+#include <cstdint>
+#include <string>
 #include <vector>
 
 // Patella-Plus: 8.00's quest log (ReceiveQuestLog), a block of the message queue for the quest log dialog.
@@ -25,6 +27,32 @@ struct TQuestEntry {
 struct TMissionEntry {
 	char Name[52];         // NOLINT(modernize-avoid-c-arrays): a plain block of the message queue
 	char Description[204]; // NOLINT(modernize-avoid-c-arrays): a plain block of the message queue
+};
+
+// Patella-Plus: one ware of 8.60's NPC trade window (ReceiveNpcTradeOpen, Tibia.exe 8.60 FUN_0040f6a0's 0x40-byte
+// record): the object type and its data (count or fluid), its name, its weight in 1/100 oz, the prices in gold (0 where
+// the NPC does not buy or sell it).
+struct TNpcTradeOffer {
+	int Type;
+	int Data;
+	std::string Name;
+	uint32 Weight;
+	uint32 BuyPrice;
+	uint32 SellPrice;
+};
+
+// Patella-Plus: how many of one sellable object type the player owns (ReceiveNpcTradeGoods, FUN_0040f900).
+struct TNpcTradeGood {
+	int Type;
+	int Amount;
+};
+
+// Patella-Plus: a mark the 8.60 server sets on the automap (ReceiveAutomapMark, FUN_00414780): the world position, the
+// icon (0-19, another one taken as 9 as FUN_004dd540 does) and its description.
+struct TServerAutomapMark {
+	int x, y, z;
+	int Icon;
+	std::string Text;
 };
 
 namespace patella {
@@ -73,7 +101,7 @@ public:
 	static void Init();
 	static void Exit();
 	void SendLogin(uint32 AccountID, const char *Password);
-	void SendGameLogin(uint32 AccountID, const char *Name, const char *Password);
+	void SendGameLogin(uint32 AccountID, const char *Name, const char *Password, uint32 Timestamp = 0, uint8 Random = 0);
 	void SendLogout();
 	void SendPing();
 	void PrepareMovement();
@@ -129,6 +157,15 @@ public:
 	void SendRemoveBuddy(uint32 CharacterID);
 	void SendBugReport(const char *Text);
 	void SendRuleViolationReport(const char *Name, uint8 Reason, uint8 Action, const char *Comment, uint32 StatementID, bool IPBanishment);
+	// Patella-Plus: 8.60's.
+	void SendCloseNpcChannel();
+	void SendSharedExperience(bool Enabled);
+	void SendLookInShop(int ObjectType, int Data);
+	void SendPurchase(int ObjectType, int Data, int Amount, bool IgnoreCapacity, bool BuyWithBackpacks);
+	void SendSell(int ObjectType, int Data, int Amount, bool SellEquipped);
+	void SendCloseNpcTrade();
+	void SendReportOffence(int Type, int Reason, const char *Name, const char *Comment, const char *Translation,
+		uint32 StatementID);
 	void ReceiveLoginError();
 	void ReceiveLoginMessage();
 	void ReceiveMessageOfTheDay();
@@ -137,6 +174,7 @@ public:
 	void ReceiveLoginServerOverloaded();
 	void ReceiveGameLogin();
 	void ReceiveGamemasterActions();
+	void ReceiveChallenge(uint32 &Timestamp, uint8 &Random); // Patella-Plus: 8.60
 	void ReceiveGameError();
 	void ReceiveGameMessage();
 	void ReceiveLoginWait();
@@ -205,6 +243,14 @@ public:
 	void ReceiveDeath();     // Patella-Plus: 8.00
 	void ReceiveQuestLog();  // Patella-Plus: 8.00
 	void ReceiveQuestLine(); // Patella-Plus: 8.00
+	// Patella-Plus: 8.60's.
+	void ReceiveCreatureUnpassable();
+	void ReceiveNpcTradeOpen();
+	void ReceiveNpcTradeGoods();
+	void ReceiveNpcTradeClose();
+	void ReceiveTutorialHint();
+	void ReceiveAutomapMark();
+	void ReceiveReportAnswer();
 
 	// Data. Public: Control.cpp writes OutfitRequested and the packet types (ReceivePackets, InitWindow), and Session
 	// is what the accessor Session() gives.
@@ -219,6 +265,21 @@ public:
 	std::vector<TMissionEntry> QuestLine;
 	int QuestLineID{-1};
 	int QuestLineChanges{};
+	// Patella-Plus: 8.60's NPC trade as the server sent it, for the NPC trade window, which redraws when NpcTradeChanges
+	// moves. NpcTradeOpen: from the wares (0x7a) until the close (0x7c, or SendCloseNpcTrade); the wares (0x7a); the
+	// player's money and owned sellable goods (0x7b, which may come again while it is open).
+	bool NpcTradeOpen{};
+	std::vector<TNpcTradeOffer> NpcTradeOffers;
+	uint32 NpcTradeMoney{};
+	std::vector<TNpcTradeGood> NpcTradeGoods;
+	int NpcTradeChanges{};
+	// Patella-Plus: the automap marks the 8.60 server sent (0xdd), in their order, kept until the automap takes them;
+	// AutomapMarkChanges moves with each.
+	std::vector<TServerAutomapMark> AutomapMarks;
+	int AutomapMarkChanges{};
+	// Patella-Plus: the wall clock's time of the last Report Offence sent (SendReportOffence), 0 when its answer came
+	// (0xf2) or none was sent: 8.60 keeps it the same way (Tibia.exe 8.60 FUN_0051d1a0) [inference: to throttle reports].
+	std::int64_t ReportOffenceTime{};
 	int LastPacketIndex{};                   // Control.cpp's: next slot in LastPacketTypes
 	std::array<uint8, 10> LastPacketTypes{}; // Control.cpp's: the last ten packet types, a ring
 	TSession Session;                        // Status.cpp's
@@ -229,6 +290,9 @@ private:
 	int LastCancelZ{};
 	int LastCancelY{};
 	int LastCancelX{};
+	// Patella-Plus: 8.60's sequence number of attack and follow (Tibia.exe 8.60 DAT_0063da40): one counter for both,
+	// raised before each SendAttack and SendFollow, never reset; 0xa3 cancels the attack only for 0 or the last number.
+	uint32 AttackSequence{};
 
 	TNetwork &Network;
 	// TMapState's objects.

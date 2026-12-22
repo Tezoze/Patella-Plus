@@ -608,6 +608,11 @@ void TMapWindow::Draw(int Surface, int x, int y)
 			// in no party.
 			int Icon1 = SKIN_NONE, Icon2 = SKIN_NONE;
 			bool Blink = true;
+			// Patella-Plus: 8.60's shields 5-10 (7 and 8 blink beside a skull), black skull and guild war emblem, drawn
+			// 13 pixels below the first icon (Tibia.exe 8.60 FUN_004f4540).
+			const bool Marks860 = patella::HasCreatureMarks860(Preferences().GetClientVersion());
+			bool ShieldBlink = true;
+			int Emblem = SKIN_NONE;
 			if (Creature->PARTYFlag > PARTY_NONE) {
 				switch (Creature->PARTYFlag) {
 				case PARTY_INVITER:
@@ -624,6 +629,14 @@ void TMapWindow::Draw(int Surface, int x, int y)
 					Icon1 = SKIN_MAP_SHIELD_4;
 					break;
 				default:
+					if (Marks860 && In(Creature->PARTYFlag, 5, 10)) {
+						static constexpr std::array<int, 6> Shields860{SKIN_MAP_SHIELD_5, SKIN_MAP_SHIELD_6,
+							SKIN_MAP_SHIELD_7, SKIN_MAP_SHIELD_8, SKIN_MAP_SHIELD_7, SKIN_MAP_SHIELD_8};
+						Icon1 = Shields860[static_cast<std::size_t>(Creature->PARTYFlag - 5)];
+						if (Creature->PARTYFlag == 7 || Creature->PARTYFlag == 8)
+							ShieldBlink = Interaction().GetBlinkState();
+						break;
+					}
 					TERROR1B("unknown creature party flag", Creature->PARTYFlag, "[bug0001106]");
 				}
 			}
@@ -643,6 +656,10 @@ void TMapWindow::Draw(int Surface, int x, int y)
 					Skull = SKIN_MAP_SKULL_4;
 					break;
 				default:
+					if (Marks860 && Creature->PKFlag == PK_BLACK) {
+						Skull = SKIN_MAP_SKULL_5;
+						break;
+					}
 					TERROR1("unknown creature PK flag", Creature->PKFlag);
 				}
 				Icon2 = Skull;
@@ -653,22 +670,35 @@ void TMapWindow::Draw(int Surface, int x, int y)
 				if (Creature->SkullTime != 0) // a kept skull
 					Blink = Interaction().GetBlinkState();
 			}
-			if (Icon1 != SKIN_NONE) {
-				const TSkin *Skin = &Skins()[Icon1];
+			if (Marks860 && Creature->WarEmblem != 0) {
+				if (!In(Creature->WarEmblem, 1, 3))
+					TERROR1("unknown creature guild war flag", Creature->WarEmblem);
+				Emblem = SKIN_MAP_WAR_EMBLEM_1 + Creature->WarEmblem - 1;
+			}
+			const int First = Icon1 != SKIN_NONE ? Icon1 : Emblem;
+			if (First != SKIN_NONE) {
+				const TSkin *Skin = &Skins()[First];
 				int IconX = nx - Skin->width + 20;
 				int IconY = ny + 1;
 				if (Icon2 != SKIN_NONE) {
 					Limit(IconX, 1, Width - Skin->width - 14);
 					Limit(IconY, 1, Height - Skin->height - 1);
-					DrawSkin(Surface, IconX + x, IconY + y, Skin->width, Skin->height, Icon1, 0, 0);
+					if (ShieldBlink)
+						DrawSkin(Surface, IconX + x, IconY + y, Skin->width, Skin->height, Icon1, 0, 0);
 					if (Blink)
 						DrawSkin(Surface, IconX + x + 13, IconY + y, Skins()[Icon2].width, Skins()[Icon2].height,
 							Icon2, 0, 0);
+					if (Emblem != SKIN_NONE)
+						DrawSkin(Surface, IconX + x + 13, IconY + y + 13, Skins()[Emblem].width, Skins()[Emblem].height,
+							Emblem, 0, 0);
 				} else {
 					Limit(IconX, 1, Width - Skin->width - 1);
 					Limit(IconY, 1, Height - Skin->height - 1);
-					if (Blink)
+					if (Icon1 != SKIN_NONE && Blink)
 						DrawSkin(Surface, IconX + x, IconY + y, Skin->width, Skin->height, Icon1, 0, 0);
+					if (Emblem != SKIN_NONE)
+						DrawSkin(Surface, IconX + x, IconY + y + 13, Skins()[Emblem].width, Skins()[Emblem].height,
+							Emblem, 0, 0);
 				}
 			}
 		}
@@ -745,7 +775,8 @@ void TMapWindow::Draw(int Surface, int x, int y)
 		Arrange();
 		if (Help().GetEventHelp() == HINT_FIRST_LOGIN)
 			HandleEvent(EVENT_MAP_HINT);
-	} else if (!Preferences().GetShowNewHints() && HintButton != nullptr) {
+	} else if ((!Preferences().GetShowNewHints() || !patella::HasEventHelp(Preferences().GetClientVersion()))
+		&& HintButton != nullptr) { // Patella-Plus: 8.60 has no event help (Help.cpp's GetEventHelp)
 		DeleteChild(HintButton);
 		HintButton = nullptr;
 	}
@@ -1529,6 +1560,18 @@ void TMapWindow::GetField(int x, int y, int *FieldX, int *FieldY, int *FieldZ)
 		*FieldX = (x * 480 / Width + Player->GetDeltaX()) / 32 + 1;
 		*FieldY = (y * 352 / Height + Player->GetDeltaY()) / 32 + 1;
 	}
+	// Patella-Plus: 8.60 looks at every object of the field and passes over a LOOKTHROUGH ground or bottom object
+	// (Tibia.exe 8.60 FUN_004ece50).
+	if (patella::HasLookThroughFlag(ObjectTypes().LoadedVersion)) {
+		for (*FieldZ = MaxLevel; *FieldZ > 0; (*FieldZ)--) {
+			for (TObject Obj = Map().GetFirstObject(*FieldX, *FieldY, *FieldZ); Obj.Type != 0; Obj = Map().GetNextObject()) {
+				if ((ObjectTypes().GetObjectFlag(Obj, BANK) || ObjectTypes().GetObjectFlag(Obj, BOTTOM))
+					&& !ObjectTypes().GetObjectLookThrough(Obj.Type))
+					return;
+			}
+		}
+		return;
+	}
 	for (*FieldZ = MaxLevel; *FieldZ > 0; (*FieldZ)--) {
 		TObject Obj = Map().GetFirstObject(*FieldX, *FieldY, *FieldZ);
 		if (Obj.Type != 0) {
@@ -1646,7 +1689,7 @@ void TMapFrame::Arrange()
 // left, as the original.
 void TMapWindow::AddAmbientLight(TRGBColor &Color) const
 {
-	if (Preferences().GetClientVersion() != patella::CLIENT_VERSION_800)
+	if (!patella::HasAmbientLight(Preferences().GetClientVersion()))
 		return;
 	const int Ambient = Preferences().GetAmbientLight();
 	const int Cap = PositionZ < 8 ? 200 : 255;

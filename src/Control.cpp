@@ -21,10 +21,12 @@
 #include "log/Log.h"
 #include "ContextMenus.h"
 #include "Dialogs.h"
+#include "DialogWindow.h" // Patella-Plus: BATTLE_WINDOW, 8.60's tutorial hint 7
 #include "Help.h"
 #include "Inventory.h"
 #include "MainWindow.h"
 #include "Network.h"
+#include "NpcTradeWindow.h"
 #include "Map.h"
 #include "Objects.h"
 #include "Communication.h"
@@ -273,6 +275,14 @@ void patella::TGUI::LeaveGame()
 		MainWindow->SetConsoleActive(true);
 	}
 	Interaction.SetActionState(ACTIONSTATE_NONE);
+	// Patella-Plus: 8.60's NPC trade and automap marks end with the game.
+	Communication.NpcTradeOpen = false;
+	Communication.NpcTradeOffers.clear();
+	Communication.NpcTradeGoods.clear();
+	Communication.NpcTradeMoney = 0;
+	Communication.NpcTradeChanges++;
+	Communication.AutomapMarks.clear();
+	ResetNpcTradeWindow();
 	Preferences().SavePreferences(Talk);
 	if (!Network.Reconnect)
 		Interaction.AddMessage(MESSAGE_CHARACTER_LIST_DIALOG, 300, 0);
@@ -604,6 +614,11 @@ void patella::TGUI::ConnectionEstablished()
 		// The original's order: In's arguments right to left (MSVC; GCC and Clang may differ).
 		const int AccountCharacters = Session().GetAccountCharacters();
 		PATELLA_ASSERT_VALUES(In(Session().GetActiveCharacter(),0,AccountCharacters-1), Session().GetActiveCharacter(), OldConnectionState);
+		// Patella-Plus: 8.60 sends nothing here (Tibia.exe 8.60 FUN_004587d0): the game server speaks first, its
+		// challenge (GAME_RECEIVE_CHALLENGE) comes unencrypted in this state (TNetwork::PrepareFrame860), and the game
+		// login answers it.
+		if (patella::HasLoginChallenge(Preferences().GetClientVersion()))
+			return;
 		// The original's order: a call's arguments right to left (MSVC; GCC and Clang may differ).
 		const char *Password = Session().GetAccountPassword();
 		const char *Name = Session().GetCharacterName(Session().GetActiveCharacter());
@@ -646,7 +661,12 @@ void patella::TGUI::ReceivePackets()
 			case LOGIN_RECEIVE_PATCH:
 			case LOGIN_RECEIVE_WHOLE_FILE:
 			case LOGIN_RECEIVE_PATCH_BLOCK: Communication.ReceiveUpdateRequest(); break;
-			case LOGIN_RECEIVE_SERVER_OVERLOADED: Communication.ReceiveLoginServerOverloaded(); break;
+			case LOGIN_RECEIVE_SERVER_OVERLOADED:
+				// Patella-Plus: not an 8.60 login packet (Tibia.exe 8.60 FUN_0045c370 has no 0x28).
+				if (patella::HasLoginChallenge(Preferences().GetClientVersion()))
+					TERROR1("unknown packet type during login", Type);
+				Communication.ReceiveLoginServerOverloaded();
+				break;
 			case LOGIN_RECEIVE_CHARACTER_LIST: Communication.ReceiveCharacterList(); break;
 			default:
 				TERROR1("unknown packet type during login", Type);
@@ -659,7 +679,8 @@ void patella::TGUI::ReceivePackets()
 				Session().SetConnectionState(CONNECTION_IN_GAME);
 				EnterGame();
 				Communication.ReceiveGameLogin();
-				Help.AddEventHelp(HINT_FIRST_LOGIN);
+				if (patella::HasEventHelp(Preferences().GetClientVersion())) // Patella-Plus: 8.60 has none
+					Help.AddEventHelp(HINT_FIRST_LOGIN);
 				Communication.SendFightModes();
 				break;
 			case GAME_RECEIVE_GAMEMASTER_ACTIONS: Communication.ReceiveGamemasterActions(); break;
@@ -667,6 +688,18 @@ void patella::TGUI::ReceivePackets()
 			case GAME_RECEIVE_MESSAGE: Communication.ReceiveGameMessage(); break;
 			case GAME_RECEIVE_LOGIN_WAIT: Communication.ReceiveLoginWait(); break;
 			case GAME_RECEIVE_PING: Communication.ReceivePing(); break;
+			case GAME_RECEIVE_CHALLENGE: {
+				// Patella-Plus: 8.60's challenge (Tibia.exe 8.60 FUN_0045c370's case 0x1f): the game login answers it.
+				if (!patella::HasLoginChallenge(Preferences().GetClientVersion()))
+					TERROR1("unknown packet type during game", Type);
+				uint32 Timestamp = 0;
+				uint8 Random = 0;
+				Communication.ReceiveChallenge(Timestamp, Random);
+				const char *Password = Session().GetAccountPassword();
+				const char *Name = Session().GetCharacterName(Session().GetActiveCharacter());
+				Communication.SendGameLogin(Session().GetAccountNumber(), Name, Password, Timestamp, Random);
+				break;
+			}
 			case GAME_RECEIVE_MAP: Communication.ReceiveMap(); break;
 			case GAME_RECEIVE_MAP_NORTH: Communication.ReceiveMapNorth(); break;
 			case GAME_RECEIVE_MAP_EAST: Communication.ReceiveMapEast(); break;
@@ -740,7 +773,8 @@ void patella::TGUI::ReceivePackets()
 			case GAME_RECEIVE_DEATH:
 			case GAME_RECEIVE_QUEST_LOG:
 			case GAME_RECEIVE_QUEST_LINE:
-				if (Preferences().GetClientVersion() != patella::CLIENT_VERSION_800)
+				if (Type == GAME_RECEIVE_DEATH ? !patella::HasDeathDialog(Preferences().GetClientVersion())
+											   : !patella::HasQuestLog(Preferences().GetClientVersion()))
 					TERROR1("unknown packet type during game", Type);
 				if (Type == GAME_RECEIVE_DEATH)
 					Communication.ReceiveDeath();
@@ -748,6 +782,53 @@ void patella::TGUI::ReceivePackets()
 					Communication.ReceiveQuestLog();
 				else
 					Communication.ReceiveQuestLine();
+				break;
+			// Patella-Plus: 8.60's packets, unknown to a 7.72 or 8.00 server's client as before.
+			case GAME_RECEIVE_NPC_TRADE_OPEN:
+			case GAME_RECEIVE_NPC_TRADE_GOODS:
+			case GAME_RECEIVE_NPC_TRADE_CLOSE:
+				if (!patella::HasNpcTrade(Preferences().GetClientVersion()))
+					TERROR1("unknown packet type during game", Type);
+				// Patella-Plus: 8.60's messages 0x3a, 0x3b and 0x3d (NpcTradeWindow.h).
+				if (Type == GAME_RECEIVE_NPC_TRADE_OPEN) {
+					Communication.ReceiveNpcTradeOpen();
+					OpenNpcTradeWindow(*MainWindow);
+				} else if (Type == GAME_RECEIVE_NPC_TRADE_GOODS) {
+					Communication.ReceiveNpcTradeGoods();
+					UpdateNpcTradeGoods(*MainWindow);
+				} else {
+					Communication.ReceiveNpcTradeClose();
+					CloseNpcTradeWindow(*MainWindow);
+				}
+				break;
+			case GAME_RECEIVE_CREATURE_UNPASSABLE:
+				if (!patella::HasCreatureMarks860(Preferences().GetClientVersion()))
+					TERROR1("unknown packet type during game", Type);
+				Communication.ReceiveCreatureUnpassable();
+				break;
+			case GAME_RECEIVE_TUTORIAL_HINT:
+				if (!patella::HasTutorialHints(Preferences().GetClientVersion()))
+					TERROR1("unknown packet type during game", Type);
+				Communication.ReceiveTutorialHint();
+				break;
+			case GAME_RECEIVE_AUTOMAP_MARK:
+				if (!patella::HasAutomapMarks(Preferences().GetClientVersion()))
+					TERROR1("unknown packet type during game", Type);
+				Communication.ReceiveAutomapMark();
+				// Patella-Plus: 8.60 adds the server's mark to the automap as the mark dialog does (kept in the automap
+				// file with the others) and highlights the marks for ten seconds (Tibia.exe 8.60 FUN_00414780:
+				// FUN_004dd540, FUN_004c7af0).
+				for (const TServerAutomapMark &Mark : Communication.AutomapMarks) {
+					TCoordinate Coordinate{Mark.x, Mark.y, Mark.z};
+					Map().AddAutomapMark(Coordinate, Mark.Text.c_str(), Mark.Icon);
+				}
+				Communication.AutomapMarks.clear();
+				::Help().StartMarksHighlight();
+				break;
+			case GAME_RECEIVE_REPORT_ANSWER:
+				if (!patella::HasReportOffence(Preferences().GetClientVersion()))
+					TERROR1("unknown packet type during game", Type);
+				Communication.ReceiveReportAnswer();
 				break;
 			default:
 				TERROR1("unknown packet type during game", Type);
@@ -1121,6 +1202,15 @@ void patella::TGUI::ProcessEvents()
 				MainWindow->Width, MainWindow->Height);
 			break;
 		}
+		// Patella-Plus: 8.60's NPC trade window's menu (message 0x4a) and its close (message 0x3e).
+		case MESSAGE_NPC_TRADE_MENU: {
+			const TMousePosition Mouse = MousePosition();
+			ModalWindow = new TNpcTradeContextMenu(Param1 != 0, Mouse.x, Mouse.y, MainWindow->Width, MainWindow->Height);
+			break;
+		}
+		case MESSAGE_NPC_TRADE_CLOSED:
+			RestoreNpcTradeInventory(*MainWindow);
+			break;
 		case MESSAGE_CONNECT_LOGIN_SERVER:
 			Redraw(false);
 			Network.ConnectToLoginServer();
@@ -1138,11 +1228,55 @@ void patella::TGUI::ProcessEvents()
 				Interaction.AddMessage(MESSAGE_CONNECTING_LOGIN_DIALOG, 0, 0);
 			}
 			break;
+		// Patella-Plus: 8.60's tutorial hint (Tibia.exe 8.60 FUN_0045a660's message 0x3f, FUN_004c7980), from the server
+		// or picked in the "Tutorial Hints" list: it is known from now on (FUN_00510280); 12 clears the queue and asks
+		// for the outfit dialog, 3, 7, 18 and 19 make something blink (7 opens the battle window first), 15 and 17 do
+		// nothing, every other shows its dialog, whose Close starts the highlight (FUN_004c7a40).
+		case MESSAGE_TUTORIAL_HINT: {
+			const int Hint = (int)Param1;
+			patella::log::Info("tutorial hint {}", Hint);
+			Preferences().AddKnownTutorialHint(Hint);
+			switch (Hint) {
+			case 3:
+			case 18:
+			case 19:
+				Help.StartTutorialAction(Hint);
+				break;
+			case 7:
+				MainWindow->OpenContentWindow(BATTLE_WINDOW);
+				Help.StartTutorialAction(Hint);
+				break;
+			case 12:
+				Interaction.ClearMessages();
+				Communication.SendRequestOutfit();
+				break;
+			case 15:
+			case 17:
+				break;
+			default:
+				ModalWindow = CreateTutorialHintDialog(Hint);
+				break;
+			}
+			break;
+		}
+		case MESSAGE_REPORT_OFFENCE_DIALOG: // Patella-Plus: 8.60's
+			ModalWindow = CreateReportOffenceDialog((int)Param1);
+			break;
+		// Patella-Plus: 8.60's NPCs tab, opened by the first NPC talk (message 0x37) and kept (OpenChannel takes the
+		// buffer that ReceiveTalk made).
+		case MESSAGE_OPEN_NPC_CHANNEL:
+			MainWindow->Console->OpenChannel(TALK_NPC_FROM, TALK_NPC_TO, nullptr, TALK_NPC_CHANNEL, "NPCs");
+			break;
+		// Patella-Plus: 8.60's default tab shown (message 0x39, FUN_00427ce0).
+		case MESSAGE_SHOW_DEFAULT_CHANNEL:
+			MainWindow->Console->HandleEvent(EVENT_DEFAULT_CHANNEL);
+			break;
 		default:
 			TERROR1("unknown message type", Type);
 		}
 		if (ModalWindow != nullptr) {
-			if (Type < MESSAGE_FIRST_MENU) {
+			// Patella-Plus: 8.60's dialogs come after the menus, its NPC trade menu after them.
+			if ((Type < MESSAGE_FIRST_MENU || Type > MESSAGE_SKILL_MENU) && Type != MESSAGE_NPC_TRADE_MENU) {
 				ModalWindow->SetPosition(MainWindow->Width / 2 - ModalWindow->Width / 2,
 					MainWindow->Height / 2 - ModalWindow->Height / 2);
 				Interaction.SetActionState(ACTIONSTATE_DIALOG);
@@ -1184,6 +1318,14 @@ void CallHideCreature(int CreatureID)
 	Creatures().HideCreature(CreatureID);
 }
 
+// Patella-Plus: whether a creature on the map blocks its field, false for one that is not known (Tibia.exe 8.60
+// FUN_004e89a0: FUN_0045e720, the creature's unpassable byte).
+bool CallCreatureUnpassable(int CreatureID)
+{
+	const TCreature *Creature = Creatures().GetCreature(static_cast<uint32>(CreatureID));
+	return Creature != nullptr && Creature->Unpassable;
+}
+
 void CallConnectionEstablished()
 {
 	GUI().ConnectionEstablished();
@@ -1207,7 +1349,7 @@ void patella::TGUI::InitControl(bool Gamemaster)
 {
 	try {
 		InitSysinc();
-		Map().Init(CallHideCreature);
+		Map().Init(CallHideCreature, CallCreatureUnpassable);
 		Inventory().Reset();
 		Creatures().Init();
 		::Interaction().InitStatus(Gamemaster, LinkCopyWarning);

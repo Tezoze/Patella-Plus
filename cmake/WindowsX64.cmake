@@ -92,6 +92,8 @@ set(patella_vulkan_client_sources "${PROJECT_SOURCE_DIR}/src/vulkan/SurfaceVulka
 	"${PROJECT_SOURCE_DIR}/src/platform/PortableSocket.cpp" "${PROJECT_SOURCE_DIR}/src/platform/NetworkWin32.cpp"
 	# Where the data files and Patella.ini are (settings::ChooseLocations' inputs from the process).
 	"${PROJECT_SOURCE_DIR}/src/platform/DataLocationWin32.cpp"
+	# 8.60's system information in its login packet (SendLogin).
+	"${PROJECT_SOURCE_DIR}/src/platform/SystemInformation.cpp" "${PROJECT_SOURCE_DIR}/src/platform/SystemInformationWin32.cpp"
 	# The process's entry, WinMain.
 	"${PROJECT_SOURCE_DIR}/src/platform/EntryWin32.cpp")
 

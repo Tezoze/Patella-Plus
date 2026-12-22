@@ -6,6 +6,7 @@
 #include <vector>
 
 inline constexpr int EVENTHELPS = 14;
+inline constexpr int TUTORIALHINTS = 19; // Patella-Plus: 8.60's tutorial hints, 1 to 19
 
 // The help numbers, named. Enumerators for the reason GUI.h gives at the modifier flags. No names of the original are
 // known; each is taken from the title of the text Help.cpp returns for the number, or from the code that passes it.
@@ -34,6 +35,7 @@ enum : int {       // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	HELP_CONSOLE = 22,
 	HELP_CONSOLE_CHANNELS = 23,    // the console's tab bar
 	HELP_INFORMATION_BUTTONS = 24, // Patella-Plus: 8.00's large controls below the combat buttons
+	HELP_NPC_TRADE = 25,           // Patella-Plus: 8.60's NPC trade window (NpcTradeWindow.h)
 	HELP_CREATURES = 1000,         // a creature that is not the player
 	HELP_YOUR_CHARACTER = 1001,
 	HELP_CONTAINERS = 1002, // a container on the map without a lens help
@@ -108,6 +110,26 @@ public:
 	const char *GetEventHelpTitle(int Number);
 	const char *GetEventHelpText(int Number);
 	const char *GetCurrentText();
+	// Patella-Plus: 8.60's ten seconds of blinking highlights after a tutorial hint (Tibia.exe 8.60 FUN_004c7a40): hints 2
+	// and 14 the automap's marks (FUN_004c7b00), 5 and 9 the objects in containers (FUN_004c7b30), 5 also the slot of
+	// SKIN_EMPTY_SLOT_4 (FUN_004c7b60).
+	void StartTutorialHighlight(int Hint);
+	// Patella-Plus: the marks' highlight alone, after a mark from the server (Tibia.exe 8.60 FUN_004c7af0).
+	void StartMarksHighlight();
+	bool IsMarksHighlighted();
+	bool IsContainersHighlighted();
+	bool IsSlotHighlighted();
+	// Patella-Plus: 8.60's blinking at a tutorial hint itself (Tibia.exe 8.60 FUN_004c7980, message 0x3f): hint 3 the
+	// Quests button for 30 seconds (FUN_004d1530), 7 the battle window for 10 (FUN_004c7ac0), 18 the chase button
+	// for 10 (FUN_004d1380), 19 the status bars for 10 (FUN_004c7b90). Each blinks with Interaction's blink state.
+	void StartTutorialAction(int Hint);
+	bool IsQuestsButtonHighlighted();
+	bool IsBattleHighlighted();
+	bool IsChaseButtonHighlighted();
+	bool IsStatusBarsHighlighted();
+	// Patella-Plus: 8.60's tutorial hints 1 to TUTORIALHINTS, their titles and texts (FUN_004c77c0, FUN_004c78a0).
+	static const char *GetTutorialHintTitle(int Hint);
+	static const char *GetTutorialHintText(int Hint);
 
 private:
 	bool HelpHandleChanged{};
@@ -118,6 +140,14 @@ private:
 	int HelpX{};
 	// A queue that appends at its end and pops at 0.
 	std::vector<int> EventHelps;
+	// Patella-Plus: the ends (GetMilliseconds) of the tutorial highlights, 0 for none.
+	int MarksHighlightEnd{};
+	int ContainersHighlightEnd{};
+	int SlotHighlightEnd{};
+	int QuestsButtonHighlightEnd{};
+	int BattleHighlightEnd{};
+	int ChaseButtonHighlightEnd{};
+	int StatusBarsHighlightEnd{};
 	TFixedString<2048> HelpText{};
 };
 

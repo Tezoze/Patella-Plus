@@ -18,10 +18,12 @@
 #include "ConsoleWindow.h"
 #include "Creatures.h"
 #include "DialogElements.h"
+#include "Dialogs.h"
 #include "Inventory.h"
 #include "MapWindow.h"
 #include "Network.h"
 #include "Preferences.h"
+#include "ClientVersion.h"
 #include "Skins.h"
 #include "Status.h"
 #include "Surface.h"
@@ -441,7 +443,7 @@ void TMainWindow::HandleEvent(int Event)
 		Interaction().AddMessage(MESSAGE_HELP_MODE, 0, 0);
 		break;
 	case EVENT_TUTOR_HELP:
-		Communication().SendJoinChannel(7);
+		Communication().SendJoinChannel(patella::TutorChannel(Preferences().GetClientVersion())); // Patella-Plus: 8.60's 9
 		break;
 	case EVENT_REPORT:
 		Interaction().AddMessage(MESSAGE_REPORT_DIALOG, 0, 0);
@@ -449,6 +451,9 @@ void TMainWindow::HandleEvent(int Event)
 	case EVENT_RULE_VIOLATION:
 		if (Session().CheckAnyRight())
 			Interaction().AddMessage(MESSAGE_RULE_VIOLATION_DIALOG, 0, 0);
+		break;
+	case EVENT_REPORT_OFFENCE: // Patella-Plus: 8.60's Report Offence wizard without a name (FUN_004d4ea0)
+		OpenReportOffence(nullptr, false, nullptr);
 		break;
 	case EVENT_DEVICE_AUTOMATIC:
 		patella::TGUI::ChangeDevice(patella::vulkan::TDeviceButton::Automatic); // Control.cpp's
@@ -594,6 +599,9 @@ void TMainWindow::ChangeMode(bool InGame)
 		GUI().AddHotkey(KEY_CONTROL | 'Y', TCallback(this, EVENT_RULE_VIOLATION));
 		GUI().AddHotkey(KEY_CONTROL | 'H', TCallback(this, EVENT_HELP_MODE));
 		GUI().AddHotkey(KEY_CONTROL | 'T', TCallback(this, EVENT_TUTOR_HELP));
+		// Patella-Plus: 8.60's Ctrl+J opens the Report Offence wizard (Tibia.exe 8.60 FUN_004d5590).
+		if (patella::HasReportOffence(Preferences().GetClientVersion()))
+			GUI().AddHotkey(KEY_CONTROL | 'J', TCallback(this, EVENT_REPORT_OFFENCE));
 		GUI().AddHotkey(KEY_ESCAPE, TCallback(this, EVENT_STOP));
 	} else {
 		StartWindow = new TStartWindow;
@@ -609,6 +617,7 @@ void TMainWindow::ChangeMode(bool InGame)
 		GUI().RemoveHotkey(KEY_CONTROL | 'Y');
 		GUI().RemoveHotkey(KEY_CONTROL | 'H');
 		GUI().RemoveHotkey(KEY_CONTROL | 'T');
+		GUI().RemoveHotkey(KEY_CONTROL | 'J'); // Patella-Plus
 		GUI().RemoveHotkey(KEY_ESCAPE);
 	}
 	SetSize(Width, Height);

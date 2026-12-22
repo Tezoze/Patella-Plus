@@ -1366,6 +1366,19 @@ void InitSkinProperties()
 	SkinProperties().EditMarkDialogTypeButtons[12].y = 81;
 	SkinProperties().EditMarkDialogTypeButtons[13].x = 120;
 	SkinProperties().EditMarkDialogTypeButtons[13].y = 81;
+	// Patella-Plus: 8.60's buttons of the marks 14-19 (Tibia.exe 8.60 FUN_004b9ef0), shown in 8.60 only.
+	SkinProperties().EditMarkDialogTypeButtons[14].x = 140;
+	SkinProperties().EditMarkDialogTypeButtons[14].y = 61;
+	SkinProperties().EditMarkDialogTypeButtons[15].x = 140;
+	SkinProperties().EditMarkDialogTypeButtons[15].y = 81;
+	SkinProperties().EditMarkDialogTypeButtons[16].x = 160;
+	SkinProperties().EditMarkDialogTypeButtons[16].y = 61;
+	SkinProperties().EditMarkDialogTypeButtons[17].x = 160;
+	SkinProperties().EditMarkDialogTypeButtons[17].y = 81;
+	SkinProperties().EditMarkDialogTypeButtons[18].x = 180;
+	SkinProperties().EditMarkDialogTypeButtons[18].y = 61;
+	SkinProperties().EditMarkDialogTypeButtons[19].x = 180;
+	SkinProperties().EditMarkDialogTypeButtons[19].y = 81;
 	SkinProperties().OptionsDialog.Width = 250;
 	SkinProperties().OptionsDialog.Height = 202;
 	SkinProperties().OptionsDialog.GeneralButton.x = 0;

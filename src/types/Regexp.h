@@ -31,6 +31,9 @@ public:
 	// when not, when Text is nullptr or the TRegexp is empty.
 	int Execute(const char *Text) noexcept { return regexec(Program.get(), const_cast<char *>(Text)); }
 
+	// Patella-Plus: the program, whose startp and endp the last match set (nullptr when empty).
+	[[nodiscard]] const regexp *Get() const noexcept { return Program.get(); }
+
 	// Frees the program; the TRegexp is empty again.
 	void Reset() noexcept { Program.reset(); }
 

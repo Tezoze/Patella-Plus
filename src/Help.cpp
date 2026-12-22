@@ -10,6 +10,7 @@
 #include "ClientVersion.h"
 #include "Skins.h"
 #include "common.h"
+#include "sysinc.h" // GetMilliseconds
 #include "types/FixedString.h"
 #include <cstring>
 
@@ -68,12 +69,120 @@ void patella::THelp::Init()
 	HelpHandle = HELP_UNSET;
 	HelpHandleChanged = false;
 	EventHelps.clear();
+	MarksHighlightEnd = 0;
+	ContainersHighlightEnd = 0;
+	SlotHighlightEnd = 0;
 }
 
-// The next event help to show, 0 if none.
+void patella::THelp::StartTutorialHighlight(int Hint)
+{
+	const int End = GetMilliseconds() + 10000;
+	switch (Hint) {
+	case 2:
+	case 14:
+		MarksHighlightEnd = End;
+		break;
+	case 5:
+		ContainersHighlightEnd = End;
+		SlotHighlightEnd = End;
+		break;
+	case 9:
+		ContainersHighlightEnd = End;
+		break;
+	default:
+		break;
+	}
+}
+
+void patella::THelp::StartMarksHighlight()
+{
+	MarksHighlightEnd = GetMilliseconds() + 10000;
+}
+
+namespace {
+// Whether a highlight is still on; its end is cleared once it has passed.
+bool HighlightRunning(int &End)
+{
+	if (End == 0)
+		return false;
+	if (GetMilliseconds() <= End)
+		return true;
+	End = 0;
+	return false;
+}
+} // namespace
+
+bool patella::THelp::IsMarksHighlighted()
+{
+	return HighlightRunning(MarksHighlightEnd);
+}
+
+bool patella::THelp::IsContainersHighlighted()
+{
+	return HighlightRunning(ContainersHighlightEnd);
+}
+
+bool patella::THelp::IsSlotHighlighted()
+{
+	return HighlightRunning(SlotHighlightEnd);
+}
+
+void patella::THelp::StartTutorialAction(int Hint)
+{
+	switch (Hint) {
+	case 3:
+		QuestsButtonHighlightEnd = GetMilliseconds() + 30000;
+		break;
+	case 7:
+		BattleHighlightEnd = GetMilliseconds() + 10000;
+		break;
+	case 18:
+		ChaseButtonHighlightEnd = GetMilliseconds() + 10000;
+		break;
+	case 19:
+		StatusBarsHighlightEnd = GetMilliseconds() + 10000;
+		break;
+	default:
+		break;
+	}
+}
+
+bool patella::THelp::IsQuestsButtonHighlighted()
+{
+	return HighlightRunning(QuestsButtonHighlightEnd);
+}
+
+bool patella::THelp::IsBattleHighlighted()
+{
+	return HighlightRunning(BattleHighlightEnd);
+}
+
+bool patella::THelp::IsChaseButtonHighlighted()
+{
+	return HighlightRunning(ChaseButtonHighlightEnd);
+}
+
+bool patella::THelp::IsStatusBarsHighlighted()
+{
+	return HighlightRunning(StatusBarsHighlightEnd);
+}
+
+// Unknown numbers have 8.60's own words.
+const char *patella::THelp::GetTutorialHintTitle(int Hint)
+{
+	return In(Hint, 1, TUTORIALHINTS) ? buildtexts::TutorialHintTitles[Hint - 1] : "Unknown Tutorial Hint";
+}
+
+const char *patella::THelp::GetTutorialHintText(int Hint)
+{
+	return In(Hint, 1, TUTORIALHINTS) ? buildtexts::TutorialHintTexts[Hint - 1] : "Unknown tutorial hint";
+}
+
+// The next event help to show, 0 if none. Patella-Plus: none in 8.60, which has no event help (its tutorial hints come
+// from the server) and drew over the hint button's pictures (skins 61-64) in its Tibia.pic.
 int patella::THelp::GetEventHelp()
 {
-	if (EventHelps.empty())
+	if (EventHelps.empty() || !patella::HasEventHelp(Preferences().GetClientVersion()))
 		return HINT_NONE;
 	return EventHelps.front();
 }
@@ -112,7 +221,7 @@ const char *patella::THelp::GetText(int Handle)
 		TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpInformationButtons800);
 		break;
 	case HELP_COMBAT_CONTROLS_LARGE:
-		if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800)
+		if (patella::UsesInterface800(Preferences().GetClientVersion()))
 			TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpCombatControls800, int{SKIN_OFFENSIVE_BUTTON_UP}, int{SKIN_BALANCED_BUTTON_UP}, int{SKIN_DEFENSIVE_BUTTON_UP}, int{SKIN_STAND_BUTTON_UP}, int{SKIN_CHASE_BUTTON_UP}, int{SKIN_SECURE_BUTTON_UP}, int{SKIN_SECURE_BUTTON_DOWN});
 		else
 			TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpCombatControlsLarge, int{SKIN_OFFENSIVE_BUTTON_UP}, int{SKIN_BALANCED_BUTTON_UP}, int{SKIN_DEFENSIVE_BUTTON_UP}, int{SKIN_STAND_BUTTON_UP}, int{SKIN_CHASE_BUTTON_UP}, int{SKIN_SECURE_BUTTON_UP}, int{SKIN_SECURE_BUTTON_DOWN});
@@ -137,6 +246,9 @@ const char *patella::THelp::GetText(int Handle)
 		break;
 	case HELP_TRADE:
 		TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpTrade);
+		break;
+	case HELP_NPC_TRADE: // Patella-Plus: 8.60's
+		TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpNpcTrade);
 		break;
 	case HELP_CONSOLE:
 		TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpConsole, int{SKIN_SAY_BUTTON_UP}, int{SKIN_WHISPER_BUTTON_UP}, int{SKIN_YELL_BUTTON_UP});
@@ -198,10 +310,12 @@ const char *patella::THelp::GetText(int Handle)
 	return HelpText;
 }
 
-// Queues an event help that was not shown before.
+// Queues an event help that was not shown before. Patella-Plus: not in 8.60 (GetEventHelp), which leaves it unknown.
 void patella::THelp::AddEventHelp(int Number)
 {
 	PATELLA_ASSERT_VALUES(In(Number,1,EVENTHELPS), Number);
+	if (!patella::HasEventHelp(Preferences().GetClientVersion()))
+		return;
 	if (!Preferences().IsKnownHint(Number)) {
 		Preferences().AddKnownHint(Number);
 		EventHelps.push_back(Number);

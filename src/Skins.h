@@ -11,7 +11,7 @@
 #include <memory>
 
 // Number of skin entries; the terminator of the table in TSkins::Init.
-inline constexpr int LASTSKIN = 263; // Patella-Plus: 262 with 8.00's drowning icon
+inline constexpr int LASTSKIN = 303; // Patella-Plus: 262 with 8.00's drowning icon, 263-302 8.60's
 
 // One rectangle in the GUI picture.
 struct TSkin {
@@ -332,7 +332,61 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	SKIN_PROGRESS_FILLED_MIDDLE = 260,
 	SKIN_PROGRESS_FILLED_RIGHT = 261,
 	SKIN_STATE_DROWNING = 262, // Patella-Plus: 8.00's, in 8.00's Tibia.pic only (picture 4, below the skulls)
+	// Patella-Plus: 8.60's new rectangles (Tibia.exe 8.60 FUN_00519550, its numbers in the comments), in 8.60's
+	// Tibia.pic only (patella::HasSkins860). 8.60's own numbers differ from 61 on; Patella's stay.
+	SKIN_STATE_FREEZING = 263,     // 243
+	SKIN_STATE_DAZZLED = 264,      // 244
+	SKIN_STATE_CURSED = 265,       // 245
+	SKIN_STATE_STRENGTHENED = 266, // 251
+	SKIN_STATE_PZ_BLOCKED = 267,   // 253, in place of the swords
+	SKIN_STATE_IN_PZ = 268,        // 254
+	SKIN_STATE_SKULL_5 = 269,      // 259
+	SKIN_STATE_GUILD_WAR = 270,    // 260, the player has a war emblem
+	SKIN_BATTLE_SKULL_5 = 271,     // 265
+	SKIN_MAP_SKULL_5 = 272,        // 270
+	SKIN_BATTLE_SHIELD_5 = 273,    // 275-278: party shields 5-8, 9 and 10 the pictures of 7 and 8
+	SKIN_BATTLE_SHIELD_6 = 274,
+	SKIN_BATTLE_SHIELD_7 = 275,
+	SKIN_BATTLE_SHIELD_8 = 276,
+	SKIN_MAP_SHIELD_5 = 277, // 283-286
+	SKIN_MAP_SHIELD_6 = 278,
+	SKIN_MAP_SHIELD_7 = 279,
+	SKIN_MAP_SHIELD_8 = 280,
+	SKIN_BATTLE_WAR_EMBLEM_1 = 281, // 287-289: guild war emblems 1-3
+	SKIN_BATTLE_WAR_EMBLEM_2 = 282,
+	SKIN_BATTLE_WAR_EMBLEM_3 = 283,
+	SKIN_MAP_WAR_EMBLEM_1 = 284, // 290-292
+	SKIN_MAP_WAR_EMBLEM_2 = 285,
+	SKIN_MAP_WAR_EMBLEM_3 = 286,
+	SKIN_PREVIOUS_OUTFIT_BUTTON_UP = 287, // 70, 71: the outfit dialog's "Previous outfit"
+	SKIN_PREVIOUS_OUTFIT_BUTTON_DOWN = 288,
+	SKIN_NEXT_OUTFIT_BUTTON_UP = 289, // 72, 73: "Next outfit"
+	SKIN_NEXT_OUTFIT_BUTTON_DOWN = 290,
+	SKIN_MARK_HIGHLIGHT = 291,             // 94: behind every automap mark, blinking, after tutorial hints 2 and 14
+	SKIN_SLOT_HIGHLIGHT = 292,             // 135: over the slot of SKIN_EMPTY_SLOT_4, blinking, after tutorial hint 5
+	SKIN_TABS_RIGHT_BUTTON_UNREAD = 293,   // 213: a channel to the right has unread text
+	SKIN_TABS_RIGHT_BUTTON_FLASHING = 294, // 214: and its text is new (the tab flashes)
+	SKIN_TABS_LEFT_BUTTON_UNREAD = 295,    // 217
+	SKIN_TABS_LEFT_BUTTON_FLASHING = 296,  // 218
+	// 88-93: the automap marks 14-19, which 8.60 draws as 74 plus the mark's type (FUN_0042ea20, the mark dialog
+	// FUN_00490700).
+	SKIN_MARK_14 = 297,
+	SKIN_MARK_15 = 298,
+	SKIN_MARK_16 = 299,
+	SKIN_MARK_17 = 300,
+	SKIN_MARK_18 = 301,
+	SKIN_MARK_19 = 302,
 };
+
+// Patella-Plus: the skin of an automap mark's type, SKIN_MARK_0 plus it, 8.60's types 14-19 from SKIN_MARK_14 on.
+// Without 8.60's skins (Skins860 false, an automap file 8.60 wrote) those are drawn as type 9, the type 8.60 takes
+// for one out of its range (Tibia.exe 8.60 FUN_004dd540).
+[[nodiscard]] constexpr int MarkSkin(int Type, bool Skins860)
+{
+	if (Type >= 14 && Type <= 19)
+		return Skins860 ? SKIN_MARK_14 + Type - 14 : SKIN_MARK_9;
+	return SKIN_MARK_0 + Type;
+}
 
 // --- Skin properties ------------------------------------------------------
 
@@ -855,7 +909,7 @@ struct TSkinProperties {
 	TRect EditMarkDialogDescriptionLabel; // the mark dialog's labels and text
 	TRect EditMarkDialogDescription;
 	TRect EditMarkDialogTypeLabel;
-	std::array<TGUIPoint, 14> EditMarkDialogTypeButtons;
+	std::array<TGUIPoint, 20> EditMarkDialogTypeButtons; // Patella-Plus: 14-19 8.60's
 	TOptionsDialogProperties OptionsDialog;
 	int GeneralOptionsDialogWidth;
 	int GeneralOptionsDialogHeight;

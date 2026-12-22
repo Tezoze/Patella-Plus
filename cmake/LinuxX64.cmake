@@ -83,6 +83,9 @@ set(patella_linux_client_sources
 	"${PROJECT_SOURCE_DIR}/src/platform/DataLocationLinux.cpp"
 	"${PROJECT_SOURCE_DIR}/src/platform/EntryLinux.cpp"
 	"${PROJECT_SOURCE_DIR}/src/platform/WindowIconLinux.cpp"
+	# 8.60's system information in its login packet (SendLogin).
+	"${PROJECT_SOURCE_DIR}/src/platform/SystemInformation.cpp"
+	"${PROJECT_SOURCE_DIR}/src/platform/SystemInformationLinux.cpp"
 	"${PROJECT_BINARY_DIR}/EmbeddedCursors.cpp")
 
 # The compile settings of the client's target.

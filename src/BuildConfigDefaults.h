@@ -142,17 +142,25 @@ inline constexpr std::optional<bool> OptionLevelBar = optional;                 
 inline constexpr std::optional<bool> OptionMagLevelBar = optional;              // (true)
 inline constexpr std::optional<std::array<bool, 7>> OptionSkillBars = optional; // (all true)
 inline constexpr std::optional<bool> OptionStaminaBar = optional;               // (true) Patella-Plus: 8.00's stamina bar
+inline constexpr std::optional<bool> OptionExperienceBar = optional;            // (true) Patella-Plus: 8.60's experience bar
 inline constexpr std::optional<bool> OptionLevelsInConsole = optional;          // (true) Patella-Plus: 8.00's speaker levels
 inline constexpr std::optional<int> OptionAmbientLight = optional;              // (32) Patella-Plus: 8.00's ambient light, 0-128
 // The VIP list's menu: "Hide offline VIPs".
 inline constexpr std::optional<bool> OptionBuddyHideOffline = optional; // (false)
+// Patella-Plus: the menu of 8.60's NPC trade window: the sort orders to buy (0 name, 1 price, 2 weight) and to sell
+// (0 name, 1 price, 2 amount), "Buy with backpacks", "Ignore capacity", "Sell equipped".
+inline constexpr std::optional<int> OptionSortOrderBuy = optional;      // (0)
+inline constexpr std::optional<int> OptionSortOrderSell = optional;     // (2)
+inline constexpr std::optional<bool> OptionBuyWithBackpacks = optional; // (false)
+inline constexpr std::optional<bool> OptionIgnoreCapacity = optional;   // (false)
+inline constexpr std::optional<bool> OptionSellEquipped = optional;     // (false)
 // Only in Patella.ini, no control (Patella-Plus): WalkFrameTime, the shortest time in milliseconds a walking creature
 // shows each frame of its walk, 0 to 1000. 0 is the original: a step changes the frame every 8 pixels, however fast, so a
 // very fast creature's legs flicker. With a value, a creature whose frames would change sooner changes them every
 // WalkFrameTime instead; a slower one looks as before. 60 calms the fastest walkers down a little.
 inline constexpr std::optional<int> OptionWalkFrameTime = optional; // (0)
-// The login dialog's client version (Patella-Plus): 772 or 800, the protocol spoken and the data files read (data/772,
-// data/800). Forced, the dialog has no version button.
+// The login dialog's client version (Patella-Plus): 772, 800 or 860, the protocol spoken and the data files read
+// (data/772, data/800, data/860). Forced, the dialog has no version button.
 inline constexpr std::optional<int> OptionClientVersion = optional; // (772)
 
 } // namespace patella::buildconfig

@@ -192,6 +192,14 @@ public:
 	TSkillsWindowBody *SkillsWindow; // its ContextMenu points back
 };
 
+// Patella-Plus: the menu of 8.60's NPC trade window's list (Tibia.exe 8.60 FUN_004556e0): the other two sort orders of
+// the shown mode and its options, without those a developer fixed (BuildConfig.h). A choice fills the list again.
+class TNpcTradeContextMenu : public TContextMenu {
+public:
+	TNpcTradeContextMenu(bool Buy, int x, int y, int ParentWidth, int ParentHeight);
+	void HandleEvent(int Event) override;
+};
+
 // The skill window's side of the link between it and its menu, defined in ContentWindows.cpp where TSkillsWindowBody is
 // complete, so that ContextMenus.cpp does not include ContentWindows.h (the content windows make the menus, the menus
 // call back into them: the two modules would be a cycle). The menu's constructor and destructor set and clear the

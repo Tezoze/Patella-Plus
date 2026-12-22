@@ -1,5 +1,6 @@
 // ClientVersion.h (Patella-Plus, not in the original): the protocol versions the client speaks, chosen in the login
-// dialog (Patella.ini's ClientVersion), and the folder of each one's Tibia.dat, Tibia.spr and Tibia.pic.
+// dialog (Patella.ini's ClientVersion), the folder of each one's Tibia.dat, Tibia.spr and Tibia.pic, and what each
+// version has that 7.72 does not. Code branches on these, not on a version number.
 
 #pragma once
 
@@ -9,9 +10,10 @@ namespace patella {
 
 inline constexpr int CLIENT_VERSION_772 = 772;
 inline constexpr int CLIENT_VERSION_800 = 800;
+inline constexpr int CLIENT_VERSION_860 = 860;
 
 // Every version, in the login dialog's order; the first is the default.
-inline constexpr std::array<int, 2> ClientVersions{CLIENT_VERSION_772, CLIENT_VERSION_800};
+inline constexpr std::array<int, 3> ClientVersions{CLIENT_VERSION_772, CLIENT_VERSION_800, CLIENT_VERSION_860};
 
 [[nodiscard]] constexpr bool IsClientVersion(int Version)
 {
@@ -21,17 +23,131 @@ inline constexpr std::array<int, 2> ClientVersions{CLIENT_VERSION_772, CLIENT_VE
 	return false;
 }
 
-// The folder of a version's data files, relative to the client's data folder: data/772, data/800. Without it (or
-// without Tibia.dat in it) the files are the data folder's own, as before.
+// The folder of a version's data files, relative to the client's data folder: data/772, data/800, data/860. Without
+// it (or without Tibia.dat in it) the files are the data folder's own, as before.
 [[nodiscard]] constexpr const char *GameDataFolder(int Version)
 {
-	return Version == CLIENT_VERSION_800 ? "data/800" : "data/772";
+	switch (Version) {
+	case CLIENT_VERSION_860:
+		return "data/860";
+	case CLIENT_VERSION_800:
+		return "data/800";
+	default:
+		return "data/772";
+	}
 }
 
 // The version's name as the login dialog shows it.
 [[nodiscard]] constexpr const char *ClientVersionName(int Version)
 {
-	return Version == CLIENT_VERSION_800 ? "8.00" : "7.72";
+	switch (Version) {
+	case CLIENT_VERSION_860:
+		return "8.60";
+	case CLIENT_VERSION_800:
+		return "8.00";
+	default:
+		return "7.72";
+	}
 }
+
+// --- Since 8.00 (rea-out/notes/800-*.md) ---------------------------------------------------------------------------
+
+// Outfit addons: a byte after an outfit's colours, the outfit dialog's list with names and addon boxes (0xc8, 0xd3).
+[[nodiscard]] constexpr bool HasAddons(int Version) { return Version >= CLIENT_VERSION_800; }
+// Stamina in the player's statistics (0xa0) and its bar in the skills window.
+[[nodiscard]] constexpr bool HasStamina(int Version) { return Version >= CLIENT_VERSION_800; }
+// The speaker's level after the name in talk (0xaa), shown in the console.
+[[nodiscard]] constexpr bool HasSpeakerLevel(int Version) { return Version >= CLIENT_VERSION_800; }
+// The player's states are a word (0xa2), bit 8 drowning.
+[[nodiscard]] constexpr bool HasStateWord(int Version) { return Version >= CLIENT_VERSION_800; }
+// The date after the writer of a text (0x96).
+[[nodiscard]] constexpr bool HasWritingDate(int Version) { return Version >= CLIENT_VERSION_800; }
+// The quest log and its quest lines (0xf0, 0xf1), with the Quests button.
+[[nodiscard]] constexpr bool HasQuestLog(int Version) { return Version >= CLIENT_VERSION_800; }
+// The death packet (0x28) and its "You are dead" dialog.
+[[nodiscard]] constexpr bool HasDeathDialog(int Version) { return Version >= CLIENT_VERSION_800; }
+// The data byte of an opened container's own object (0x6e).
+[[nodiscard]] constexpr bool HasContainerObjectData(int Version) { return Version >= CLIENT_VERSION_800; }
+// The login dialog after a login error, the character list after a game error.
+[[nodiscard]] constexpr bool ReopensLoginDialogs(int Version) { return Version >= CLIENT_VERSION_800; }
+// Hotkeys that use an object.
+[[nodiscard]] constexpr bool HasObjectHotkeys(int Version) { return Version >= CLIENT_VERSION_800; }
+// The "Set ambient light" option.
+[[nodiscard]] constexpr bool HasAmbientLight(int Version) { return Version >= CLIENT_VERSION_800; }
+// Liquids numbered as 8.00 does (Objects.cpp's LiquidColor800).
+[[nodiscard]] constexpr bool HasNewLiquids(int Version) { return Version >= CLIENT_VERSION_800; }
+// One data byte after an object's type however many of CUMULATIVE, LIQUIDPOOL and LIQUIDCONTAINER it has.
+[[nodiscard]] constexpr bool HasOneObjectDataByte(int Version) { return Version >= CLIENT_VERSION_800; }
+// Tibia.dat refuses an entry of more than 0x4000 sprites.
+[[nodiscard]] constexpr bool HasSpriteLimit(int Version) { return Version >= CLIENT_VERSION_800; }
+// An object hotkey or rune can be used on a player too.
+[[nodiscard]] constexpr bool UsesObjectsOnPlayers(int Version) { return Version >= CLIENT_VERSION_800; }
+// The texts, dialog layouts and options that 8.00 changed (the option dialogs, help texts, messages).
+[[nodiscard]] constexpr bool UsesInterface800(int Version) { return Version >= CLIENT_VERSION_800; }
+
+// --- Only 8.00 ------------------------------------------------------------------------------------------------------
+
+// Tibia.dat's charges flag at 8, every later flag one higher; charged objects carry a data byte and show their count.
+[[nodiscard]] constexpr bool HasChargesFlag(int Version) { return Version == CLIENT_VERSION_800; }
+
+// --- Since 8.60 (rea-out/notes/860-*.md) ---------------------------------------------------------------------------
+
+// An Adler-32 checksum after every packet's length, both ways.
+[[nodiscard]] constexpr bool HasChecksum(int Version) { return Version >= CLIENT_VERSION_860; }
+// The account is a name (a string of up to 30 characters), not a number.
+[[nodiscard]] constexpr bool HasAccountNames(int Version) { return Version >= CLIENT_VERSION_860; }
+// The game server speaks first (0x1f: timestamp, random byte), the game login echoes it; the login carries the
+// system's information.
+[[nodiscard]] constexpr bool HasLoginChallenge(int Version) { return Version >= CLIENT_VERSION_860; }
+// The number of gamemaster right bytes (0x0b).
+[[nodiscard]] constexpr int GamemasterRights(int Version) { return Version >= CLIENT_VERSION_860 ? 20 : 32; }
+// A new creature's guild war emblem, every creature's unpassable byte (0x61, 0x62, 0x92), black skull, shields 5-10.
+[[nodiscard]] constexpr bool HasCreatureMarks860(int Version) { return Version >= CLIENT_VERSION_860; }
+// The stack position after the field in AddObject (0x6a).
+[[nodiscard]] constexpr bool HasAddObjectPosition(int Version) { return Version >= CLIENT_VERSION_860; }
+// Capacity a quad in hundredths of an ounce (0xa0).
+[[nodiscard]] constexpr bool HasCapacityHundredths(int Version) { return Version >= CLIENT_VERSION_860; }
+// The minutes of a full stamina bar.
+[[nodiscard]] constexpr int StaminaMinutes(int Version) { return Version >= CLIENT_VERSION_860 ? 2520 : 3360; }
+// Attack and follow carry a sequence number, cancel attack (0xa3) the creature.
+[[nodiscard]] constexpr bool HasAttackSequence(int Version) { return Version >= CLIENT_VERSION_860; }
+// 8.60's talk modes and text message classes, the NPCs channel (0xfffe), its close packet 0x9e.
+[[nodiscard]] constexpr bool UsesTalkModes860(int Version) { return Version >= CLIENT_VERSION_860; }
+// The NPC trade window (0x79-0x7c both ways).
+[[nodiscard]] constexpr bool HasNpcTrade(int Version) { return Version >= CLIENT_VERSION_860; }
+// Tutorial hints (0xdc).
+[[nodiscard]] constexpr bool HasTutorialHints(int Version) { return Version >= CLIENT_VERSION_860; }
+// Automap marks (0xdd).
+[[nodiscard]] constexpr bool HasAutomapMarks(int Version) { return Version >= CLIENT_VERSION_860; }
+// The "Report Offence" wizard (0xf2 sent) and the answer to a report (0xf2 received).
+[[nodiscard]] constexpr bool HasReportOffence(int Version) { return Version >= CLIENT_VERSION_860; }
+// Shared experience in the party menu (0xa8).
+[[nodiscard]] constexpr bool HasSharedExperience(int Version) { return Version >= CLIENT_VERSION_860; }
+// Tibia.dat's flag 31, "look through": no data, not the object looked at.
+[[nodiscard]] constexpr bool HasLookThroughFlag(int Version) { return Version >= CLIENT_VERSION_860; }
+// The refresh field request (0xc9); 8.60 has none.
+[[nodiscard]] constexpr bool HasRefreshField(int Version) { return Version < CLIENT_VERSION_860; }
+// The original's event help (the hints shown at events); 8.60 has none, its tutorial hints come from the server.
+[[nodiscard]] constexpr bool HasEventHelp(int Version) { return Version < CLIENT_VERSION_860; }
+// The channel the Tutor help joins.
+[[nodiscard]] constexpr int TutorChannel(int Version) { return Version >= CLIENT_VERSION_860 ? 9 : 7; }
+// The VIP edit dialog (icon, description, notify at login), kept in the client's settings.
+[[nodiscard]] constexpr bool HasVipEdit(int Version) { return Version >= CLIENT_VERSION_860; }
+// The experience bar in the skills window.
+[[nodiscard]] constexpr bool HasExperienceBar(int Version) { return Version >= CLIENT_VERSION_860; }
+// The outfit dialog's arrow buttons.
+[[nodiscard]] constexpr bool HasOutfitArrows(int Version) { return Version >= CLIENT_VERSION_860; }
+// 8.60's skin table: Tibia.pic's picture 4 with 8.60's new rectangles.
+[[nodiscard]] constexpr bool HasSkins860(int Version) { return Version >= CLIENT_VERSION_860; }
+// The automap mark types: 8.60's 20 (its Tibia.pic's mark pictures 14-19, the mark dialog's 20 buttons), else 14.
+[[nodiscard]] constexpr int AutomapMarkTypes(int Version) { return Version >= CLIENT_VERSION_860 ? 20 : 14; }
+// An automap point whose first object is no ground (BANK) is blocked, not only an empty one.
+[[nodiscard]] constexpr bool BlocksAutomapWithoutGround(int Version) { return Version >= CLIENT_VERSION_860; }
+// Only the first creature of a field can block it, and only when unpassable; another creature does not.
+[[nodiscard]] constexpr bool HasPassableCreatures(int Version) { return Version >= CLIENT_VERSION_860; }
+// Links in received talk and text messages, in sent talk and in copied text get the characters a link cannot have
+// replaced by '?', found by 8.60's link pattern (which the clipboard's link warning uses too); the console's account
+// data warning checks the password alone, not the account.
+[[nodiscard]] constexpr bool HasLinkMasking(int Version) { return Version >= CLIENT_VERSION_860; }
 
 } // namespace patella

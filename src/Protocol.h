@@ -60,6 +60,11 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	GAME_SEND_TURN_SOUTH = 0x71,
 	GAME_SEND_TURN_WEST = 0x72,
 	GAME_SEND_MOVE_OBJECT = 0x78,
+	// Patella-Plus: 8.60's NPC trade window (Tibia.exe 8.60 FUN_00405560, FUN_00405710, FUN_004058f0, FUN_00405ac0).
+	GAME_SEND_LOOK_IN_SHOP = 0x79,
+	GAME_SEND_PURCHASE = 0x7a,
+	GAME_SEND_SELL = 0x7b,
+	GAME_SEND_CLOSE_NPC_TRADE = 0x7c,
 	GAME_SEND_REQUEST_TRADE = 0x7d,
 	GAME_SEND_INSPECT_TRADE = 0x7e,
 	GAME_SEND_ACCEPT_TRADE = 0x7f,
@@ -81,6 +86,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	GAME_SEND_PROCESS_RULE_VIOLATION = 0x9b,
 	GAME_SEND_CLOSE_RULE_VIOLATION = 0x9c,
 	GAME_SEND_CANCEL_RULE_VIOLATION = 0x9d,
+	GAME_SEND_CLOSE_NPC_CHANNEL = 0x9e, // Patella-Plus: 8.60's, closing the NPCs tab (FUN_00408b90)
 	GAME_SEND_FIGHT_MODES = 0xa0,
 	GAME_SEND_ATTACK = 0xa1,
 	GAME_SEND_FOLLOW = 0xa2,
@@ -89,6 +95,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	GAME_SEND_REVOKE_PARTY_INVITATION = 0xa5,
 	GAME_SEND_PASS_PARTY_LEADERSHIP = 0xa6,
 	GAME_SEND_LEAVE_PARTY = 0xa7,
+	GAME_SEND_SHARED_EXPERIENCE = 0xa8, // Patella-Plus: 8.60's (FUN_0040a020)
 	GAME_SEND_OPEN_PRIVATE_CHANNEL = 0xaa,
 	GAME_SEND_INVITE_TO_PRIVATE_CHANNEL = 0xab,
 	GAME_SEND_EXCLUDE_FROM_PRIVATE_CHANNEL = 0xac,
@@ -105,6 +112,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	// Patella-Plus: 8.00's quest log requests.
 	GAME_SEND_REQUEST_QUEST_LOG = 0xf0,
 	GAME_SEND_REQUEST_QUEST_LINE = 0xf1,
+	GAME_SEND_REPORT_OFFENCE = 0xf2, // Patella-Plus: 8.60's Report Offence wizard (FUN_0040b720)
 };
 
 enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
@@ -115,6 +123,8 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	GAME_RECEIVE_MESSAGE = 0x15, // ReceiveGameMessage
 	GAME_RECEIVE_LOGIN_WAIT = 0x16,
 	GAME_RECEIVE_PING = 0x1e,
+	// Patella-Plus: 8.60's ReceiveChallenge, the server's first packet.
+	GAME_RECEIVE_CHALLENGE = 0x1f,
 	GAME_RECEIVE_DEATH = 0x28, // Patella-Plus: 8.00's "You are dead", no data
 	GAME_RECEIVE_MAP = 0x64,
 	GAME_RECEIVE_MAP_NORTH = 0x65,
@@ -133,6 +143,10 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	GAME_RECEIVE_CONTAINER_DELETE_OBJECT = 0x72,
 	GAME_RECEIVE_INVENTORY_OBJECT = 0x78,
 	GAME_RECEIVE_DELETE_INVENTORY_OBJECT = 0x79,
+	// Patella-Plus: 8.60's NPC trade window (Tibia.exe 8.60 FUN_0040f6a0, FUN_0040f900, FUN_0040fb60).
+	GAME_RECEIVE_NPC_TRADE_OPEN = 0x7a,
+	GAME_RECEIVE_NPC_TRADE_GOODS = 0x7b,
+	GAME_RECEIVE_NPC_TRADE_CLOSE = 0x7c,
 	GAME_RECEIVE_OWN_TRADE = 0x7d,
 	GAME_RECEIVE_COUNTER_TRADE = 0x7e,
 	GAME_RECEIVE_CLOSE_TRADE = 0x7f,
@@ -147,6 +161,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	GAME_RECEIVE_CREATURE_SPEED = 0x8f,
 	GAME_RECEIVE_CREATURE_SKULL = 0x90,
 	GAME_RECEIVE_CREATURE_SHIELD = 0x91,
+	GAME_RECEIVE_CREATURE_UNPASSABLE = 0x92, // Patella-Plus: 8.60's (FUN_00411770)
 	GAME_RECEIVE_EDIT_TEXT = 0x96,
 	GAME_RECEIVE_EDIT_HOUSE_TEXT = 0x97,
 	GAME_RECEIVE_PLAYER_STATS = 0xa0,
@@ -171,9 +186,12 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	GAME_RECEIVE_BUDDY = 0xd2,
 	GAME_RECEIVE_BUDDY_LOGIN = 0xd3,
 	GAME_RECEIVE_BUDDY_LOGOUT = 0xd4,
+	GAME_RECEIVE_TUTORIAL_HINT = 0xdc, // Patella-Plus: 8.60's (FUN_004145d0)
+	GAME_RECEIVE_AUTOMAP_MARK = 0xdd,  // Patella-Plus: 8.60's (FUN_00414780)
 	// Patella-Plus: 8.00's quest log and one quest line's missions.
 	GAME_RECEIVE_QUEST_LOG = 0xf0,
 	GAME_RECEIVE_QUEST_LINE = 0xf1,
+	GAME_RECEIVE_REPORT_ANSWER = 0xf2, // Patella-Plus: 8.60's answer to a Report Offence (FUN_00414d70)
 };
 
 enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants

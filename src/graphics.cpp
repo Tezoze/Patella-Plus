@@ -793,8 +793,9 @@ void patella::TGraphics::DrawObject(int Surface, int x, int y, int Size, TObject
 		const int Height = GetTextHeight(Font.FontNumber, Count);
 		PrintFormattedTextClipped(Surface, x - 1 + Size, y - Height - 1 + Size, Font, Count, Clip);
 	}
-	// Patella-Plus: 8.00's charges (a rune's), written in the top right corner (Tibia.exe 8.00 FUN_004a43c0).
-	if (ObjectTypes().GetObjectFlag(Obj.Type, CHARGES) && (Obj.Data > 1 || ShowCount)) {
+	// Patella-Plus: 8.00's charges (a rune's), written in the top right corner (Tibia.exe 8.00 FUN_004a43c0); 8.60 has
+	// none, its bit 31 is LOOKTHROUGH (Tibia.exe 8.60 FUN_004b5990 writes only the cumulative count).
+	if (ObjectTypes().GetObjectCharges(Obj.Type) && (Obj.Data > 1 || ShowCount)) {
 		TFixedString<4> Charges;
 		Charges.Format("{}", Obj.Data);
 		PrintFormattedTextClipped(Surface, x - 1 + Size, y + 1, Font, Charges, Clip);
