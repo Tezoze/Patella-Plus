@@ -226,6 +226,7 @@ static_assert(check::IsFileName(SettingsFolderName), "SettingsFolderName must be
 static_assert(check::IsFileName(DataFileName), "DataFileName must be 1 to 63 letters, digits, '.', '-' or '_', not starting with '.'");
 static_assert(check::IsFileName(SpriteFileName), "SpriteFileName must be 1 to 63 letters, digits, '.', '-' or '_', not starting with '.'");
 static_assert(check::IsFileName(PictureFileName), "PictureFileName must be 1 to 63 letters, digits, '.', '-' or '_', not starting with '.'");
+static_assert(check::IsFileName(ObjectTableFileName), "ObjectTableFileName must be 1 to 63 letters, digits, '.', '-' or '_', not starting with '.'");
 static_assert(check::IsFileNameOrEmpty(ImportFileName), "ImportFileName must be empty or 1 to 63 letters, digits, '.', '-' or '_', not starting with '.'");
 static_assert(std::string_view(SettingsFileName) != std::string_view(ImportFileName), "SettingsFileName and ImportFileName must differ");
 
@@ -237,8 +238,8 @@ static_assert(check::IsOption(OptionWalkFrameTime, 0, MaxWalkFrameTime), "Option
 static_assert(check::IsOption(OptionAmbientLight, 0, 128), "OptionAmbientLight: a forced value must be 0 to 128");
 static_assert(check::IsOption(OptionSortOrderBuy, 0, 2), "OptionSortOrderBuy: a forced value must be 0 (name), 1 (price) or 2 (weight)");
 static_assert(check::IsOption(OptionSortOrderSell, 0, 2), "OptionSortOrderSell: a forced value must be 0 (name), 1 (price) or 2 (amount)");
-static_assert(!OptionClientVersion.has_value() || *OptionClientVersion == 772 || *OptionClientVersion == 800 || *OptionClientVersion == 860,
-	"OptionClientVersion: a forced value must be 772, 800 or 860");
+static_assert(!OptionClientVersion.has_value() || *OptionClientVersion == 740 || *OptionClientVersion == 772 || *OptionClientVersion == 800 || *OptionClientVersion == 860,
+	"OptionClientVersion: a forced value must be 740, 772, 800 or 860");
 
 // An option the developer forced (the player cannot change it, and its control is not shown), and the value the client
 // uses: the forced one, else Value (the player's).

@@ -1367,6 +1367,7 @@ void patella::TGUI::InitControl(bool Gamemaster)
 		Graphics().Init(0xa00000);
 		SkinData().Init();
 		InitSkinProperties();
+		SetInventoryLayout(Preferences().GetClientVersion()); // Patella-Plus
 		::Network().Init(CallConnectionEstablished, CallReceivePackets, CallConnectionClosed);
 		::Communication().Init();
 		GUI().InitHotkeys();

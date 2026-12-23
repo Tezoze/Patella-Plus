@@ -211,6 +211,8 @@ public:
 	void Exit();
 
 private:
+	void LoadTable(const char *FileName); // Patella-Plus
+
 	// The four tables own their arrays (std::unique_ptr; the entries' Sprites stay raw, freed by Release).
 	std::unique_ptr<array<TProperties>> MissileProperties;
 	std::unique_ptr<array<TProperties>> EffectProperties;

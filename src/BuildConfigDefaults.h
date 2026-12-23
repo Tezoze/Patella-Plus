@@ -88,6 +88,8 @@ inline constexpr const char *SettingsFolderName = "patella";
 inline constexpr const char *DataFileName = "Tibia.dat";
 inline constexpr const char *SpriteFileName = "Tibia.spr";
 inline constexpr const char *PictureFileName = "Tibia.pic";
+// Patella-Plus: beside them in data/740, the server's object numbers for a Tibia.dat that has others (TObjectTypes::LoadTable).
+inline constexpr const char *ObjectTableFileName = "Objects.tbl";
 
 // The original's options file, read once when the settings file has no options (it is never written). Empty: none is read.
 inline constexpr const char *ImportFileName = "Tibia.cfg";
@@ -159,8 +161,8 @@ inline constexpr std::optional<bool> OptionSellEquipped = optional;     // (fals
 // very fast creature's legs flicker. With a value, a creature whose frames would change sooner changes them every
 // WalkFrameTime instead; a slower one looks as before. 60 calms the fastest walkers down a little.
 inline constexpr std::optional<int> OptionWalkFrameTime = optional; // (0)
-// The login dialog's client version (Patella-Plus): 772, 800 or 860, the protocol spoken and the data files read
-// (data/772, data/800, data/860). Forced, the dialog has no version button.
+// The login dialog's client version (Patella-Plus): 740, 772, 800 or 860, the protocol spoken and the data files read
+// (data/740, data/772, data/800, data/860). Forced, the dialog has no version button.
 inline constexpr std::optional<int> OptionClientVersion = optional; // (772)
 
 } // namespace patella::buildconfig

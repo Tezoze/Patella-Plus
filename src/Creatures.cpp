@@ -864,24 +864,33 @@ const char *patella::TPlayerState::GetSkillName(int SkillNumber)
 	}
 }
 
-// No check for a missing player creature.
+// Patella-Plus: PK_NONE and PARTY_NONE without a player creature. There is none from packet 0x0a, which opens the game's
+// windows, until the map that holds it, which can come in a later packet with a redraw in between; the original had no
+// check here and crashed then.
+int patella::TPlayerState::GetSkull() const
+{
+	const TCreature *Player = Creatures.GetCreature(GetID());
+	return Player != nullptr ? static_cast<int>(Player->PKFlag) : static_cast<int>(PK_NONE);
+}
+
 bool patella::TPlayerState::HasSkull() const
 {
-	return Creatures.GetCreature(GetID())->PKFlag != PK_NONE;
+	return GetSkull() != PK_NONE;
 }
 
 // Party flag 1, 3 or 4; ContextMenus.cpp offers "Leave Party" then. Patella-Plus: in 8.60 also 5-10, its shared
 // experience shields (Tibia.exe 8.60 FUN_0045fc80).
 bool patella::TPlayerState::IsInParty() const
 {
-	const int Shield = Creatures.GetCreature(GetID())->PARTYFlag;
+	const int Shield = GetPartyFlag();
 	return Shield == PARTY_LEADER || Shield == PARTY_MEMBER || Shield == PARTY_INVITER
 		|| (patella::HasCreatureMarks860(Preferences().GetClientVersion()) && In(Shield, 5, 10));
 }
 
 int patella::TPlayerState::GetPartyFlag() const
 {
-	return Creatures.GetCreature(GetID())->PARTYFlag;
+	const TCreature *Player = Creatures.GetCreature(GetID());
+	return Player != nullptr ? static_cast<int>(Player->PARTYFlag) : static_cast<int>(PARTY_NONE);
 }
 
 // Patella-Plus: 8.60's experience counter (Tibia.exe 8.60 FUN_0045d980): a gain goes into its minute's slot, which a
@@ -921,14 +930,14 @@ void patella::TPlayerState::ResetExperienceCounter()
 // FUN_0045faf0). 7.72 and 8.00 have no shield above 4.
 bool patella::TPlayerState::IsPartyLeader() const
 {
-	const int Shield = Creatures.GetCreature(GetID())->PARTYFlag;
+	const int Shield = GetPartyFlag();
 	return Shield == PARTY_INVITER || Shield == PARTY_LEADER || Shield == 6 || Shield == 8 || Shield == 10;
 }
 
 // Patella-Plus: 8.60's party with the shared experience on, active or not: shield 5-10 (Tibia.exe 8.60 FUN_0045fe30).
 bool patella::TPlayerState::IsSharingExperience() const
 {
-	return In(Creatures.GetCreature(GetID())->PARTYFlag, 5, 10);
+	return In(GetPartyFlag(), 5, 10);
 }
 
 // --- The battle list -------------------------------------------------------

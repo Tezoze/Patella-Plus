@@ -198,11 +198,11 @@ private:
 			return std::nullopt;
 		}
 	}
-	// Tibia.dat, Tibia.spr or Tibia.pic (BuildConfig.h's names), the files of a client version.
+	// Tibia.dat, Tibia.spr, Tibia.pic or Objects.tbl (BuildConfig.h's names), the files of a client version.
 	[[nodiscard]] static bool IsGameDataName(std::string_view Name)
 	{
 		return SameNameNoCase<char>(Name, patella::buildconfig::DataFileName) || SameNameNoCase<char>(Name, patella::buildconfig::SpriteFileName)
-			|| SameNameNoCase<char>(Name, patella::buildconfig::PictureFileName);
+			|| SameNameNoCase<char>(Name, patella::buildconfig::PictureFileName) || SameNameNoCase<char>(Name, patella::buildconfig::ObjectTableFileName);
 	}
 };
 

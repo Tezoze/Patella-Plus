@@ -444,15 +444,18 @@ bool TPreferences::HasGameData(int Version)
 }
 
 // Patella-Plus, not in the original: Tibia.dat, Tibia.spr and Tibia.pic from the version's folder (data/772, data/800)
-// where it has Tibia.dat, else from the data folder as before. True where the version's folder was taken.
+// where it has Tibia.dat, else from the data folder as before. True where the version's folder was taken; 7.40's needs
+// its object table too.
 bool TPreferences::SelectGameData()
 {
 	const int Version = GetClientVersion();
 	const char *Folder = patella::GameDataFolder(Version);
-	if (FileSystem.SetGameDataFolder(Folder)) {
+	if (FileSystem.SetGameDataFolder(Folder)
+		&& (!patella::HasObjectTable(Version) || FileSystem.Exists(patella::buildconfig::ObjectTableFileName))) {
 		patella::log::Info("client version {}: data files from {}", Version, Folder);
 		return true;
 	}
+	FileSystem.SetGameDataFolder(nullptr);
 	patella::log::Info("client version {}: no {} with {}; the data folder's files", Version, Folder, patella::buildconfig::DataFileName);
 	return false;
 }

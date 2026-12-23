@@ -158,9 +158,11 @@ TContentWindow *CreateSmallInventoryWindow(TWindow *Receiver)
 	TCapacityLabel *Capacity = new TCapacityLabel;
 	Window->InsertChild(Capacity);
 	Window->SetChildArea(Capacity, SkinProperties().SmallInventoryCapacity);
-	TSoulLabel *Soul = new TSoulLabel;
-	Window->InsertChild(Soul);
-	Window->SetChildArea(Soul, SkinProperties().SmallInventorySoul);
+	if (patella::HasSoulPoints(Preferences().GetClientVersion())) { // Patella-Plus: 7.40 has none
+		TSoulLabel *Soul = new TSoulLabel;
+		Window->InsertChild(Soul);
+		Window->SetChildArea(Soul, SkinProperties().SmallInventorySoul);
+	}
 	TPlayerStates *States = new TPlayerStates(false);
 	Window->InsertChild(States);
 	Window->SetChildArea(States, SkinProperties().SmallInventoryStates);
@@ -746,11 +748,15 @@ void TSoulLabel::Draw(int Surface, int x, int y)
 // --- TPlayerStates ----------------------------------------------------------------
 
 // The small row has a background (skin 100) with a right edge
-// (101).
+// (101). Patella-Plus: 7.40's box has none of its own, it is on
+// TInventoryView's or on the small inventory's drop area.
 TPlayerStates::TPlayerStates(bool islarge)
 {
 	IsLarge = islarge;
-	if (!islarge) {
+	IsBox = patella::HasStatesBox(Preferences().GetClientVersion());
+	if (IsBox) {
+		MaxIcons = 6;
+	} else if (!islarge) {
 		MaxIcons = 9;
 		DrawingListLength = 2;
 		DrawingList.reset(new TDrawing[2]);
@@ -766,21 +772,40 @@ TPlayerStates::TPlayerStates(bool islarge)
 	}
 }
 
-// The icons side by side, PlayerStates.IconDistance pixels apart.
+// The Position'th icon's place: side by side, PlayerStates.IconDistance pixels
+// apart. Patella-Plus: in 7.40's box up to three in one row, four in two rows of
+// two, five and six in two rows of three, each row and the rows together centred
+// (Tibia.exe 7.40 FUN_0040e250).
+TGUIPoint TPlayerStates::GetIconPosition(int Position) const
+{
+	const TPlayerStatesProperties &Layout = SkinProperties().PlayerStates;
+	TGUIPoint Result;
+	if (IsBox) {
+		const int Icons = GetNumberOfIcons();
+		PATELLA_ASSERT_VALUES(In(Position,0,Icons-1), Position, Icons);
+		const int Rows = Icons < 4 ? 1 : 2;
+		const int IconsPerRow = Icons < 4 ? Icons : Icons == 4 ? 2
+															   : 3;
+		const int Row = Position / IconsPerRow;
+		const int IconsInRow = Row == Rows - 1 ? Icons - Row * IconsPerRow : IconsPerRow;
+		Result.x = Layout.Box.x + (Layout.Box.width - Layout.BoxIconDistance * IconsInRow) / 2
+			+ Layout.BoxIconDistance * (Position % IconsPerRow);
+		Result.y = Layout.Box.y + (Layout.Box.height - Layout.BoxIconDistance * Rows) / 2 + Layout.BoxIconDistance * Row;
+	} else {
+		Result.x = Layout.IconDistance * Position + (IsLarge ? Layout.LargeRow.x : Layout.SmallRow.x);
+		Result.y = IsLarge ? Layout.LargeRow.y : Layout.SmallRow.y;
+	}
+	return Result;
+}
+
 void TPlayerStates::Draw(int Surface, int x, int y)
 {
 	TComponent::Draw(Surface, x, y);
 	const int Icons = GetNumberOfIcons();
 	for (int i = 0; i < Icons; i++) {
-		int destx = SkinProperties().PlayerStates.IconDistance * i;
-		int desty;
-		if (IsLarge) {
-			destx += SkinProperties().PlayerStates.LargeRow.x;
-			desty = SkinProperties().PlayerStates.LargeRow.y;
-		} else {
-			destx += SkinProperties().PlayerStates.SmallRow.x;
-			desty = SkinProperties().PlayerStates.SmallRow.y;
-		}
+		const TGUIPoint Icon = GetIconPosition(i);
+		const int destx = Icon.x;
+		const int desty = Icon.y;
 		const int Skin = GetIcon(i);
 		PATELLA_ASSERT_VALUES(x+destx>=0, x+destx);
 		PATELLA_ASSERT_VALUES(y+desty>=0, y+desty);
@@ -788,6 +813,17 @@ void TPlayerStates::Draw(int Surface, int x, int y)
 			DrawSkin(Surface, x + destx, y + desty, Skins()[Skin].width, Skins()[Skin].height, Skin, 0, 0);
 	}
 }
+
+namespace {
+
+// Patella-Plus: 8.60's guild war emblem of the player; none before the map that holds the player.
+bool HasWarEmblem()
+{
+	const TCreature *Player = Creatures().GetCreature(PlayerState().GetID());
+	return Player != nullptr && Player->WarEmblem != 0;
+}
+
+} // namespace
 
 int TPlayerStates::GetNumberOfIcons() const
 {
@@ -826,7 +862,7 @@ int TPlayerStates::GetNumberOfIcons() const
 			Count++;
 		if (PlayerState().IsInPZ())
 			Count++;
-		if (Creatures().GetCreature(PlayerState().GetID())->WarEmblem != 0)
+		if (HasWarEmblem())
 			Count++;
 	}
 	if (Count > MaxIcons)
@@ -919,16 +955,10 @@ void TPlayerStates::MouseHover(int x, int y)
 int TPlayerStates::GetIconAt(int x, int y) const
 {
 	const int Icons = GetNumberOfIcons();
+	const int Distance = IsBox ? SkinProperties().PlayerStates.BoxIconDistance : SkinProperties().PlayerStates.IconDistance;
 	for (int i = 0; i < Icons; i++) {
-		int IconX = SkinProperties().PlayerStates.SmallRow.x;
-		int IconY = SkinProperties().PlayerStates.SmallRow.y;
-		if (IsLarge) {
-			IconX = SkinProperties().PlayerStates.LargeRow.x;
-			IconY = SkinProperties().PlayerStates.LargeRow.y;
-		}
-		IconX = SkinProperties().PlayerStates.IconDistance * i + IconX;
-		if (IconX <= x && x <= IconX + SkinProperties().PlayerStates.IconDistance && IconY <= y
-			&& y <= IconY + SkinProperties().PlayerStates.IconDistance)
+		const TGUIPoint Icon = GetIconPosition(i);
+		if (Icon.x <= x && x <= Icon.x + Distance && Icon.y <= y && y <= Icon.y + Distance)
 			return i;
 	}
 	return -1;
@@ -983,7 +1013,7 @@ int TPlayerStates::GetIcon(int Position)
 			}
 			break;
 		case 4:
-			switch (Creatures().GetCreature(PlayerState().GetID())->PKFlag) {
+			switch (PlayerState().GetSkull()) {
 			case PK_YELLOW:
 				Found++;
 				Skin = SKIN_STATE_SKULL_1;
@@ -1077,7 +1107,7 @@ int TPlayerStates::GetIcon(int Position)
 			}
 			break;
 		case 16:
-			if (Creatures().GetCreature(PlayerState().GetID())->WarEmblem != 0) {
+			if (HasWarEmblem()) {
 				Found++;
 				Skin = SKIN_STATE_GUILD_WAR;
 			}
@@ -1172,16 +1202,18 @@ TInventoryView::TInventoryView(TWindow *Receiver)
 	TCapacityLabel *Capacity = new TCapacityLabel;
 	InsertChild(Capacity);
 	SetChildArea(Capacity, SkinProperties().InventoryView.Capacity);
-	TSoulLabel *Soul = new TSoulLabel;
-	InsertChild(Soul);
-	SetChildArea(Soul, SkinProperties().InventoryView.Soul);
+	if (patella::HasSoulPoints(Preferences().GetClientVersion())) { // Patella-Plus: 7.40 has none
+		TSoulLabel *Soul = new TSoulLabel;
+		InsertChild(Soul);
+		SetChildArea(Soul, SkinProperties().InventoryView.Soul);
+	}
 	TPlayerStates *States = new TPlayerStates(true);
 	InsertChild(States);
 	SetChildArea(States, SkinProperties().InventoryView.States);
 	Arrange();
 }
 
-// The backgrounds of capacity and soul (skin 98), the children, then the ten slots: a
+// The backgrounds of capacity and soul (skin 98; Patella-Plus: in 7.40 of capacity and the states), the children, then the ten slots: a
 // frame (skin 102), the object or the slot's empty picture (skins
 // InventoryView.EmptySlotSkins), and a white frame while an object is dragged over a
 // slot.
@@ -1193,12 +1225,13 @@ void TInventoryView::Draw(int Surface, int x, int y)
 	PATELLA_ASSERT_VALUES(desty>=0, desty);
 	DrawSkin(Surface, destx, desty, SkinProperties().InventoryView.Capacity.width, SkinProperties().InventoryView.Capacity.height, SKIN_SOUL_CAPACITY_BACKGROUND,
 		0, 0);
-	destx = SkinProperties().InventoryView.Soul.x + x;
-	desty = y + SkinProperties().InventoryView.Soul.y;
+	const TRect &Left = patella::HasStatesBox(Preferences().GetClientVersion()) ? SkinProperties().InventoryView.States
+																				: SkinProperties().InventoryView.Soul;
+	destx = Left.x + x;
+	desty = y + Left.y;
 	PATELLA_ASSERT_VALUES(destx>=0, destx);
 	PATELLA_ASSERT_VALUES(desty>=0, desty);
-	DrawSkin(Surface, destx, desty, SkinProperties().InventoryView.Soul.width, SkinProperties().InventoryView.Soul.height, SKIN_SOUL_CAPACITY_BACKGROUND,
-		0, 0);
+	DrawSkin(Surface, destx, desty, Left.width, Left.height, SKIN_SOUL_CAPACITY_BACKGROUND, 0, 0);
 	TWindow::Draw(Surface, x, y);
 	for (int i = 0; i < 10; i++) {
 		const TObject Obj = *Inventory().GetBodyObject(i + 1);
@@ -2210,6 +2243,8 @@ bool TSkillsWindowBody::GetLine(int NumberOfLine, char *Text, int &Value, int &P
 	}
 	if (Lines > 15 && NumberOfLine > STAMINA_LINE)
 		NumberOfLine--; // Patella-Plus: 8.00's lines after the stamina are 7.72's
+	if (Lines < 15 && NumberOfLine >= SOUL_LINE)
+		NumberOfLine++; // Patella-Plus: 7.40 has no soul points
 	switch (NumberOfLine) {
 	case 1:
 		Name.Assign("Experience");
@@ -2227,7 +2262,7 @@ bool TSkillsWindowBody::GetLine(int NumberOfLine, char *Text, int &Value, int &P
 			Progress = -1;
 		break;
 	case 3:
-		Name.Assign("Hit Points");
+		Name.Assign(Lines < 15 ? "Hitpoints" : "Hit Points"); // Patella-Plus: 7.40's (Tibia.exe 7.40 FUN_0040b4d0)
 		Value = PlayerState().GetHealth();
 		break;
 	case 4:
@@ -2276,9 +2311,11 @@ bool TSkillsWindowBody::GetLine(int NumberOfLine, char *Text, int &Value, int &P
 	return true;
 }
 
-// Patella-Plus: 15, 16 with 8.00's stamina as line 7, after the capacity.
+// Patella-Plus: 15, 16 with 8.00's stamina as line 7, after the capacity, 14 without the soul points in 7.40.
 int TSkillsWindowBody::NumberOfLines()
 {
+	if (!patella::HasSoulPoints(Preferences().GetClientVersion()))
+		return 14;
 	return patella::HasStamina(Preferences().GetClientVersion()) ? 16 : 15;
 }
 
@@ -2293,7 +2330,7 @@ TRGBColor TSkillsWindowBody::BarColor(int NumberOfLine, int Progress)
 {
 	if (IsStaminaLine(NumberOfLine))
 		return Progress < 25 ? TRGBColor(192, 192, 0) : TRGBColor(192, 96, 0);
-	const int Separator = NumberOfLines() == 16 ? 9 : 8;
+	const int Separator = NumberOfLines() - 7;
 	return NumberOfLine < Separator ? SkinProperties().SkillsFirstBarsColor : SkinProperties().SkillsOtherBarsColor;
 }
 

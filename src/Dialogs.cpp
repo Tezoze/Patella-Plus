@@ -238,8 +238,12 @@ bool SwitchClientVersion(int Version)
 		Preferences().SetClientVersion(Current);
 		Preferences().SelectGameData();
 		TFixedString<200> Text;
-		Text.Format("The data files of {} are missing.\nPut Tibia.dat, Tibia.spr and Tibia.pic of {} into\nthe folder {}.",
-			patella::ClientVersionName(Version), patella::ClientVersionName(Version), patella::GameDataFolder(Version));
+		if (patella::HasObjectTable(Version))
+			Text.Format("The data files of {} are missing.\nPut Tibia.dat, Tibia.spr, Tibia.pic and {}\ninto the folder {}.",
+				patella::ClientVersionName(Version), patella::buildconfig::ObjectTableFileName, patella::GameDataFolder(Version));
+		else
+			Text.Format("The data files of {} are missing.\nPut Tibia.dat, Tibia.spr and Tibia.pic of {} into\nthe folder {}.",
+				patella::ClientVersionName(Version), patella::ClientVersionName(Version), patella::GameDataFolder(Version));
 		ShowLoginProblem(Text);
 		return false;
 	}
@@ -249,6 +253,7 @@ bool SwitchClientVersion(int Version)
 		throw TProgramError{PROGRAM_ERROR::OBJECTS_FILE};
 	}
 	Graphics().ReloadFiles();
+	SetInventoryLayout(Version);
 	Preferences().SavePreferences(Talk());
 	return true;
 }
@@ -352,6 +357,7 @@ TDialog *CreateInfoDialog(void (*OpenURL)(const char *URL))
 	TLabel *Label = new TLabel(0, 0, SkinProperties().InfoDialog.LabelFont,
 		Preferences().GetClientVersion() == patella::CLIENT_VERSION_860       ? patella::buildtexts::ClientVersion860
 			: Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 ? patella::buildtexts::ClientVersion800
+			: Preferences().GetClientVersion() == patella::CLIENT_VERSION_740 ? patella::buildtexts::ClientVersion740
 																			  : TextClientVersion);
 	TLink *Link = new TLink(TextOfficialWebsite, patella::buildconfig::WebsiteCaption, TextTibiaURL, OpenURL,
 		SkinProperties().InfoDialog.LinkFont);

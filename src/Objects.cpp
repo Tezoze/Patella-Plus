@@ -8,6 +8,9 @@
 #include "Script.h"
 #include "Container.h"
 #include "common.h"
+#include <algorithm>
+#include <memory>
+#include <utility>
 
 // The data is TObjectTypes' (Objects.h).
 
@@ -506,8 +509,48 @@ namespace {
 
 // Patella-Plus, not in the original: the flag a byte of Tibia.dat stands for. 7.72's bytes are the flags; 8.00 put
 // CHARGES at 8 and every flag from 8 on one higher, so its bytes above 8 are 7.72's one lower.
+// 7.5's (HasOldDataFile) has no CLIP, so 1 to 15 are 7.72's one lower, with FORCEUSE and MULTIUSE exchanged, and the
+// others in an order of their own.
 int FlagOfByte(int Byte, int Version)
 {
+	if (patella::HasOldDataFile(Version)) {
+		switch (Byte) {
+		case 5:
+			return MULTIUSE;
+		case 6:
+			return FORCEUSE;
+		case 16:
+			return LIGHT;
+		case 17:
+			return TRANSLUCENT;
+		case 18:
+			return FULLBANK;
+		case 19:
+			return HEIGHT;
+		case 20:
+			return SHIFT;
+		case 22:
+			return AUTOMAP;
+		case 23:
+			return ROTATE;
+		case 24:
+			return LYINGOBJECT;
+		case 25:
+			return HANG;
+		case 26:
+			return HOOKSOUTH;
+		case 27:
+			return HOOKEAST;
+		case 28:
+			return ANIMATEALWAYS;
+		case 29:
+			return LENSHELP;
+		default:
+			if (Byte > 15)
+				TERROR1("unknown flag in an entry of Tibia.dat", Byte);
+			return Byte == 0 ? BANK : Byte + 1;
+		}
+	}
 	if (!patella::HasChargesFlag(Version) || Byte < 8)
 		return Byte;
 	return Byte == 8 ? CHARGES : Byte - 1;
@@ -553,6 +596,11 @@ void LoadProperties(TReadBinaryFile *File, TProperties *Entry, int Version)
 			Entry->LightColor = File->readWord();
 			break;
 		case SHIFT:
+			if (patella::HasOldDataFile(Version)) { // Patella-Plus: 7.5 has no numbers, all its objects shift by 8
+				Entry->ShiftX = 8;
+				Entry->ShiftY = 8;
+				break;
+			}
 			Entry->ShiftX = File->readWord();
 			Entry->ShiftY = File->readWord();
 			break;
@@ -578,7 +626,7 @@ void LoadProperties(TReadBinaryFile *File, TProperties *Entry, int Version)
 	Entry->Layers = File->readByte();
 	Entry->PatternWidth = File->readByte();
 	Entry->PatternHeight = File->readByte();
-	Entry->PatternDepth = File->readByte();
+	Entry->PatternDepth = patella::HasOldDataFile(Version) ? 1 : File->readByte();
 	Entry->Phases = File->readByte();
 	const long long Sprites = static_cast<long long>(Entry->Width) * Entry->Height * Entry->Layers * Entry->PatternWidth
 		* Entry->PatternHeight * Entry->PatternDepth * Entry->Phases;
@@ -639,6 +687,64 @@ void patella::TObjectTypes::Load(const char *FileName, int Version)
 	for (int i = 1; i <= Missiles; i++)
 		LoadProperties(&File, &(*MissileProperties)(i), Version);
 	File.close();
+	if (patella::HasObjectTable(Version))
+		LoadTable(patella::buildconfig::ObjectTableFileName);
+}
+
+// Patella-Plus, not in the original: puts the objects of a Tibia.dat with its own numbers at the server's. The table is
+// the signature of the Tibia.dat it is for, the server's highest object type, then for each type from 100: Tibia.dat's
+// number, the server's Waypoints and the server's flags. The pictures and what belongs to them stay Tibia.dat's. The
+// flags that say how the server reads and orders a field and how a creature walks (ServerFlags) must be the server's, or
+// the client and the server disagree about the map.
+void patella::TObjectTypes::LoadTable(const char *FileName)
+{
+	constexpr auto Bit = [](int Flag) { return uint32{1} << Flag; };
+	constexpr uint32 ServerFlags = Bit(BANK) | Bit(CLIP) | Bit(BOTTOM) | Bit(TOP) | Bit(CONTAINER) | Bit(CUMULATIVE) | Bit(FORCEUSE)
+		| Bit(MULTIUSE) | Bit(LIQUIDCONTAINER) | Bit(LIQUIDPOOL) | Bit(UNPASS) | Bit(UNMOVE) | Bit(UNTHROW) | Bit(AVOID) | Bit(TAKE)
+		| Bit(ROTATE);
+	TReadBinaryFile File;
+	File.open(FileName);
+	if (static_cast<uint32>(File.readQuad()) != DatSignature)
+		TERROR("the object table is not for this Tibia.dat");
+	const int Objects = File.readWord();
+	auto Table = std::make_unique<array<TProperties>>(100, Objects);
+	for (int i = 100; i <= Objects; i++)
+		(*Table)(i).Sprites = nullptr;
+	try {
+		for (int i = 100; i <= Objects; i++) {
+			const int Number = File.readWord();
+			const int Waypoints = File.readWord();
+			const uint32 Flags = static_cast<uint32>(File.readQuad());
+			if (!In(Number, ObjectProperties->low(), ObjectProperties->high()))
+				TERROR1("unknown object in the object table", Number);
+			const TProperties &Source = (*ObjectProperties)(Number);
+			TProperties &Entry = (*Table)(i);
+			const int Count = Source.Width * Source.Height * Source.Layers * Source.PatternWidth * Source.PatternHeight
+				* Source.PatternDepth * Source.Phases;
+			Entry = Source;
+			Entry.Sprites = nullptr;
+			// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the entry's sprite table, deleted by TObjectTypes::Release
+			Entry.Sprites = new uint16[Count];
+			std::copy_n(Source.Sprites, Count, Entry.Sprites);
+			Entry.Waypoints = Waypoints;
+			for (int Flag = 0; Flag < 32; Flag++) {
+				if ((ServerFlags & Bit(Flag)) == 0)
+					continue;
+				const uint8 Mask = static_cast<uint8>(1 << (Flag % 8));
+				if ((Flags & Bit(Flag)) != 0)
+					FlagByte(Entry, Flag) |= Mask;
+				else
+					FlagByte(Entry, Flag) &= static_cast<uint8>(~Mask);
+			}
+		}
+	} catch (...) {
+		for (int i = 100; i <= Objects; i++)
+			delete[] (*Table)(i).Sprites; // NOLINT(cppcoreguidelines-owning-memory): the tables made above
+		throw;
+	}
+	for (int i = ObjectProperties->low(); i <= ObjectProperties->high(); i++)
+		delete[] (*ObjectProperties)(i).Sprites; // NOLINT(cppcoreguidelines-owning-memory): LoadProperties' sprite table
+	ObjectProperties = std::move(Table);
 }
 
 // An exception while loading becomes PROGRAM_ERROR 1; InitControl then shuts

@@ -8,12 +8,13 @@
 
 namespace patella {
 
+inline constexpr int CLIENT_VERSION_740 = 740;
 inline constexpr int CLIENT_VERSION_772 = 772;
 inline constexpr int CLIENT_VERSION_800 = 800;
 inline constexpr int CLIENT_VERSION_860 = 860;
 
-// Every version, in the login dialog's order; the first is the default.
-inline constexpr std::array<int, 3> ClientVersions{CLIENT_VERSION_772, CLIENT_VERSION_800, CLIENT_VERSION_860};
+// Every version, in the login dialog's order; 7.72 is the default.
+inline constexpr std::array<int, 4> ClientVersions{CLIENT_VERSION_740, CLIENT_VERSION_772, CLIENT_VERSION_800, CLIENT_VERSION_860};
 
 [[nodiscard]] constexpr bool IsClientVersion(int Version)
 {
@@ -23,7 +24,7 @@ inline constexpr std::array<int, 3> ClientVersions{CLIENT_VERSION_772, CLIENT_VE
 	return false;
 }
 
-// The folder of a version's data files, relative to the client's data folder: data/772, data/800, data/860. Without
+// The folder of a version's data files, relative to the client's data folder: data/740, data/772, data/800, data/860. Without
 // it (or without Tibia.dat in it) the files are the data folder's own, as before.
 [[nodiscard]] constexpr const char *GameDataFolder(int Version)
 {
@@ -32,6 +33,8 @@ inline constexpr std::array<int, 3> ClientVersions{CLIENT_VERSION_772, CLIENT_VE
 		return "data/860";
 	case CLIENT_VERSION_800:
 		return "data/800";
+	case CLIENT_VERSION_740:
+		return "data/740";
 	default:
 		return "data/772";
 	}
@@ -45,10 +48,26 @@ inline constexpr std::array<int, 3> ClientVersions{CLIENT_VERSION_772, CLIENT_VE
 		return "8.60";
 	case CLIENT_VERSION_800:
 		return "8.00";
+	case CLIENT_VERSION_740:
+		return "7.40";
 	default:
 		return "7.72";
 	}
 }
+
+// --- Only 7.40 ------------------------------------------------------------------------------------------------------
+// 7.40 is 7.72's protocol, for a server with 7.4's rules, shown with the data files of 7.5.
+
+// The version the client names at both logins: 7.40 is a 7.72 client to the server.
+[[nodiscard]] constexpr int ProtocolVersion(int Version) { return Version == CLIENT_VERSION_740 ? CLIENT_VERSION_772 : Version; }
+// Tibia.dat as 7.5 has it: other flag numbers, no pattern depth, no numbers with SHIFT.
+[[nodiscard]] constexpr bool HasOldDataFile(int Version) { return Version == CLIENT_VERSION_740; }
+// Tibia.dat numbers its objects in its own way: ObjectTableFileName (BuildConfig.h) has the server's numbers.
+[[nodiscard]] constexpr bool HasObjectTable(int Version) { return Version == CLIENT_VERSION_740; }
+// The soul points in the inventory and the skills window; 7.4 had none.
+[[nodiscard]] constexpr bool HasSoulPoints(int Version) { return Version != CLIENT_VERSION_740; }
+// The player's states in a small box, in the inventory where 7.72 has the soul points; 7.72 has a row along the bottom.
+[[nodiscard]] constexpr bool HasStatesBox(int Version) { return Version == CLIENT_VERSION_740; }
 
 // --- Since 8.00 (rea-out/notes/800-*.md) ---------------------------------------------------------------------------
 

@@ -118,6 +118,7 @@ public:
 
 // The icons of the player's states (poisoned, burning, ...) in a row: in the
 // inventory (IsLarge, ten icons) or in the small inventory (nine).
+// Patella-Plus: in 7.40 centred in a box, in both six icons.
 class TPlayerStates final : public TElement {
 public:
 	TPlayerStates(bool islarge);
@@ -126,9 +127,11 @@ public:
 	[[nodiscard]] int GetNumberOfIcons() const;
 	[[nodiscard]] int GetIconAt(int x, int y) const;
 	int GetIcon(int Position);
+	[[nodiscard]] TGUIPoint GetIconPosition(int Position) const; // Patella-Plus
 
 	bool IsLarge;
-	int MaxIcons; // 10 or 9
+	bool IsBox;   // Patella-Plus: 7.40's
+	int MaxIcons; // 10 or 9, 6 in 7.40
 };
 
 // Identifier 2: the small inventory, a drop area for the body slots (skin
@@ -260,14 +263,15 @@ public:
 	int GetMaximumHeight() override;
 	int GetContentHeight() override;
 	bool GetLine(int NumberOfLine, char *Text, int &Value, int &Progress) const;
-	static int NumberOfLines();            // Patella-Plus: 16 with 8.00's stamina
+	static int NumberOfLines();            // Patella-Plus: 16 with 8.00's stamina, 14 in 7.40
 	static constexpr int STAMINA_LINE = 7; // Patella-Plus: 8.00's
+	static constexpr int SOUL_LINE = 5;    // Patella-Plus: 7.40 has none
 	static bool IsStaminaLine(int NumberOfLine);
 	static TRGBColor BarColor(int NumberOfLine, int Progress);
 
 	TSkillContextMenu *ContextMenu; // while the skill menu (ContextMenus.cpp) is open
 	TScrollBar *ScrollBar;
-	int Lines; // 15, 16 with 8.00's stamina (NumberOfLines)
+	int Lines; // 15, 16 with 8.00's stamina, 14 in 7.40 (NumberOfLines)
 };
 
 // The battle list: the opponents (Creatures.cpp) with outfit, name, health

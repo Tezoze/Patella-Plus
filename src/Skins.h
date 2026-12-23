@@ -717,12 +717,15 @@ struct TAdvancedGraphicsDialogProperties {
 
 // The player's states (TPlayerStates, ContentWindows.cpp): LargeRow and
 // SmallRow hold the first icon's position in the large and the small row,
-// IconDistance the distance between the icons.
+// IconDistance the distance between the icons. Patella-Plus: Box is the area
+// in 7.40's box in which the icons are centred, BoxIconDistance their distance.
 struct TPlayerStatesProperties {
 	TRect LargeRow;
 	TRect SmallRow;
 	int NumberOfIcons;
 	int IconDistance;
+	TRect Box;
+	int BoxIconDistance;
 };
 
 // The layout of the large and the small combat controls (ContentWindows.cpp

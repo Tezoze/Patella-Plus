@@ -166,7 +166,7 @@ void patella::TCommunication::SendLogin(uint32 AccountID, const char *Password)
 	}
 	Network.BeginCommand(LOGIN_SEND_LOGIN);
 	Network.SendWord(CLIENT_OS_WINDOWS);
-	Network.SendWord(Preferences().GetClientVersion()); // Patella-Plus: 772, 800 or 860, the login dialog's
+	Network.SendWord(patella::ProtocolVersion(Preferences().GetClientVersion())); // Patella-Plus: the login dialog's
 	Network.SendQuad(ObjectTypes.DatSignature);
 	Network.SendQuad(Signatures.SpriteSignature());
 	Network.SendQuad(Signatures.PictureSignature());
@@ -236,7 +236,7 @@ void patella::TCommunication::SendGameLogin(uint32 AccountID, const char *Name, 
 	}
 	Network.BeginCommand(GAME_SEND_LOGIN);
 	Network.SendWord(CLIENT_OS_WINDOWS);
-	Network.SendWord(Preferences().GetClientVersion()); // Patella-Plus: 772, 800 or 860, the login dialog's
+	Network.SendWord(patella::ProtocolVersion(Preferences().GetClientVersion())); // Patella-Plus: the login dialog's
 	Network.SendBytes(Data);
 	Network.SendCommand(false);
 }

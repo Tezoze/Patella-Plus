@@ -70,6 +70,14 @@ inline void Limit(int &Value, int Bound1, int Bound2)
 	}
 }
 
+// Patella-Plus, not in the original: whether the player's creature is known. It is not from packet 0x0a, which opens the
+// game's windows, until the map. The original asserted it on a redraw or a mouse event in between; here the map is black
+// and takes no clicks for that time.
+bool HasPlayer()
+{
+	return Creatures().GetCreature(PlayerState().GetID()) != nullptr;
+}
+
 } // namespace
 
 // A thrown error whose expression text is a bug number, like Map.cpp's
@@ -112,7 +120,7 @@ void TMapWindow::Arrange()
 // click as handled.
 bool TMapWindow::LeftButtonDown(int x, int y, int Flags)
 {
-	if (!TWindow::LeftButtonDown(x, y, Flags)) {
+	if (!TWindow::LeftButtonDown(x, y, Flags) && HasPlayer()) {
 		int FieldX, FieldY, FieldZ;
 		GetField(x, y, &FieldX, &FieldY, &FieldZ);
 		int Position;
@@ -133,7 +141,7 @@ bool TMapWindow::LeftButtonDown(int x, int y, int Flags)
 // walks to the field, Flags != 0 is handled as a right-button release.
 bool TMapWindow::LeftButtonUp(int x, int y, int Flags)
 {
-	if (TWindow::LeftButtonUp(x, y, Flags))
+	if (TWindow::LeftButtonUp(x, y, Flags) || !HasPlayer())
 		return true;
 	int FieldX, FieldY, FieldZ;
 	GetField(x, y, &FieldX, &FieldY, &FieldZ);
@@ -221,6 +229,8 @@ bool TMapWindow::LeftButtonUp(int x, int y, int Flags)
 // looks, 0x400 uses and a plain click opens the context menu.
 bool TMapWindow::RightButtonUp(int x, int y, int Flags)
 {
+	if (!HasPlayer())
+		return true;
 	int FieldX, FieldY, FieldZ;
 	GetField(x, y, &FieldX, &FieldY, &FieldZ);
 	if ((!In(FieldX - 8, -1, 1) || !In(FieldY - 6, -1, 1)) && Light[FieldX][FieldY].R == 0) {
@@ -337,6 +347,8 @@ PATELLA_GCC_DIAGNOSTIC("GCC diagnostic pop")
 // container), placed over the field.
 bool TMapWindow::HelpMouseMove(int x, int y)
 {
+	if (!HasPlayer())
+		return false;
 	int FieldX, FieldY, FieldZ;
 	GetField(x, y, &FieldX, &FieldY, &FieldZ);
 	if ((!In(FieldX - 8, -1, 1) || !In(FieldY - 6, -1, 1)) && Light[FieldX][FieldY].R == 0)
@@ -375,6 +387,10 @@ bool TMapWindow::HelpMouseMove(int x, int y)
 PATELLA_MSVC_WARNING(suppress : 6262)
 void TMapWindow::Draw(int Surface, int x, int y)
 {
+	if (!HasPlayer()) {
+		GraphicsEngine().GetSurface()->FillRectangle(Surface, TRect(x, y, Width, Height), TRGBColor(0, 0, 0));
+		return;
+	}
 	const bool LightEffects = Preferences().GetLightEffects() && GraphicsEngine().GetSurface()->CanShadeRectangles();
 	const bool ShowTexts = Preferences().GetTextualEffects();
 	const int CreatureInfo = Preferences().GetCreatureInfo();

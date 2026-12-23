@@ -212,10 +212,16 @@ const char *patella::THelp::GetText(int Handle)
 		TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpStatusBars);
 		break;
 	case HELP_INVENTORY:
-		TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpInventory, int{SKIN_MINIMISE_BUTTON_UP});
+		if (HasSoulPoints(Preferences().GetClientVersion()))
+			TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpInventory, int{SKIN_MINIMISE_BUTTON_UP});
+		else
+			TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpInventory740, int{SKIN_MINIMISE_BUTTON_UP});
 		break;
 	case HELP_MINIMISED_INVENTORY:
-		TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpMinimisedInventory, int{SKIN_MAXIMISE_BUTTON_UP});
+		if (HasSoulPoints(Preferences().GetClientVersion()))
+			TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpMinimisedInventory, int{SKIN_MAXIMISE_BUTTON_UP});
+		else
+			TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpMinimisedInventory740, int{SKIN_MAXIMISE_BUTTON_UP});
 		break;
 	case HELP_INFORMATION_BUTTONS: // Patella-Plus: 8.00's
 		TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpInformationButtons800);

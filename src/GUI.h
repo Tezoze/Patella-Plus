@@ -285,6 +285,7 @@ public:
 // SkinProperties and its types are Skins.h's (TGraphics' TSkins); InitSkinProperties, which fills it, is GUI.cpp's.
 
 void InitSkinProperties();
+void SetInventoryLayout(int Version); // Patella-Plus: the inventory of a client version
 
 class TMainWindow;
 

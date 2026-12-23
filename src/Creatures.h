@@ -319,6 +319,7 @@ public:
 	[[nodiscard]] int GetSkillValue(int SkillNumber) const;
 	[[nodiscard]] int GetSkillProgress(int SkillNumber) const;
 	static const char *GetSkillName(int SkillNumber);
+	[[nodiscard]] int GetSkull() const; // Patella-Plus: the player's PKFlag
 	[[nodiscard]] bool HasSkull() const;
 	[[nodiscard]] bool IsInParty() const;
 	[[nodiscard]] int GetPartyFlag() const;
