@@ -88,7 +88,7 @@ inline constexpr const char *SettingsFolderName = "patella";
 inline constexpr const char *DataFileName = "Tibia.dat";
 inline constexpr const char *SpriteFileName = "Tibia.spr";
 inline constexpr const char *PictureFileName = "Tibia.pic";
-// Patella-Plus: beside them in data/740, the server's object numbers for a Tibia.dat that has others (TObjectTypes::LoadTable).
+// Patella-Plus: beside them in data/740, the server's objects for a Tibia.dat older than the server (TObjectTypes::LoadTable).
 inline constexpr const char *ObjectTableFileName = "Objects.tbl";
 
 // The original's options file, read once when the settings file has no options (it is never written). Empty: none is read.

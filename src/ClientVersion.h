@@ -56,13 +56,11 @@ inline constexpr std::array<int, 4> ClientVersions{CLIENT_VERSION_740, CLIENT_VE
 }
 
 // --- Only 7.40 ------------------------------------------------------------------------------------------------------
-// 7.40 is 7.72's protocol, for a server with 7.4's rules, shown with the data files of 7.5.
+// 7.40 is 7.72's protocol, for a server with 7.4's rules, shown with the data files of 7.55.
 
 // The version the client names at both logins: 7.40 is a 7.72 client to the server.
 [[nodiscard]] constexpr int ProtocolVersion(int Version) { return Version == CLIENT_VERSION_740 ? CLIENT_VERSION_772 : Version; }
-// Tibia.dat as 7.5 has it: other flag numbers, no pattern depth, no numbers with SHIFT.
-[[nodiscard]] constexpr bool HasOldDataFile(int Version) { return Version == CLIENT_VERSION_740; }
-// Tibia.dat numbers its objects in its own way: ObjectTableFileName (BuildConfig.h) has the server's numbers.
+// Tibia.dat ends before the server's last object: ObjectTableFileName (BuildConfig.h) says which picture each one has.
 [[nodiscard]] constexpr bool HasObjectTable(int Version) { return Version == CLIENT_VERSION_740; }
 // The soul points in the inventory and the skills window; 7.4 had none.
 [[nodiscard]] constexpr bool HasSoulPoints(int Version) { return Version != CLIENT_VERSION_740; }

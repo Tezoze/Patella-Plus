@@ -509,48 +509,8 @@ namespace {
 
 // Patella-Plus, not in the original: the flag a byte of Tibia.dat stands for. 7.72's bytes are the flags; 8.00 put
 // CHARGES at 8 and every flag from 8 on one higher, so its bytes above 8 are 7.72's one lower.
-// 7.5's (HasOldDataFile) has no CLIP, so 1 to 15 are 7.72's one lower, with FORCEUSE and MULTIUSE exchanged, and the
-// others in an order of their own.
 int FlagOfByte(int Byte, int Version)
 {
-	if (patella::HasOldDataFile(Version)) {
-		switch (Byte) {
-		case 5:
-			return MULTIUSE;
-		case 6:
-			return FORCEUSE;
-		case 16:
-			return LIGHT;
-		case 17:
-			return TRANSLUCENT;
-		case 18:
-			return FULLBANK;
-		case 19:
-			return HEIGHT;
-		case 20:
-			return SHIFT;
-		case 22:
-			return AUTOMAP;
-		case 23:
-			return ROTATE;
-		case 24:
-			return LYINGOBJECT;
-		case 25:
-			return HANG;
-		case 26:
-			return HOOKSOUTH;
-		case 27:
-			return HOOKEAST;
-		case 28:
-			return ANIMATEALWAYS;
-		case 29:
-			return LENSHELP;
-		default:
-			if (Byte > 15)
-				TERROR1("unknown flag in an entry of Tibia.dat", Byte);
-			return Byte == 0 ? BANK : Byte + 1;
-		}
-	}
 	if (!patella::HasChargesFlag(Version) || Byte < 8)
 		return Byte;
 	return Byte == 8 ? CHARGES : Byte - 1;
@@ -596,11 +556,6 @@ void LoadProperties(TReadBinaryFile *File, TProperties *Entry, int Version)
 			Entry->LightColor = File->readWord();
 			break;
 		case SHIFT:
-			if (patella::HasOldDataFile(Version)) { // Patella-Plus: 7.5 has no numbers, all its objects shift by 8
-				Entry->ShiftX = 8;
-				Entry->ShiftY = 8;
-				break;
-			}
 			Entry->ShiftX = File->readWord();
 			Entry->ShiftY = File->readWord();
 			break;
@@ -626,7 +581,7 @@ void LoadProperties(TReadBinaryFile *File, TProperties *Entry, int Version)
 	Entry->Layers = File->readByte();
 	Entry->PatternWidth = File->readByte();
 	Entry->PatternHeight = File->readByte();
-	Entry->PatternDepth = patella::HasOldDataFile(Version) ? 1 : File->readByte();
+	Entry->PatternDepth = File->readByte();
 	Entry->Phases = File->readByte();
 	const long long Sprites = static_cast<long long>(Entry->Width) * Entry->Height * Entry->Layers * Entry->PatternWidth
 		* Entry->PatternHeight * Entry->PatternDepth * Entry->Phases;
@@ -691,7 +646,7 @@ void patella::TObjectTypes::Load(const char *FileName, int Version)
 		LoadTable(patella::buildconfig::ObjectTableFileName);
 }
 
-// Patella-Plus, not in the original: puts the objects of a Tibia.dat with its own numbers at the server's. The table is
+// Patella-Plus, not in the original: gives a Tibia.dat older than the server the server's objects. The table is
 // the signature of the Tibia.dat it is for, the server's highest object type, then for each type from 100: Tibia.dat's
 // number, the server's Waypoints and the server's flags. The pictures and what belongs to them stay Tibia.dat's. The
 // flags that say how the server reads and orders a field and how a creature walks (ServerFlags) must be the server's, or
