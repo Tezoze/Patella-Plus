@@ -249,6 +249,13 @@ constexpr bool IsForced(const std::optional<T> &Option) noexcept
 	return Option.has_value();
 }
 
+// The developer fixed both the server's address and its port: nothing the player could set is used, and the login dialog has
+// no server row. A function, since MSVC's code analysis reports the same expression of the two constants (C6236).
+constexpr bool IsServerForced(std::string_view Address, int Port) noexcept
+{
+	return !Address.empty() && Port != 0;
+}
+
 template <typename T>
 constexpr T Enforce(const std::optional<T> &Option, const T &Value) noexcept
 {

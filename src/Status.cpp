@@ -72,7 +72,7 @@ bool IsLinkCharacter(char c)
 void ReplaceNonLinkCharacters(char *Text, char Replacement, std::size_t Count)
 {
 	PATELLA_ASSERT(Text!=nullptr);
-	const std::size_t Length = std::min(strlen(Text), Count);
+	const std::size_t Length = (std::min)(strlen(Text), Count);
 	for (std::size_t i = 0; i < Length; i++) {
 		const char c = Text[i];
 		if (!IsLinkCharacter(c) && c != ' ' && c != '@' && c != '\n')

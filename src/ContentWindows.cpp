@@ -2237,7 +2237,7 @@ bool TSkillsWindowBody::GetLine(int NumberOfLine, char *Text, int &Value, int &P
 		Name.Assign("Stamina");
 		Value = PlayerState().GetStamina();
 		Progress = Preferences().GetStaminaBar()
-			? std::min(100, Value * 100 / patella::StaminaMinutes(Preferences().GetClientVersion()))
+			? (std::min)(100, Value * 100 / patella::StaminaMinutes(Preferences().GetClientVersion()))
 			: -1;
 		return true;
 	}

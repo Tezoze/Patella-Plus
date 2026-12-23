@@ -1076,7 +1076,7 @@ TLoginDialog::TLoginDialog(void (*OpenURL)(const char *URL))
 	// by the rows not shown.
 	constexpr int ServerRowHeight = 29;
 	constexpr bool VersionShown = !patella::buildconfig::IsForced(patella::buildconfig::OptionClientVersion);
-	constexpr bool ServerShown = patella::buildconfig::ServerAddressOverride[0] == '\0' || patella::buildconfig::ServerPortOverride == 0;
+	constexpr bool ServerShown = !patella::buildconfig::IsServerForced(patella::buildconfig::ServerAddressOverride, patella::buildconfig::ServerPortOverride);
 	constexpr int Shift = ServerRowHeight * ((VersionShown ? 1 : 0) + (ServerShown ? 1 : 0));
 	const auto Shifted = [](TRect Area) {
 		Area.y += Shift;
@@ -2860,7 +2860,7 @@ TReportOffenceStep1::TReportOffenceStep1(TReportOffence *_Report) : Report(_Repo
 	AddReportHeader(this, patella::buildtexts::ReportOffenceStep1, 28);
 	int y = 35;
 	const int RowHeight = Report->NameEditable ? 31 : 16;
-	const int FieldY = y + std::max((20 - RowHeight) / 2, 0);
+	const int FieldY = y + (std::max)((20 - RowHeight) / 2, 0);
 	AddReportLabel(this, "Character Name:", 0, FieldY + 1);
 	NameEdit = new TEditLine(29, !Report->NameEditable);
 	InsertChild(NameEdit);
@@ -2875,7 +2875,7 @@ TReportOffenceStep1::TReportOffenceStep1(TReportOffence *_Report) : Report(_Repo
 		SetChildArea(NameHint, TRect(ReportFieldX, FieldY + 17, ReportFieldWidth, 14));
 		NameEdit->SetActive(true);
 	}
-	y += 16 + std::max(RowHeight, 20);
+	y += 16 + (std::max)(RowHeight, 20);
 	if (CanReport(*Report, 1)) {
 		AddReportLabel(this, "Statement:", 0, y + 1);
 		AddReportText(this, Report->Statement, 255, TRect(ReportFieldX, y, ReportFieldWidth, 118));
