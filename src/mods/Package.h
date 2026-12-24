@@ -46,6 +46,12 @@ struct TPackage {
 // A path as UTF-8. May throw where the path has no UTF-8.
 [[nodiscard]] std::string ToUtf8(const std::filesystem::path &Path);
 
+// The path that UTF-8 text names. May throw where the text is no UTF-8.
+[[nodiscard]] std::filesystem::path FromUtf8(std::string_view Text);
+
+// 1 to 40 of a-z, 0-9, - and _.
+[[nodiscard]] bool IsModuleId(std::string_view Id);
+
 class IPackageFiles;
 
 // A module's package from its module.json, which Files has, in the module's folder FolderName. Like a mod's, with the

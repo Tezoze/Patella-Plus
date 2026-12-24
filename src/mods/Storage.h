@@ -51,7 +51,6 @@ public:
 	[[nodiscard]] std::string Save();
 
 private:
-	[[nodiscard]] std::string FolderProblem() const;
 	void RemoveOldTemporaries() const;
 	// Takes over what the file's text says; false: it is damaged.
 	bool TakeOver(const std::string &Text);

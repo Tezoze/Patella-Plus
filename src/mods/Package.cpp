@@ -55,11 +55,6 @@ std::string Shown(std::string_view Text)
 	return Out;
 }
 
-fs::path FromUtf8(std::string_view Text)
-{
-	return fs::path(std::u8string(reinterpret_cast<const char8_t *>(Text.data()), Text.size()));
-}
-
 std::string LowerAscii(std::string Text)
 {
 	for (char &Character : Text) {
@@ -303,7 +298,7 @@ void ReadModuleLinks(const TObject &Object, const std::string &Id, TPackage &Pac
 		}
 		for (const TJson &Item : *List) {
 			const auto *Need = std::get_if<std::string>(&Item.Value);
-			if (Need == nullptr || !IsValidId(*Need, true)) {
+			if (Need == nullptr || !IsModuleId(*Need)) {
 				Package.Problem = Wrong;
 				return;
 			}
@@ -320,7 +315,7 @@ void ReadModuleLinks(const TObject &Object, const std::string &Id, TPackage &Pac
 	}
 	if (const TJson *Replaces = Find(Object, "replaces")) {
 		const auto *Replaced = std::get_if<std::string>(&Replaces->Value);
-		if (Replaced == nullptr || !IsValidId(*Replaced, true)) {
+		if (Replaced == nullptr || !IsModuleId(*Replaced)) {
 			Package.Problem = "module.json: \"replaces\" must be a module id";
 			return;
 		}
@@ -460,6 +455,16 @@ std::string ToUtf8(const fs::path &Path)
 {
 	const std::u8string Text = Path.u8string();
 	return std::string(reinterpret_cast<const char *>(Text.data()), Text.size());
+}
+
+fs::path FromUtf8(std::string_view Text)
+{
+	return fs::path(std::u8string(reinterpret_cast<const char8_t *>(Text.data()), Text.size()));
+}
+
+bool IsModuleId(std::string_view Id)
+{
+	return IsValidId(Id, true);
 }
 
 // MSVC's library reports a junction as a type of its own, neither link nor folder, and others report it as a folder. So
