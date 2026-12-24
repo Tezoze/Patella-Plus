@@ -4312,6 +4312,7 @@ namespace {
 enum : int {
 	EVENT_MODS_TURN = 34,
 	EVENT_MODS_RELOAD = 35,
+	EVENT_MODS_WINDOWS = 36,
 };
 
 constexpr int ModsWidth = 330;
@@ -4473,6 +4474,8 @@ TModsDialog::TModsDialog()
 	}
 	StateBox = new TListBox(NoCallback, NoCallback);
 	KeyBox = new TListBox(NoCallback, NoCallback);
+	WindowsButton = new TTextButton(0, 0, "Show windows", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_MODS_WINDOWS), nullptr);
+	WindowsButton->SetPosition(ModsWidth - WindowsButton->Width, StateY);
 	ShowBoxes(true);
 	SetChildArea(StateBox, TRect(ModsValueX, StateY, 0, StateHeight));
 	SetChildArea(KeyBox, TRect(ModsValueX, KeysY, 0, KeysHeight));
@@ -4500,6 +4503,8 @@ TModsDialog::~TModsDialog()
 {
 	Interaction().SetMouseOverText(nullptr);
 	ShowBoxes(true); // it deletes its children
+	if (WindowsButton->GetParent() == nullptr)
+		InsertChild(WindowsButton);
 }
 
 void TModsDialog::ShowBoxes(bool Shown)
@@ -4512,6 +4517,18 @@ void TModsDialog::ShowBoxes(bool Shown)
 		else
 			RemoveChild(Box);
 	}
+}
+
+// The box of the state makes room for it.
+void TModsDialog::ShowWindowsButton(bool Shown)
+{
+	if (Shown == (WindowsButton->GetParent() != nullptr))
+		return;
+	if (Shown)
+		InsertChild(WindowsButton);
+	else
+		RemoveChild(WindowsButton);
+	StateBox->SetSize(ModsWidth - ModsValueX - (Shown ? WindowsButton->Width + 8 : 0), StateBox->Height);
 }
 
 // Between two looks nothing is read: a look goes through the mods' folders. Where that takes long, looks are rarer.
@@ -4614,6 +4631,7 @@ void TModsDialog::ShowSelected()
 	const bool Asks = IsNew && IsAsked(*Mod);
 	if (!Asks)
 		AskedFor.clear();
+	ShowWindowsButton(HasId && Mod->HasClosedWindows);
 	const std::string State = Asks ? "Do you agree to these rights?" : (Mod == nullptr ? "" : Mod->State);
 	SetLines(StateBox, Wrap(OneLine(State), SkinProperties().ListBox.Font, StateBox->TextWidth));
 	const char *Agree = "Agree and turn on";
@@ -4652,6 +4670,12 @@ void TModsDialog::HandleEvent(int Event)
 		StateBox->ScrollBar->Range->SetValue(0);
 		KeyBox->ScrollBar->Range->SetValue(0);
 		ShowSelected();
+		break;
+	case EVENT_MODS_WINDOWS:
+		if (Mod == nullptr)
+			return;
+		Mods().ShowWindows(Mod->Id);
+		NextRead = GetMilliseconds();
 		break;
 	case EVENT_MODS_TURN:
 	case EVENT_MODS_RELOAD: {

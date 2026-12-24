@@ -4,10 +4,13 @@
 #pragma once
 
 #include "mods/ModGame.h"
+#include "mods/ModWindows.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -45,6 +48,11 @@ enum class TType {
 	Message,
 	Any,
 	Connection,
+	Data,    // made by ui.data
+	Fields,  // of ui.data, which gives them back
+	Actions, // of a window: functions by name
+	Options, // Words are their names
+	Window,
 	Nothing,
 };
 
@@ -72,6 +80,22 @@ struct TApiEntry {
 
 [[nodiscard]] std::span<const TApiEntry> ApiTable();
 
+// What ui.window, ui.overlay and ui.dialog ask for.
+struct TWindowWish {
+	TWindowRequest::TKind Kind = TWindowRequest::TKind::Window;
+	std::string File, Name;
+	int Width = 0, Height = 0;
+	bool Floats = false;
+	std::shared_ptr<ui::TPageData> Data;              // may be null
+	std::vector<std::pair<std::string, int>> Actions; // references, as of handlers
+};
+
+// An empty text: none. IsNoMistake: such as a dialog of another mod that is open; it is no error of the mod.
+struct TWindowRefusal {
+	std::string Text;
+	bool IsNoMistake = false;
+};
+
 // What the functions need of the mod that calls them. The host has one for each machine, which must not outlive it. The
 // texts it answers with say what is wrong; the function's name is put in front.
 class TModContext {
@@ -98,6 +122,15 @@ public:
 	virtual std::expected<int, std::string> AddTimer(double Ms, bool Repeats, int Handler) = 0;
 	virtual void Disconnect(int Connection) = 0; // may be gone already
 
+	// Opens it, unless the player keeps it closed or there is no room. The number is the window's for the mod, also while it is
+	// closed, and never used again; with it the references are the host's.
+	virtual std::expected<int, TWindowRefusal> MakeWindow(TWindowWish Wish) = 0;
+	virtual TWindowRefusal OpenWindow(int Window) = 0;
+	virtual void CloseWindow(int Window) = 0;
+	virtual bool IsWindowOpen(int Window) = 0;
+	// The handler is called when the player closes the window. As Connect.
+	virtual std::expected<int, std::string> ConnectClose(int Window, int Handler) = 0;
+
 	// Pushes the value kept under Name, or nil.
 	virtual void PushStored(lua_State *L, std::string_view Name, bool Shared) = 0;
 	// Keeps the value at Index; nil removes it. Not empty: why it can't be kept.
@@ -108,6 +141,8 @@ public:
 	// Set where the game refused an action: the error's text without its place, "act.stop: a mouse button is held". The host
 	// tells by it that the mod made no mistake.
 	std::string GameRefusal;
+	// What the values of the mod's ui.data count together; whoever has such data has this, too.
+	const std::shared_ptr<std::size_t> ValueBytes = std::make_shared<std::size_t>(0);
 
 private:
 	std::optional<TPlayerView> KnownPlayer;

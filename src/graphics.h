@@ -18,7 +18,10 @@
 #include "types/FixedString.h"
 #include "types/GraphicsTypes.h" // IWYU pragma: export (TRect, TRGBColor, TFont)
 #include <array>
+#include <cstdint>
 #include <memory>
+#include <span>
+#include <vector>
 
 struct TObject; // Objects.h, passed to DrawObject
 
@@ -132,7 +135,8 @@ public:
 	void Init(int MemoryCacheBytes);
 	void InitVideoCache();
 	void ResetVideoCache();
-	void ReloadFiles(); // Patella-Plus: another client version's Tibia.spr and Tibia.pic
+	void ReloadFiles();                                                         // Patella-Plus: another client version's Tibia.spr and Tibia.pic
+	[[nodiscard]] unsigned GetFileGeneration() const { return FileGeneration; } // counts up with each ReloadFiles
 	void Exit();
 
 	// The files and the fonts.
@@ -153,6 +157,11 @@ public:
 	void InsertMemoryItem(int Position, int HashValue);
 	TMemoryCacheItem *GetMemorySprite(int SpriteNumber);
 	TMemoryCacheItem *GetMemoryPicture(int PictureNumber, int TileX, int TileY);
+
+	// Copies for the pages of mods (ui/Page.h), as D3DCOLORs; the colour key becomes 0. False: there is no such number.
+	bool ReadSprite(int SpriteNumber, std::span<std::uint32_t, 1024> Pixels);
+	bool ReadPicture(int PictureNumber, std::vector<std::uint32_t> &Pixels, int &Width, int &Height);
+	[[nodiscard]] const TFontInfo &FontInfo(int FontNumber) const { return Fonts[FontNumber - 1]; }
 
 	// The video cache.
 	void TouchVideoItem(int Position);
@@ -244,6 +253,7 @@ private:
 	std::unique_ptr<TSprite[]> Sprites{};
 	std::unique_ptr<TPicture[]> Pictures{};
 	std::unique_ptr<TFontInfo[]> Fonts{};
+	unsigned FileGeneration{1};
 };
 
 } // namespace patella

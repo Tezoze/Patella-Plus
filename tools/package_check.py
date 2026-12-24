@@ -60,7 +60,8 @@ CFG_KEYS = re.compile(rb"^(TestServer|FullscreenMode|WindowedMode|CreatureInfo|C
 
 LICENSES = ["LICENSE", "NOTICE", "licenses/THIRD-PARTY.txt", "licenses/regexp.txt", "licenses/SDL3.txt", "licenses/volk.txt",
 	"licenses/VulkanMemoryAllocator.txt", "licenses/vk-bootstrap.txt", "licenses/Vulkan-Headers.txt",
-	"licenses/Vulkan-Headers-MIT.txt", "licenses/Luau.txt", "licenses/Lua.txt"]
+	"licenses/Vulkan-Headers-MIT.txt", "licenses/Luau.txt", "licenses/Lua.txt", "licenses/RmlUi.txt",
+	"licenses/RmlUi-Containers.txt"]
 DOCS = "share/doc/patella/"
 EXPECTED = {
 	"windows-zip": ["Patella.exe", "vulkan_lvp.dll", "lvp_icd.x86_64.json", "README.txt"] + LICENSES

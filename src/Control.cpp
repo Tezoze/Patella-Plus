@@ -25,6 +25,7 @@
 #include "Help.h"
 #include "Inventory.h"
 #include "MainWindow.h"
+#include "ModFrames.h"
 #include "Network.h"
 #include "NpcTradeWindow.h"
 #include "Map.h"
@@ -93,6 +94,7 @@ void patella::TGUI::Resize(int Width, int Height)
 			Interaction.SetActionState(ACTIONSTATE_NONE);
 			MainWindow->SetConsoleActive(true);
 		}
+		patella::LimitModDialog(); // Patella-Plus
 		if (ModalWindow != nullptr && Interaction.GetActionState() == ACTIONSTATE_DIALOG)
 			ModalWindow->SetPosition(MainWindow->Width / 2 - ModalWindow->Width / 2,
 				MainWindow->Height / 2 - ModalWindow->Height / 2);
@@ -248,6 +250,7 @@ void patella::TGUI::Redraw(bool Force)
 		}
 	}
 	GraphicsEngine().GetSurface()->FinishFrame();
+	Frames++;
 }
 
 // Game packet 0x0a, once the connection state is 8.
@@ -334,6 +337,7 @@ void patella::TGUI::MouseMove(int x, int y)
 
 void patella::TGUI::LeftButtonDown(int x, int y, int Flags)
 {
+	patella::BeginClick(); // Patella-Plus
 	switch (Interaction.GetActionState()) {
 	case ACTIONSTATE_NONE:
 		Interaction.SetDragStart(x, y);
@@ -352,6 +356,7 @@ void patella::TGUI::LeftButtonDown(int x, int y, int Flags)
 	default:
 		break;
 	}
+	patella::EndClick(); // Patella-Plus
 	Interaction.SetPendingAction(6, Interaction.GetActionNumber());
 	LastMouseMove = 0;
 	Interaction.SetMouseOverText(nullptr);
@@ -409,6 +414,7 @@ void patella::TGUI::LeftButtonUp(int x, int y, int Flags)
 
 void patella::TGUI::LeftButtonDoubleClick(int x, int y, int Flags)
 {
+	patella::BeginClick(); // Patella-Plus
 	switch (Interaction.GetActionState()) {
 	case ACTIONSTATE_NONE:
 		Interaction.SetDragStart(x, y);
@@ -433,6 +439,7 @@ void patella::TGUI::LeftButtonDoubleClick(int x, int y, int Flags)
 	default:
 		break;
 	}
+	patella::EndClick(); // Patella-Plus
 	Interaction.SetPendingAction(6, Interaction.GetActionNumber());
 	LastMouseMove = 0;
 	Interaction.SetMouseOverText(nullptr);
@@ -442,6 +449,7 @@ void patella::TGUI::LeftButtonDoubleClick(int x, int y, int Flags)
 // flags are not used).
 void patella::TGUI::RightButtonDown([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Flags)
 {
+	patella::EndPageText(); // Patella-Plus
 	switch (Interaction.GetActionState()) {
 	case ACTIONSTATE_NONE:
 		Interaction.SetActionState(ACTIONSTATE_RIGHT_BUTTON_DOWN);
@@ -579,6 +587,12 @@ void patella::TGUI::KeyPress(int Key)
 		Interaction.SetMouseOverText(nullptr);
 		return;
 	}
+	// Patella-Plus: a mod's page may have the keyboard; the repeats of a key that walks since before go on walking.
+	if ((!KeyRepeats || !MainWindow->IsHeld(Key)) && patella::PressPageKey(Key, KeyRepeats)) {
+		LastMouseMove = 0;
+		Interaction.SetMouseOverText(nullptr);
+		return;
+	}
 	if (Interaction.GetActionState() == ACTIONSTATE_HELP)
 		Interaction.SetActionState(ACTIONSTATE_NONE);
 	if (ModalWindow != nullptr) {
@@ -613,6 +627,7 @@ void patella::TGUI::ReleaseKeys()
 {
 	KeyFlags = 0;
 	MainWindow->ReleaseKeys();
+	patella::EndPageText();
 }
 
 // False while a character is in the game; then the logout warning is posted (event 7) unless another window is open.
@@ -1312,6 +1327,9 @@ void patella::TGUI::ProcessEvents()
 		case MESSAGE_MODS_DIALOG: // Patella-Plus
 			ModalWindow = CreateModsDialog();
 			break;
+		case MESSAGE_MOD_DIALOG: // Patella-Plus; it may be gone again
+			ModalWindow = patella::CreateModDialog((int)Param1);
+			break;
 		case MESSAGE_REPORT_OFFENCE_DIALOG: // Patella-Plus: 8.60's
 			ModalWindow = CreateReportOffenceDialog((int)Param1);
 			break;
@@ -1328,6 +1346,7 @@ void patella::TGUI::ProcessEvents()
 			TERROR1("unknown message type", Type);
 		}
 		if (ModalWindow != nullptr) {
+			patella::EndPageText(); // Patella-Plus
 			// Patella-Plus: 8.60's dialogs come after the menus, its NPC trade menu after them.
 			if ((Type < MESSAGE_FIRST_MENU || Type > MESSAGE_SKILL_MENU) && Type != MESSAGE_NPC_TRADE_MENU) {
 				ModalWindow->SetPosition(MainWindow->Width / 2 - ModalWindow->Width / 2,
@@ -1444,6 +1463,7 @@ void patella::TGUI::ExitControl()
 {
 	Mods().Stop(); // Patella-Plus
 	GUI().ExitMainWindow();
+	Mods().Close(); // Patella-Plus: the pages' images go before the surfaces
 	ExitHotkeys();
 	::Communication().Exit();
 	::Network().Exit();

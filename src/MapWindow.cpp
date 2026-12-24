@@ -17,6 +17,7 @@
 #include "Help.h"
 #include "Inventory.h"
 #include "Map.h"
+#include "ModFrames.h"
 #include "Objects.h"
 #include "Preferences.h"
 #include "ClientVersion.h"
@@ -91,6 +92,8 @@ bool HasPlayer()
 TMapWindow::TMapWindow()
 {
 	HintButton = nullptr;
+	Overlays = new patella::TOverlayLayer;
+	AppendChild(Overlays);
 	MaxLevel = 0;
 	GUI().AddHotkey(KEY_CONTROL | 'N', TCallback(this, EVENT_CREATURE_INFO));
 	GUI().AddHotkey(KEY_CONTROL | 'W', TCallback(this, EVENT_REMOVE_TALKBOX));
@@ -114,6 +117,7 @@ void TMapWindow::Arrange()
 {
 	if (HintButton != nullptr)
 		SetChildArea(HintButton, SkinProperties().MapHintButton);
+	Overlays->SetSize(Width, Height);
 }
 
 // Starts dragging the top movable object of the field. Always reports the
@@ -229,6 +233,8 @@ bool TMapWindow::LeftButtonUp(int x, int y, int Flags)
 // looks, 0x400 uses and a plain click opens the context menu.
 bool TMapWindow::RightButtonUp(int x, int y, int Flags)
 {
+	if (Overlays->RightButtonUp(x, y, Flags)) // Patella-Plus
+		return true;
 	if (!HasPlayer())
 		return true;
 	int FieldX, FieldY, FieldZ;

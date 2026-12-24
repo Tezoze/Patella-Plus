@@ -14,6 +14,7 @@
 #include "Creatures.h"
 #include "DialogElements.h"
 #include "Help.h"
+#include "ModFrames.h"
 #include "Preferences.h"
 #include "Skins.h"
 #include "Status.h"
@@ -1612,13 +1613,13 @@ void TConsoleWindow::HandleEvent(int Event)
 }
 
 // Activates the edit line, never in a channel the player may not write in
-// nor (Patella-Plus) while WASD walks; it is not deactivated while a context
+// nor (Patella-Plus) while WASD walks or a mod's page has the keyboard; it is not deactivated while a context
 // menu is open (action state 11).
 void TConsoleWindow::SetActive(bool Active) const
 {
 	TTalkBuffer *TextBuffer = CurrentConsole->GetTextBuffer();
 	PATELLA_ASSERT(TextBuffer!=nullptr);
-	if (!TextBuffer->CanWrite() || WasdButton->State)
+	if (!TextBuffer->CanWrite() || WasdButton->State || patella::HasPageText())
 		Active = false;
 	PATELLA_ASSERT(Input!=nullptr);
 	if (!Active && Interaction().GetActionState() == ACTIONSTATE_CONTEXT_MENU)

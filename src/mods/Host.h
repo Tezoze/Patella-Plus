@@ -5,6 +5,7 @@
 
 #include "mods/Machine.h"
 #include "mods/ModGame.h"
+#include "mods/ModWindows.h"
 #include "mods/Mods.h"
 #include "mods/Package.h"
 
@@ -92,11 +93,12 @@ public:
 
 class THost final : public IMods {
 public:
-	THost(IModGame &InGame, TDeepStack InDeepStack, THostFolders InFolders, THostSettings &InSettings);
+	THost(IModGame &InGame, IModWindows &InWindows, TDeepStack InDeepStack, THostFolders InFolders, THostSettings &InSettings);
 	~THost() override;
 
 	void Update() override;
 	void Stop() override;
+	void Close() noexcept override {} // the windows are the caller's
 	void Abandon() noexcept override;
 	bool TakeKey(int Code, bool Repeat) override;
 	void Talk(int Mode, const char *Speaker, int Level, int Channel, const char *Text) override;
@@ -105,6 +107,7 @@ public:
 	std::string Folder() override;
 	void SetOn(const std::string &Id, bool On) override;
 	void Reload(const std::string &Id) override;
+	void ShowWindows(const std::string &Id) override;
 
 	[[nodiscard]] std::size_t Machines() const { return Mods.size(); }
 
@@ -150,6 +153,7 @@ private:
 		enum class TKind { On,
 			Off,
 			Reload,
+			ShowWindows,
 			Stop } Kind;
 		std::string Id;
 	};
@@ -175,6 +179,9 @@ private:
 	void Save(TKept &Kept, int Tries) noexcept;
 	void SwitchOff(TMod &Mod, std::string_view Reason);
 	void DeliverPresses();
+	[[nodiscard]] double CountPages();
+	void TakeWindowEvents();
+	void DeliverWindowEvents();
 	void DeliverLines();
 	void DeliverEvents(TMod &Mod);
 	void FindChanges(TMod &Mod, TSight &Sight);
@@ -184,7 +191,8 @@ private:
 	void QueueLine(const TApiEntry &Event, TPush Push);
 
 	[[nodiscard]] bool MayCall(const TMod &Mod) const;
-	void Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress);
+	void Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress, bool *IsUsed = nullptr);
+	void Limit(TMod &Mod, double Now);
 	void LimitAll(double Now);
 	[[nodiscard]] TMod *Find(std::string_view Id) const;
 	[[nodiscard]] TModInfo Describe(const TPackage &Found, const TMod *Running, const std::vector<std::string> &Entries) const;
@@ -193,6 +201,7 @@ private:
 	void PrintError(std::string_view Name, std::string_view Text, const std::vector<std::string> &Stack) noexcept;
 
 	IModGame &Game;
+	IModWindows &Windows;
 	TDeepStack DeepStack;
 	THostFolders Folders;
 	THostSettings &Settings;
@@ -211,7 +220,8 @@ private:
 	double AllLeft = NoLimit; // milliseconds for the calls of all mods in this pass
 	std::size_t FirstMod = 0; // whose turn it is to be the first
 	std::vector<TPress> Presses;
-	int HeldKey = 0; // the last key that was pressed, if a mod got it
+	int HeldKey = 0;                        // the last key that was pressed, if a mod got it
+	std::vector<TWindowEvent> WindowEvents; // actions and closed windows that wait
 	std::vector<TLine> Lines;
 	std::deque<TRequest> Requests;
 	TMod *Calling = nullptr; // whose code runs now

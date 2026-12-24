@@ -55,6 +55,10 @@ struct TCacheField {
 	bool Copied; // blitted to the map surface in this frame
 };
 
+namespace patella {
+class TOverlayLayer; // ModFrames.h
+}
+
 class TMapWindow : public TWindow {
 public:
 	TMapWindow();
@@ -122,7 +126,8 @@ public:
 	int ScrollX;                                                  // the player's walk offset + 32
 	int ScrollY;
 	std::array<std::array<TCacheField, 12>, 16> Cache;
-	TComponent *HintButton; // "Receive hint"
+	TComponent *HintButton;             // "Receive hint"
+	patella::TOverlayLayer *Overlays{}; // Patella-Plus: the mods'; the last child, so that it is drawn last
 
 protected:
 	// The two hotkeys, then the children.

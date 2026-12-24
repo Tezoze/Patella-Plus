@@ -63,6 +63,7 @@ include("${PROJECT_SOURCE_DIR}/cmake/Hardening.cmake")
 include("${PROJECT_SOURCE_DIR}/cmake/Vulkan.cmake")
 include("${PROJECT_SOURCE_DIR}/cmake/Sdl3.cmake")
 include("${PROJECT_SOURCE_DIR}/cmake/Luau.cmake")
+include("${PROJECT_SOURCE_DIR}/cmake/RmlUi.cmake")
 
 file(GLOB patella_cpp_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/*.cpp")
 list(SORT patella_cpp_sources CASE INSENSITIVE)
@@ -71,6 +72,9 @@ list(SORT patella_c_sources CASE INSENSITIVE)
 # The mods' sources; the glob above takes only src/*.cpp. They are the only code that includes a Luau header.
 file(GLOB patella_mods_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/mods/*.cpp")
 list(SORT patella_mods_sources CASE INSENSITIVE)
+# The pages of the mods' windows, the only code that includes an RmlUi header.
+file(GLOB patella_ui_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/ui/*.cpp")
+list(SORT patella_ui_sources CASE INSENSITIVE)
 
 set(patella_linux_client_sources
 	"${PROJECT_SOURCE_DIR}/src/vulkan/SurfaceVulkan.cpp"
@@ -109,14 +113,14 @@ function(patella_client_compile_settings target)
 endfunction()
 
 function(patella_client target)
-	add_executable(${target} ${patella_cpp_sources} ${patella_c_sources} ${patella_mods_sources}
+	add_executable(${target} ${patella_cpp_sources} ${patella_c_sources} ${patella_mods_sources} ${patella_ui_sources}
 		${patella_linux_client_sources} ${ARGN})
 	# <ClientName> (cmake/BuildConfig.cmake): Patella unless a developer named it.
 	set_target_properties(${target} PROPERTIES OUTPUT_NAME "${PATELLA_CLIENT_NAME}")
 	patella_client_compile_settings(${target})
 	target_link_libraries(${target} PRIVATE
 		$<IF:$<TARGET_EXISTS:SDL3::SDL3-static>,SDL3::SDL3-static,SDL3::SDL3> Threads::Threads ${CMAKE_DL_LIBS}
-		Luau.Compiler Luau.VM)
+		Luau.Compiler Luau.VM RmlUi::Core)
 endfunction()
 
 patella_client(Patella)

@@ -4,6 +4,7 @@
 #include "mods/KeyName.h"
 #include "mods/Machine.h"
 #include "mods/Package.h"
+#include "mods/UiApi.h"
 
 #include <lua.h>
 #include <lualib.h>
@@ -316,6 +317,10 @@ std::string ArgumentProblem(lua_State *L, int Index, const TArgument &Argument)
 	case TType::Handler: return lua_isfunction(L, Index) ? std::string() : WrongType(L, Index, Argument.Name, "a function");
 	case TType::Position: return FieldsProblem(L, Index, Argument.Name, "a position", {"x", "y", "z"}, TType::Integer);
 	case TType::Creature: return FieldsProblem(L, Index, Argument.Name, "a creature", {"id"}, TType::Id);
+	case TType::Data: return DataProblem(L, Index, Argument.Name);
+	case TType::Fields: return lua_istable(L, Index) ? std::string() : WrongType(L, Index, Argument.Name, "a table");
+	case TType::Actions: return ActionsProblem(L, Index, Argument.Name);
+	case TType::Options: return OptionsProblem(L, Index, Argument.Name, Argument.Words);
 	case TType::Any: return lua_isnone(L, Index) ? WrongType(L, Index, Argument.Name, "a value") : std::string();
 	default: break;
 	}
@@ -552,6 +557,23 @@ int StorageSet(TCallContext &Call)
 	return 0;
 }
 
+int UiData(TCallContext &Call)
+{
+	const std::string Problem = PushData(Call.L, Call.Context, 1);
+	if (!Problem.empty()) Call.Fail(Problem);
+	return 1;
+}
+
+template <TWindowRequest::TKind Kind>
+int UiWindow(TCallContext &Call)
+{
+	lua_settop(Call.L, 4);
+	const TWindowRefusal Refusal = PushWindow(Call.L, Call.Context, Kind);
+	if (Refusal.Text.empty()) return 1;
+	if (Refusal.IsNoMistake) Call.Context.GameRefusal = Call.Message(Refusal.Text);
+	Call.Fail(Refusal.Text);
+}
+
 int GameVersion(TCallContext &Call)
 {
 	PushValue(Call.L, Call.Context.Game.Version());
@@ -694,6 +716,14 @@ std::vector<TApiEntry> MakeTable()
 		MakeFunction("storage", "set", {{"name", Text}, {"value", Any}}, Nothing, "Keeps a value for this character: a boolean, number, text or table. nil removes it, but must be written out.", StorageSet<false>),
 		MakeFunction("storage", "getShared", {{"name", Text}, {"default", Any, Optional}}, Any, "The value kept under name for all characters, or default.", StorageGet<true>, MayBeNil),
 		MakeFunction("storage", "setShared", {{"name", Text}, {"value", Any}}, Nothing, "Keeps a value for all characters. nil removes it, but must be written out.", StorageSet<true>),
+
+		MakeFunction("ui", "data", {{"fields", Fields}}, Fields, "The values that a page shows: assign to a field and the page follows. A list or table is a copy: change yours and assign it again.", UiData),
+		MakeFunction("ui", "window", {{"file", Text}, {"data", Data, Optional}, {"actions", Actions, Optional}, {"options", Options, Optional, "name height width place"}}, Window,
+			"Opens a window with an RML page, unless the player closed it before. The page can call the actions.", UiWindow<TWindowRequest::TKind::Window>),
+		MakeFunction("ui", "overlay", {{"file", Text}, {"data", Data, Optional}, {"actions", Actions, Optional}, {"options", Options, Optional, "name"}}, Window,
+			"Shows a page over the map, without a frame. Clicks go through it, except on its buttons.", UiWindow<TWindowRequest::TKind::Overlay>),
+		MakeFunction("ui", "dialog", {{"file", Text}, {"data", Data, Optional}, {"actions", Actions, Optional}, {"options", Options, Optional, "name width height"}}, Window,
+			"Opens a page in front of everything, only in answer to a key press or a click. An error while another dialog is open.", UiWindow<TWindowRequest::TKind::Dialog>),
 
 		MakeValue("game", "version", Integer, "The game's version, such as 772. To find out what it can do, use game.has.", GameVersion),
 		MakeFunction("game", "has", {{"feature", Text, false, FeatureWords, true}}, Boolean, "Whether this version of the game has a feature; false for one that this client doesn't know.", GameHas),
@@ -971,6 +1001,20 @@ std::string TypeText(TType Type, const char *Words)
 	case TType::Message: return "Message";
 	case TType::Any: return "any";
 	case TType::Connection: return "Connection";
+	case TType::Data: return "any";
+	case TType::Fields: return "T";
+	case TType::Actions: return "{ [string]: (...any) -> () }";
+	case TType::Options: {
+		std::string Result = "{ ";
+		for (std::size_t Index = 0; Index < WordCount(Words); ++Index) {
+			const std::string_view Option = Word(Words, Index);
+			const std::string_view Its = Option == "name" ? "string?" : Option == "place" ? "(\"side\" | \"float\")?"
+																						  : "number?";
+			Result += std::format("{}{}: {}", Index > 0 ? ", " : "", Option, Its);
+		}
+		return Result + ", [string]: nil }"; // so that a misspelt one is a mistake
+	}
+	case TType::Window: return "Window";
 	case TType::Nothing: break;
 	}
 	return "()";
@@ -1003,6 +1047,7 @@ std::string EntryTypeText(const TApiEntry &Entry)
 	case TKind::Event: return std::format("(handler: {} -> ()) -> {}", ArgumentsText(Entry.Arguments, false), Result);
 	case TKind::Function: break;
 	}
+	if (Entry.Result == TType::Fields) return std::format("<{0}>{1} -> DataOf<{0}>", Result, ArgumentsText(Entry.Arguments, true));
 	return std::format("{} -> {}", ArgumentsText(Entry.Arguments, true), Result);
 }
 
@@ -1037,6 +1082,12 @@ std::vector<TViewText> ViewTexts()
 		DescribeView("Container", "The container as it was when you asked: a copy that never changes. == compares the numbers alone.", ContainerFields),
 		DescribeView("Message", "Something that somebody said.", MessageFields),
 		{"Connection", "What keeps a handler connected.", {{"stop", "(self: Connection) -> ()", "Ends it: the handler isn't called again."}}},
+		{"Window", "A window, overlay or dialog of the mod.", {
+																  {"open", "(self: Window) -> ()", "Opens it again. One that the player closed only opens in answer to a key press or a click."},
+																  {"close", "(self: Window) -> ()", "Closes it."},
+																  {"isOpen", "boolean", "Whether it is there now."},
+																  {"onClose", "(self: Window, handler: () -> ()) -> Connection", "Calls handler when the player closes it."},
+															  }},
 	};
 }
 
@@ -1044,7 +1095,7 @@ std::vector<TViewText> ViewTexts()
 std::string FullHelp(const TApiEntry &Entry)
 {
 	std::string Help = Entry.Help;
-	if (Entry.Acts) Help += " Needs the permission \"act\"; one action per key press, also when the game refuses it.";
+	if (Entry.Acts) Help += " Needs the permission \"act\"; one action per key press or click, also when the game refuses it.";
 	return Help;
 }
 
@@ -1131,6 +1182,7 @@ void RegisterApi(TMachine &Machine, TModContext &Context)
 	MakeView<CreatureFields, 1>(L, "Creature");
 	MakeView<ContainerFields, 1>(L, "Container");
 	MakeView<MessageFields, 0>(L, "Message");
+	RegisterUi(L);
 	const char *Area = "";
 	for (const TApiEntry &Entry : ApiTable()) { // an area's entries stand together
 		if (std::strcmp(Entry.Area, Area) == 0) continue;
@@ -1160,6 +1212,13 @@ std::string TypeFile()
 		for (const TFieldText &Field : View.Fields) Text += std::format("\t--- {}\n\tread {}: {},\n", Field.Help, Field.Name, Field.Type);
 		Text += "}\n";
 	}
+	// Were it the table that the mod wrote down, the checker would take data.gaind = 5 for a new field.
+	Text += "\n--- What ui.data gives: the same fields and no others.\n"
+			"type function DataOf(fields)\n"
+			"\tlocal made = types.newtable()\n"
+			"\tfor key, property in fields:properties() do made:setproperty(key, property.read) end\n"
+			"\treturn made\n"
+			"end\n";
 	const char *Area = "";
 	for (const TApiEntry &Entry : ApiTable()) {
 		if (std::strcmp(Entry.Area, Area) != 0) {

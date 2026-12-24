@@ -415,6 +415,7 @@ public:
 	// destroyed at exit (a raw pointer).
 	TWindow *ModalWindow{};
 	std::unique_ptr<TMainWindow> MainWindow;
+	std::uint64_t Frames{}; // Patella-Plus: that Redraw has shown
 
 	// Leaves the main window allocated, neither closed nor freed, and MainWindow empty: what the original's global was
 	// at exit(1). Called by CPlayerApp::FatalError before it, so that TClient's static destruction does not run the

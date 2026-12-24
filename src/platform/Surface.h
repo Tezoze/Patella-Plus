@@ -13,6 +13,7 @@
 #include "platform/Window.h"
 #include "types/GraphicsTypes.h"
 #include <cstdint>
+#include <span>
 
 struct TFullscreenMode;
 class TSurface;
@@ -73,6 +74,15 @@ public:
 };
 
 } // namespace patella::platform
+
+// A corner of a triangle of the mods' pages (Patella-Plus, not in the original): pixels, the colour multiplied by its
+// alpha, and the place in the image, 0 to 1. The layout is RmlUi's vertex.
+struct TPageVertex {
+	float x, y;
+	std::uint8_t r, g, b, a;
+	float u, v;
+};
+static_assert(sizeof(TPageVertex) == 20);
 
 // The functions that are not pure have their bodies in Surface.cpp. Surfaces
 // 6 and up are the video cache surfaces.
@@ -142,6 +152,18 @@ public:
 	virtual void InitSurfaces() = 0;
 	virtual void ExitSurfaces() = 0;
 	virtual bool TestEngine();
+
+	// The mods' pages (Patella-Plus, not in the original). Their images are D3DCOLORs with the colour multiplied by the
+	// alpha, rows from the top. Create: 0 when there is no room; Smooth: filtered when it is drawn in another size,
+	// otherwise the nearest pixels are drawn, and the image repeats outside 0 to 1. The images are gone when the
+	// generation is another one; images of an older one, and 0, are ignored by Update and Free. Draw: onto
+	// SCREEN_SURFACE, moved by (x, y); image 0: only the colours. No failure leaves them.
+	virtual int CreatePageImage(int Width, int Height, const std::uint32_t *Pixels, bool Smooth) = 0;
+	virtual void UpdatePageImage(int Image, int x, int y, int Width, int Height, const std::uint32_t *Pixels) = 0;
+	virtual void FreePageImage(int Image) = 0;
+	virtual void DrawPage(std::span<const TPageVertex> Vertices, std::span<const int> Indices, float x, float y, int Image,
+		patella::platform::TEdgeRect Clip) = 0;
+	virtual unsigned PageImageGeneration() = 0;
 
 	// The members the engines share.
 	patella::platform::TWindowHandle hWindow; // the main window (TestEngine, SurfaceInitInstance)

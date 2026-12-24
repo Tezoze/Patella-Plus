@@ -3,6 +3,7 @@
 #include "mods/Api.h"
 #include "mods/KeyName.h"
 #include "mods/Storage.h"
+#include "mods/UiApi.h"
 #include "types/Cp1252.h"
 
 #include <lua.h>
@@ -19,6 +20,8 @@
 #include <format>
 #include <fstream>
 #include <optional>
+#include <ranges>
+#include <set>
 #include <stdexcept>
 #include <system_error>
 #include <thread>
@@ -38,13 +41,19 @@ constexpr std::size_t MaxUnused = 10000;
 constexpr double PassMs = 100;    // for all calls of one mod in one Update; the last one may go over it
 constexpr double WindowMs = 1250; // in five seconds
 // For all mods together, where there are several.
-constexpr double AllPassMs = 25; // the rest waits for the next pass; presses and onLeave never wait
+constexpr double AllPassMs = 25;  // the rest waits for the next pass; presses and onLeave never wait
+constexpr double LeastPassMs = 1; // also when the pages took all of it
 constexpr double AllWindowMs = 2500;
 constexpr int MaxErrorsInARow = 10;
 constexpr std::size_t MaxLines = 500; // of talk and server text that wait, for all mods and for each
 constexpr std::size_t MaxPresses = 20;
-constexpr std::size_t MaxSourceBytes = std::size_t{1} << 20;
-constexpr double SaveMs = 5000; // between two saves of one file
+constexpr std::size_t MaxActions = 100; // of the windows, for all mods
+constexpr std::size_t MaxWindows = 16;  // of one mod, dialogs included
+constexpr std::size_t MaxOverlays = 4;
+constexpr std::size_t MaxPictures = 16; // of one mod
+constexpr std::uintmax_t MaxSourceMB = 1;
+constexpr std::uintmax_t MaxPictureMB = 4; // more than the largest that a page may show takes
+constexpr double SaveMs = 5000;            // between two saves of one file
 // The last save may have no later one: the client may be about to end. Another program that has the file open, a virus scanner
 // or a second client, is soon done with it.
 constexpr int LastTries = 5;
@@ -53,6 +62,9 @@ constexpr double LookMs = 1000;  // between two looks at the files, in developer
 constexpr double LookShare = 20; // and so many times as long as the look took
 constexpr std::size_t MaxWatchedEntries = 10000;
 constexpr const char *MainFile = "main.luau";
+
+// Whether an open page can have it anew.
+bool IsStyleFile(const fs::path &File) { return File.extension() == ".rcss" || File.extension() == ".png"; }
 
 // ---- The player's choice: "id permission permission" ----
 
@@ -106,14 +118,14 @@ std::string FolderId(const TPackage &Package)
 
 // ---- Files ----
 
-std::expected<std::string, std::string> ReadSource(const fs::path &Path, std::string_view Name)
+std::expected<std::string, std::string> ReadSource(const fs::path &Path, std::string_view Name, std::uintmax_t MaxMB = MaxSourceMB)
 {
 	const auto Refuse = [Name](std::string_view Reason) { return std::unexpected(std::format("\"{}\" {}", Name, Reason)); };
 	std::error_code Error;
 	if (fs::status(Path, Error).type() == fs::file_type::not_found) return std::unexpected(std::format("there is no \"{}\"", Name));
 	const std::uintmax_t Size = fs::file_size(Path, Error);
 	if (Error) return Refuse("cannot be read");
-	if (Size > MaxSourceBytes) return Refuse("is larger than 1 MB");
+	if (Size > MaxMB << 20) return Refuse(std::format("is larger than {} MB", MaxMB));
 	std::ifstream File(Path, std::ios::binary);
 	std::string Text(static_cast<std::size_t>(Size) + 1, '\0'); // one more: it may have grown
 	if (File) File.read(Text.data(), static_cast<std::streamsize>(Text.size()));
@@ -122,6 +134,27 @@ std::expected<std::string, std::string> ReadSource(const fs::path &Path, std::st
 	if (Text.size() > Size) return Refuse("changed while it was read");
 	return Text;
 }
+
+// What the pages of one mod read; they may live a little longer than the mod.
+class TPageFiles {
+public:
+	explicit TPageFiles(TPackage InPackage) : Package(std::move(InPackage)) {}
+	std::expected<std::string, std::string> Read(std::string_view Name)
+	{
+		std::expected<fs::path, std::string> Path = PathInside(Package, Name);
+		if (!Path) return std::unexpected(std::move(Path.error()));
+		const auto IsSame = [](char One, char Other) { return One == Other || (One >= 'A' && One <= 'Z' && One - 'A' + 'a' == Other); };
+		if (Name.size() < 4 || !std::ranges::equal(Name.substr(Name.size() - 4), std::string_view(".png"), IsSame)) return ReadSource(*Path, Name);
+		if (!Pictures.contains(*Path) && Pictures.size() >= MaxPictures) return std::unexpected(std::format("a mod can have at most {} pictures", MaxPictures));
+		std::expected<std::string, std::string> Bytes = ReadSource(*Path, Name, MaxPictureMB);
+		if (Bytes) Pictures.insert(std::move(*Path));
+		return Bytes;
+	}
+
+private:
+	TPackage Package;
+	std::set<fs::path> Pictures; // that were read
+};
 
 // ---- Arguments of events ----
 
@@ -250,6 +283,7 @@ struct TEvents {
 	const TApiEntry &Talk = FindEvent("chat", "onTalk");
 	const TApiEntry &Text = FindEvent("chat", "onText");
 	const TApiEntry &Leave = FindEvent("game", "onLeave");
+	const TApiEntry WindowClosed{"window", "onClose", TKind::Event, {}, TType::Connection, false, false, nullptr, "", nullptr}; // not in the table
 };
 
 const TEvents &Events()
@@ -355,6 +389,7 @@ public:
 		int Key;
 		std::string Label;
 		int Reference;
+		int Window = 0; // whose closing it waits for
 	};
 	struct TTimer {
 		int Number;
@@ -369,12 +404,19 @@ public:
 		int From; // the handler to be called next: the first with this number or a higher one
 		int To;   // later ones came after the event
 		bool IsLine;
+		int Window = 0;
+	};
+	struct TWindow {
+		int Number; // for the mod
+		TWindowRequest Request;
+		std::vector<std::pair<std::string, int>> Actions; // references
+		std::optional<int> Shown;                         // the client's number, while it is open
 	};
 	enum class TPressState { None,
 		Fresh,
 		Used };
 
-	TMod(THost &InHost, TPackage InPackage) : TModContext(InHost.Game, InPackage.Name), Host(InHost), Package(std::move(InPackage)), Own{ModName, {InHost.Folders.Data, Package.Id, InHost.CharacterFile}}, Shared{ModName, {InHost.Folders.Data, Package.Id, std::string(SharedValuesFile)}}, Counts(ApiTable().size()), Machine(TLimits{}, InHost.DeepStack)
+	TMod(THost &InHost, TPackage InPackage) : TModContext(InHost.Game, InPackage.Name), Host(InHost), Package(std::move(InPackage)), Own{ModName, {InHost.Folders.Data, Package.Id, InHost.CharacterFile}}, Shared{ModName, {InHost.Folders.Data, Package.Id, std::string(SharedValuesFile)}}, Files(std::make_shared<TPageFiles>(Package)), Counts(ApiTable().size()), Machine(TLimits{}, InHost.DeepStack)
 	{
 		RegisterApi(Machine, *this);
 		lua_State *L = Machine.State();
@@ -387,8 +429,8 @@ public:
 	bool MayAct() override { return std::ranges::find(Package.Permissions, std::string_view("act")) != Package.Permissions.end(); } // agreed to, or it wouldn't run
 	std::string TakePress() override
 	{
-		if (Press == TPressState::None) return "only in answer to a key press";
-		if (Press == TPressState::Used) return "only one action per key press";
+		if (Press == TPressState::None) return std::string(NoPress);
+		if (Press == TPressState::Used) return "only one action per key press or click";
 		Press = TPressState::Used;
 		return {};
 	}
@@ -429,12 +471,83 @@ public:
 	{
 		if (const auto Found = std::ranges::find(Handlers, Connection, &THandler::Number); Found != Handlers.end()) {
 			Unused.push_back(Found->Reference);
-			if (Found->Event != nullptr) --Counts[PlaceOf(*Found->Event)];
+			if (Found->Event != nullptr && Found->Window == 0) --Counts[PlaceOf(*Found->Event)];
 			Handlers.erase(Found);
 		} else if (const auto Timer = std::ranges::find(Timers, Connection, &TTimer::Number); Timer != Timers.end()) {
 			Unused.push_back(Timer->Reference);
 			Timers.erase(Timer);
 		}
+	}
+
+	std::expected<int, TWindowRefusal> MakeWindow(TWindowWish Wish) override
+	{
+		using enum TWindowRequest::TKind;
+		const bool IsDialog = Wish.Kind == Dialog;
+		const auto Refuse = [](std::string Text) { return std::unexpected(TWindowRefusal{std::move(Text), false}); };
+		if (IsDialog && Press == TPressState::None) return Refuse(std::string(NoPress));
+		if (std::string Problem = NumberProblem(); !Problem.empty()) return Refuse(std::move(Problem));
+		const auto Old = std::ranges::find(Windows, Wish.Name, [](const TWindow &Window) { return Window.Request.Name; });
+		// A dialog that was closed makes room for the next one. The client knows whether it is: its closing may be on the way here.
+		const bool Replaces = IsDialog && Old != Windows.end() && Old->Request.Kind == Dialog;
+		if (Old != Windows.end() && !Replaces) return Refuse(std::format("the name \"{}\" is taken: give another one in options", Wish.Name));
+		const auto Overlays = static_cast<std::size_t>(std::ranges::count(Windows, Overlay, [](const TWindow &Window) { return Window.Request.Kind; }));
+		if (Wish.Kind == Overlay && Overlays >= MaxOverlays) return Refuse(std::format("at most {} overlays", MaxOverlays));
+		if (Wish.Kind != Overlay && !Replaces && Windows.size() - Overlays >= MaxWindows) return Refuse(std::format("at most {} windows and dialogs", MaxWindows));
+
+		TWindow Made{LastNumber + 1, {Wish.Kind, Package.Id, ModName, Wish.Name, Wish.Width, Wish.Height, Wish.Floats, {}}, {}, {}};
+		ui::TPageSource &Source = Made.Request.Source;
+		Source.FileName = std::move(Wish.File);
+		Source.Read = [Its = Files](std::string_view Name) { return Its->Read(Name); };
+		Source.Data = std::move(Wish.Data);
+		for (const auto &[Name, Reference] : Wish.Actions) Source.Actions.push_back(Name);
+		Source.IsOverlay = Wish.Kind == Overlay;
+		if (TWindowRefusal Refusal = Show(Made, HasPress()); !Refusal.Text.empty()) return std::unexpected(std::move(Refusal));
+		if (Replaces) Forget(Old);
+		Windows.push_back(std::move(Made));
+		// Last: until here they are the caller's.
+		Windows.back().Actions = std::move(Wish.Actions);
+		return ++LastNumber;
+	}
+	TWindowRefusal OpenWindow(int Number) override
+	{
+		const auto Window = std::ranges::find(Windows, Number, &TWindow::Number);
+		if (Window == Windows.end()) return {std::string(Replaced), false};
+		if (Window->Shown) return {};
+		if (Window->Request.Kind == TWindowRequest::TKind::Dialog && !HasPress()) return {std::string(NoPress), false};
+		return Show(*Window, HasPress());
+	}
+	void CloseWindow(int Number) override
+	{
+		const auto Window = std::ranges::find(Windows, Number, &TWindow::Number);
+		if (Window == Windows.end() || !Window->Shown) return;
+		Host.Windows.Close(*std::exchange(Window->Shown, std::nullopt));
+	}
+	bool IsWindowOpen(int Number) override
+	{
+		const auto Window = std::ranges::find(Windows, Number, &TWindow::Number);
+		return Window != Windows.end() && Window->Shown.has_value();
+	}
+	std::expected<int, std::string> ConnectClose(int Number, int Handler) override
+	{
+		if (std::ranges::find(Windows, Number, &TWindow::Number) == Windows.end()) return std::unexpected(std::string(Replaced));
+		if (std::string Problem = HandlerProblem(); !Problem.empty()) return std::unexpected(std::move(Problem));
+		Handlers.push_back({LastNumber + 1, &Events().WindowClosed, 0, {}, Handler, Number});
+		return ++LastNumber;
+	}
+	static bool CanShow(const TWindow &Window) { return !Window.Shown && Window.Request.Kind != TWindowRequest::TKind::Dialog; }
+	// For the player, who gets no dialog this way.
+	void ShowWindows()
+	{
+		for (TWindow &Window : Windows) {
+			if (!CanShow(Window)) continue;
+			if (const TWindowRefusal Refusal = Show(Window, true); !Refusal.Text.empty()) Host.Print(ModName, Refusal.Text, true);
+		}
+	}
+	// The open window with the client's number, or nullptr.
+	[[nodiscard]] TWindow *FindShown(int Shown)
+	{
+		const auto Window = std::ranges::find(Windows, Shown, &TWindow::Shown);
+		return Window == Windows.end() ? nullptr : &*Window;
 	}
 
 	void PushStored(lua_State *L, std::string_view Name, bool IsShared) override
@@ -475,11 +588,11 @@ public:
 	[[nodiscard]] const THandler *NextHandler(const TPending &Event) const
 	{
 		for (const THandler &Handler : Handlers)
-			if (Handler.Event == Event.Event && Handler.Number >= Event.From && Handler.Number <= Event.To) return &Handler;
+			if (Handler.Event == Event.Event && Handler.Window == Event.Window && Handler.Number >= Event.From && Handler.Number <= Event.To) return &Handler;
 		return nullptr;
 	}
 
-	void Queue(const TApiEntry &Event, TPush Push, bool IsLine = false) { Pending.push_back({&Event, std::move(Push), 0, LastNumber, IsLine}); }
+	void Queue(const TApiEntry &Event, TPush Push, bool IsLine = false, int Window = 0) { Pending.push_back({&Event, std::move(Push), 0, LastNumber, IsLine, Window}); }
 
 	// Takes the longest due timer's handler, or nothing.
 	std::optional<int> TakeTimer(double Now)
@@ -523,6 +636,7 @@ public:
 	TKept Own, Shared;              // this character's values, and those for all
 	std::vector<THandler> Handlers; // by number
 	std::vector<TTimer> Timers;
+	std::vector<TWindow> Windows; // also those that are closed
 	std::deque<TPending> Pending;
 	std::size_t PendingLines = 0;
 	// What its handlers know: the values of the last events. Each event has its own, as each may be watched from another time on.
@@ -530,6 +644,7 @@ public:
 	std::map<const TApiEntry *, TList<TCreatureView>> SeenCreatures;
 	std::map<const TApiEntry *, TList<TContainerView>> SeenContainers;
 	TPressState Press = TPressState::None;
+	bool IsClickUsed = false; // the press of the last click in a window
 	TWorkload Workload;
 	double PassStart = 0; // Machine.SpentMs() at the beginning of this Update
 	int ErrorsInARow = 0;
@@ -553,6 +668,41 @@ private:
 		TKept &Kept = IsShared ? Shared : Own;
 		if (!Kept.Values.Problem().empty()) Read(Kept);
 		return Kept;
+	}
+
+	static constexpr std::string_view NoPress = "only in answer to a key press or a click";
+	static constexpr std::string_view Replaced = "a newer dialog has taken this one's name";
+	static TWindowRefusal OtherDialog() { return {"another dialog is open", true}; }
+
+	[[nodiscard]] bool HasPress() const { return Press != TPressState::None; }
+
+	// Has the client open it. Without a problem it may stay closed.
+	TWindowRefusal Show(TWindow &Window, bool Force)
+	{
+		std::expected<std::optional<int>, std::string> Opened = Host.Windows.Open(Window.Request, Force);
+		if (Opened) {
+			Window.Shown = *Opened;
+			return Window.Shown || Window.Request.Kind != TWindowRequest::TKind::Dialog ? TWindowRefusal() : OtherDialog();
+		}
+		// An error is one line: the first mistake. The others are told here.
+		std::string &Problem = Opened.error();
+		const std::size_t End = Problem.find('\n');
+		for (std::size_t Begin = End; Begin != std::string::npos;) {
+			const std::size_t Next = Problem.find('\n', ++Begin);
+			Host.Print(ModName, std::string_view(Problem).substr(Begin, Next - Begin), true);
+			Begin = Next;
+		}
+		if (End != std::string::npos) Problem.resize(End);
+		return {Problem.empty() ? "it can't be shown" : std::move(Problem), false};
+	}
+
+	void Forget(std::vector<TWindow>::iterator Window)
+	{
+		for (const auto &[Name, Reference] : Window->Actions) Unused.push_back(Reference);
+		for (const THandler &Handler : Handlers)
+			if (Handler.Window == Window->Number) Unused.push_back(Handler.Reference);
+		std::erase_if(Handlers, [Number = Window->Number](const THandler &Handler) { return Handler.Window == Number; });
+		Windows.erase(Window);
 	}
 
 	static std::size_t PlaceOf(const TApiEntry &Event) { return static_cast<std::size_t>(&Event - ApiTable().data()); }
@@ -649,6 +799,7 @@ private:
 		std::vector<TFile> &Files;
 	};
 
+	std::shared_ptr<TPageFiles> Files;
 	std::vector<int> Counts; // of the handlers, by the event's place in the API's table
 	std::vector<int> Unused; // references of removed handlers
 	int LastNumber = 0;
@@ -703,8 +854,8 @@ private:
 
 // ---- From outside ----
 
-THost::THost(IModGame &InGame, TDeepStack InDeepStack, THostFolders InFolders, THostSettings &InSettings)
-	: Game(InGame), DeepStack(InDeepStack), Folders(std::move(InFolders)), Settings(InSettings)
+THost::THost(IModGame &InGame, IModWindows &InWindows, TDeepStack InDeepStack, THostFolders InFolders, THostSettings &InSettings)
+	: Game(InGame), Windows(InWindows), DeepStack(InDeepStack), Folders(std::move(InFolders)), Settings(InSettings)
 {
 }
 
@@ -740,6 +891,7 @@ void THost::Update()
 void THost::Stop() { Ask(TRequest::TKind::Stop, {}); }
 void THost::SetOn(const std::string &Id, bool On) { Ask(On ? TRequest::TKind::On : TRequest::TKind::Off, Id); }
 void THost::Reload(const std::string &Id) { Ask(TRequest::TKind::Reload, Id); }
+void THost::ShowWindows(const std::string &Id) { Ask(TRequest::TKind::ShowWindows, Id); }
 
 void THost::Abandon() noexcept
 {
@@ -867,6 +1019,7 @@ TModInfo THost::Describe(const TPackage &Found, const TMod *Running, const std::
 	if (IsFine) Info.NewPermissions = NewPermissions(Package, Entry);
 	Info.On = Running != nullptr || (Entry != nullptr && Info.NewPermissions.empty());
 	if (Running != nullptr) {
+		Info.HasClosedWindows = std::ranges::any_of(Running->Windows, &TMod::CanShow);
 		for (const TMod::THandler &Handler : Running->Handlers)
 			if (Handler.Event == nullptr) Info.Keys += std::format("{}{} {}", Info.Keys.empty() ? "" : "\n", KeyText(Handler.Key), Local(Handler.Label));
 		if (!IsFine)
@@ -937,6 +1090,10 @@ void THost::Fulfil(const TRequest &Request)
 	}
 	const std::string &Id = Request.Id;
 	TMod *Running = Find(Id);
+	if (Request.Kind == TRequest::TKind::ShowWindows) {
+		if (Running != nullptr) Running->ShowWindows();
+		return;
+	}
 	const bool IsOff = Request.Kind == TRequest::TKind::Off;
 	Watched.erase(Id); // Start looks at the files anew
 	if (IsOff) {
@@ -1025,15 +1182,21 @@ void THost::Pass()
 	}
 	for (const std::unique_ptr<TMod> &Mod : Mods) Mod->PassStart = Mod->Machine.SpentMs();
 	AllLeft = NoLimit;
+	const double PagesMs = CountPages();
 	const bool HaveAllStarted = Starting.empty(); // else the lines wait for the others
 	if (!Presses.empty()) {
 		DeliverPresses();
 		if (!Game.InGame()) return; // the action ended the game: its values are none
 	}
+	TakeWindowEvents();
+	if (!WindowEvents.empty()) {
+		DeliverWindowEvents();
+		if (!Game.InGame()) return;
+	}
 	if (!Lines.empty() && HaveAllStarted) DeliverLines();
 	TSight Sight(Game);
 	const double Now = Game.Milliseconds();
-	if (Mods.size() > 1) AllLeft = AllPassMs;
+	if (Mods.size() > 1) AllLeft = (std::max)(AllPassMs - PagesMs, LeastPassMs);
 	const std::size_t First = FirstMod % Mods.size();
 	for (std::size_t Index = 0; Index < Mods.size(); ++Index) {
 		TMod &Mod = *Mods[(First + Index) % Mods.size()];
@@ -1070,6 +1233,7 @@ void THost::End(bool Tell)
 	AllLeft = NoLimit;
 	Starting.clear();
 	Presses.clear();
+	WindowEvents.clear();
 	Lines.clear();
 	for (const std::unique_ptr<TMod> &Mod : Mods) {
 		if (Mod->IsLeaving) continue; // this End was asked for by its handler
@@ -1094,6 +1258,7 @@ void THost::End(bool Tell)
 void THost::Finish(TMod &Mod)
 {
 	if (std::exchange(Mod.IsOver, true)) return;
+	Windows.CloseAll(Mod.Package.Id);
 	for (TKept *Kept : {&Mod.Own, &Mod.Shared}) {
 		// Where another file waits already, the trouble is not a short one: the client doesn't stand still for each.
 		Save(*Kept, Unsaved.empty() ? LastTries : 1);
@@ -1167,17 +1332,31 @@ void THost::LookForChanges()
 		if (!Mod->IsOver) Watch(Mod->Package.Id, Mod->Package.Folder, Mod->Package.Name);
 	for (const auto &[Id, Reason] : Reasons)
 		if (Reason.IsError) Watch(Id, Folders.Mods / Id, Id);
-	std::vector<std::pair<std::string, TWatched>> Changed;
+	struct TChange {
+		std::string Id;
+		TWatched Now;
+		bool IsStyle; // only styles and pictures
+	};
+	std::vector<TChange> Changed;
 	for (const auto &[Id, Mod] : Watched) {
 		std::optional<std::vector<TStamp>> Files = StampsOf(Mod.Folder);
-		if (Files && *Files != Mod.Files) Changed.emplace_back(Id, TWatched{Mod.Folder, Mod.Name, std::move(*Files)});
+		if (!Files || *Files == Mod.Files) continue;
+		const auto Rest = [](const std::vector<TStamp> &All) { return All | std::views::filter([](const TStamp &Stamp) { return !IsStyleFile(Stamp.File); }); };
+		const bool IsStyle = std::ranges::equal(Rest(*Files), Rest(Mod.Files));
+		Changed.push_back({Id, {Mod.Folder, Mod.Name, std::move(*Files)}, IsStyle});
 	}
 	// Folders with thousands of files take long.
 	const double Ended = Game.Milliseconds();
 	NextLook = (std::max)(NextLook, Ended + LookShare * (Ended - Now));
-	for (auto &[Id, Mod] : Changed) {
-		Print(Mod.Name, "starts again: its files changed", false);
-		Fulfil({TRequest::TKind::Reload, Id});
+	for (auto &[Id, Mod, IsStyle] : Changed) {
+		// One that didn't start may do so now: its style may have been the reason.
+		if (IsStyle && Find(Id) != nullptr) {
+			Print(Mod.Name, "has new styles or pictures", false);
+			Windows.Restyle(Id);
+		} else {
+			Print(Mod.Name, "starts again: its files changed", false);
+			Fulfil({TRequest::TKind::Reload, Id});
+		}
 		// Not as they are when it starts: a file that is being written now is another change.
 		Watched.insert_or_assign(Id, std::move(Mod));
 	}
@@ -1204,7 +1383,7 @@ std::optional<std::vector<THost::TStamp>> THost::StampsOf(const fs::path &Folder
 			Entry.disable_recursion_pending();
 			continue;
 		}
-		const bool Counts = Entry->path().extension() == ".luau" || Entry->path().filename() == "mod.json";
+		const bool Counts = Entry->path().extension() == ".luau" || Entry->path().extension() == ".rml" || IsStyleFile(Entry->path()) || Entry->path().filename() == "mod.json";
 		if (!Counts || !fs::is_regular_file(Status)) continue;
 		TStamp Stamp{Entry->path(), Entry->file_size(Error), {}};
 		if (Error) break;
@@ -1298,12 +1477,14 @@ bool THost::MayCall(const TMod &Mod) const
 	return !Mod.IsOver && !Abandoned && AllLeft > 0 && Mod.Machine.SpentMs() - Mod.PassStart < PassMs;
 }
 
-// The caller finds its place again afterwards: the call may have changed the mod's handlers, or ended all mods.
-void THost::Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress)
+// The caller finds its place again afterwards: the call may have changed the mod's handlers, or ended all mods. A press that
+// several calls share says in IsUsed whether one of them used it.
+void THost::Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress, bool *IsUsed)
 {
 	Mod.Refresh();
 	Mod.GameRefusal.clear();
-	Mod.Press = IsPress ? TMod::TPressState::Fresh : TMod::TPressState::None;
+	Mod.Press = !IsPress ? TMod::TPressState::None : IsUsed != nullptr && *IsUsed ? TMod::TPressState::Used
+																				  : TMod::TPressState::Fresh;
 	const double Before = Mod.Machine.SpentMs();
 	Mod.Machine.TellStack(IsDeveloper);
 	std::string Problem;
@@ -1320,6 +1501,7 @@ void THost::Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress)
 		}
 	}
 	if (Abandoned) return;
+	if (IsUsed != nullptr) *IsUsed = Mod.Press == TMod::TPressState::Used;
 	Mod.Press = TMod::TPressState::None;
 	Mod.Release();
 	if (Problem.empty()) {
@@ -1336,11 +1518,17 @@ void THost::Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress)
 	Mod.Workload.Add(Now, Spent);
 	if (Mod.ErrorsInARow >= MaxErrorsInARow)
 		SwitchOff(Mod, "ten errors in a row");
-	else if (Mod.Workload.Sum(Now) > WindowMs)
+	else
+		Limit(Mod, Now);
+	FulfilRequests();
+}
+
+void THost::Limit(TMod &Mod, double Now)
+{
+	if (Mod.Workload.Sum(Now) > WindowMs)
 		SwitchOff(Mod, "it does too much, more than a quarter of the client's time");
 	else
 		LimitAll(Now);
-	FulfilRequests();
 }
 
 // None may be over its own limit, and all together hold up the client.
@@ -1376,6 +1564,72 @@ void THost::DeliverPresses()
 		Presses.erase(Presses.begin() + static_cast<std::ptrdiff_t>(Index));
 		// The handler may be gone since.
 		if (const TMod::THandler *Handler = Press.Mod->FindHandler(Press.Connection); Handler != nullptr) Call(*Press.Mod, Handler->Reference, [](lua_State *) { return 0; }, true);
+	}
+}
+
+// The time that the mods' pages took since the last pass is the mods' own. Gives the sum.
+double THost::CountPages()
+{
+	double Sum = 0;
+	const double Now = Game.Milliseconds();
+	for (const auto &[Id, Ms] : Windows.TakeSpentMs()) {
+		TMod *Mod = Find(Id);
+		if (Mod == nullptr || !(Ms > 0)) continue;
+		Sum += Ms;
+		Mod->Workload.Add(Now, Ms);
+		Limit(*Mod, Now);
+	}
+	return Sum;
+}
+
+void THost::TakeWindowEvents()
+{
+	for (TWindowEvent &Event : Windows.TakeEvents()) {
+		if (Event.Kind == TWindowEvent::TKind::Failed) {
+			const auto Its = std::ranges::find_if(Mods, [&Event](const std::unique_ptr<TMod> &Mod) { return !Mod->IsOver && Mod->FindShown(Event.Window) != nullptr; });
+			if (Its != Mods.end()) SwitchOff(**Its, Event.Problem);
+		} else if (Event.Kind == TWindowEvent::TKind::Closed || WindowEvents.size() < MaxActions) {
+			WindowEvents.push_back(std::move(Event));
+		}
+	}
+}
+
+// Each mod gets its own in their order. Those of a window that was closed since are dropped.
+void THost::DeliverWindowEvents()
+{
+	std::vector<const TMod *> Waiting;
+	for (std::size_t Index = 0; Index < WindowEvents.size();) {
+		if (!Game.InGame()) {
+			WindowEvents.clear();
+			return;
+		}
+		TMod *Mod = nullptr;
+		TMod::TWindow *Window = nullptr;
+		for (const std::unique_ptr<TMod> &Other : Mods) {
+			if (Other->IsOver) continue;
+			Window = Other->FindShown(WindowEvents[Index].Window);
+			if (Window == nullptr) continue;
+			Mod = Other.get();
+			break;
+		}
+		const bool IsAction = WindowEvents[Index].Kind == TWindowEvent::TKind::Action;
+		if (Mod != nullptr && (std::ranges::contains(Waiting, Mod) || (IsAction && !MayCall(*Mod)))) {
+			Waiting.push_back(Mod);
+			++Index;
+			continue;
+		}
+		const TWindowEvent Event = std::move(WindowEvents[Index]);
+		WindowEvents.erase(WindowEvents.begin() + static_cast<std::ptrdiff_t>(Index));
+		if (Mod == nullptr) continue;
+		if (!IsAction) {
+			Window->Shown.reset();
+			Mod->Queue(Events().WindowClosed, [](lua_State *) { return 0; }, false, Window->Number);
+			continue;
+		}
+		const bool IsPress = Event.Action.IsPress;
+		if (IsPress && !Event.Action.IsSame) Mod->IsClickUsed = false;
+		if (const auto Action = std::ranges::find(Window->Actions, Event.Action.Name, &std::pair<std::string, int>::first); Action != Window->Actions.end())
+			Call(*Mod, Action->second, [&Event](lua_State *L) { return PushArguments(L, Event.Action); }, IsPress, IsPress ? &Mod->IsClickUsed : nullptr);
 	}
 }
 

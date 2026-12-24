@@ -21,6 +21,7 @@
 #include "Dialogs.h"
 #include "Inventory.h"
 #include "MapWindow.h"
+#include "ModFrames.h"
 #include "Network.h"
 #include "Preferences.h"
 #include "ClientVersion.h"
@@ -166,6 +167,27 @@ void TMainWindow::Draw(int Surface, int x, int y)
 	DialogWindow->Draw(Surface, DialogWindow->OffsetX + x, DialogWindow->OffsetY + y);
 	MapFrame->Draw(Surface, MapFrame->OffsetX + x, MapFrame->OffsetY + y);
 	Splitter->Draw(Surface, Splitter->OffsetX + x, Splitter->OffsetY + y);
+	Floating->Draw(Surface, x, y);
+}
+
+// Patella-Plus: the floating layer is the first child and as large as this window, but only where one of its windows is
+// does the mouse stop there.
+void TMainWindow::MouseHover(int x, int y)
+{
+	if (Floating == nullptr) {
+		TWindow::MouseHover(x, y);
+		return;
+	}
+	if (Floating->WindowAt(x, y) != nullptr) {
+		Floating->MouseHover(x, y);
+		return;
+	}
+	for (TComponent *Child = Floating->Next; Child != nullptr; Child = Child->Next) {
+		if (In(x - Child->OffsetX, 0, Child->Width - 1) && In(y - Child->OffsetY, 0, Child->Height - 1)) {
+			Child->MouseHover(x - Child->OffsetX, y - Child->OffsetY);
+			return;
+		}
+	}
 }
 
 // The map gets the height the console leaves, at least its minimum height
@@ -199,12 +221,22 @@ void TMainWindow::SetSize(int Width, int Height)
 		SideBar->SetPosition(MapWidth, 0);
 		DialogWindow->SetSize(SkinProperties().SideBarWidth, Height - SideBar->Height);
 		DialogWindow->SetPosition(MapWidth, SideBar->Height);
+		Floating->SetSize(Width, Height);
 	} else {
 		StartWindow->SetSize(Width, Height);
 		StartWindow->SetPosition(0, 0);
 	}
 	Arrange();
 }
+
+namespace {
+// Patella-Plus: a key as HeldKeys has it: without the flags, a letter in lower case.
+int HeldKeyOf(int Key)
+{
+	const int Code = Key & KEY_CODE_MASK;
+	return Code >= 'A' && Code <= 'Z' ? Code + ('a' - 'A') : Code;
+}
+} // namespace
 
 // Only in connection state 8 (in the game): the arrow keys and the keypad
 // walk (the diagonals with Diagonal set, StepOfKey), Ctrl with an arrow key turns,
@@ -215,9 +247,7 @@ void TMainWindow::KeyPress(int Key)
 {
 	if (Session().GetConnectionState() != CONNECTION_IN_GAME)
 		return;
-	int Held = Key & KEY_CODE_MASK;
-	if (Held >= 'A' && Held <= 'Z')
-		Held += 'a' - 'A';
+	const int Held = HeldKeyOf(Key);
 	const int Wasd = WasdKey(Key);
 	if (Wasd != 0)
 		Key = Wasd;
@@ -245,6 +275,12 @@ void TMainWindow::KeyPress(int Key)
 void TMainWindow::KeyRelease(int Key)
 {
 	std::erase(HeldKeys, Key);
+}
+
+// Patella-Plus, not in the original: whether the key, as KeyPress gets it, went down as one that walks.
+bool TMainWindow::IsHeld(int Key) const
+{
+	return std::ranges::contains(HeldKeys, HeldKeyOf(Key));
 }
 
 // Patella-Plus, not in the original: no key is held any more (TGUI::ReleaseKeys).
@@ -495,6 +531,7 @@ void TMainWindow::ChangeMode(bool InGame)
 	SidePanel = nullptr;
 	Splitter = nullptr;
 	StartWindow = nullptr;
+	Floating = nullptr;
 	this->InGame = InGame;
 	if (InGame) {
 		MapFrame = new TMapFrame;
@@ -548,6 +585,8 @@ void TMainWindow::ChangeMode(bool InGame)
 		InsertChild(Console);
 		InsertChild(SideBar);
 		InsertChild(DialogWindow);
+		Floating = new patella::TFloatingLayer;
+		InsertChild(Floating); // the first child gets the mouse first
 		// The console keeps its stored height unless the map would get
 		// smaller than its minimum height; then it gets its own minimum.
 		int ConsoleHeight = Console->GetMinimumHeight();

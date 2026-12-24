@@ -20,6 +20,8 @@ struct TModInfo {
 	std::vector<std::string> NewPermissions; // those the player hasn't agreed to; it doesn't start before. An older version may run
 	std::string Keys;                        // while it runs: "Ctrl+U Say my gain", a line for each key
 
+	bool HasClosedWindows = false; // that ShowWindows opens
+
 	bool operator==(const TModInfo &) const = default;
 };
 
@@ -34,6 +36,7 @@ public:
 
 	virtual void Update() = 0;                                                                      // the mods' point, once per pass of the main loop
 	virtual void Stop() = 0;                                                                        // the game is left
+	virtual void Close() noexcept = 0;                                                              // after Stop: the client ends, and its surfaces go next
 	virtual void Abandon() noexcept = 0;                                                            // a fatal error: no mod code runs again
 	virtual bool TakeKey(int Code, bool Repeat) = 0;                                                // letters in upper case; true: the key was a mod's
 	virtual void Talk(int Mode, const char *Speaker, int Level, int Channel, const char *Text) = 0; // Mode is of Talk.h; Level 0 and Channel -1: none
@@ -42,6 +45,7 @@ public:
 	virtual std::string Folder() = 0;                                                               // where the mods are put
 	virtual void SetOn(const std::string &Id, bool On) = 0;                                         // On also agrees to the permissions that List showed last, and starts it again after errors
 	virtual void Reload(const std::string &Id) = 0;                                                 // starts it afresh from its files, if it is on
+	virtual void ShowWindows(const std::string &Id) = 0;                                            // opens those of its windows that are closed
 };
 
 } // namespace patella::mods

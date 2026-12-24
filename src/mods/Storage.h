@@ -3,9 +3,12 @@
 
 #pragma once
 
+#include "mods/Json.h"
+
 #include <cstddef>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -37,6 +40,11 @@ public:
 	// Keeps a copy of the value at Index; nil removes the old one. Not empty: why it can't be kept, and the old one stays.
 	[[nodiscard]] std::string Keep(lua_State *L, int Index, std::string_view Name);
 
+	// For the client's own values, without Luau. Keep: false when they become too large; then the old one stays.
+	[[nodiscard]] std::optional<TJson> Find(std::string_view Name) const;
+	bool Keep(std::string_view Name, const TJson &Value);
+	[[nodiscard]] std::size_t Count() const { return Values.size(); }
+
 	[[nodiscard]] std::filesystem::path Path() const { return Folder / FileName; }
 	[[nodiscard]] bool IsChanged() const { return Changed; } // since it was read or saved
 	// Writes the file. Not empty: what is wrong; the old file is still there and IsChanged stays true.
@@ -47,6 +55,8 @@ private:
 	void RemoveOldTemporaries() const;
 	// Takes over what the file's text says; false: it is damaged.
 	bool TakeOver(const std::string &Text);
+	void Put(std::string Key, std::string Text);
+	[[nodiscard]] std::size_t SizeWithout(const std::string &Key) const;
 
 	std::filesystem::path Folder;
 	std::string FileName;

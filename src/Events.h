@@ -94,6 +94,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	MESSAGE_NPC_TRADE_MENU = 0x44,
 	MESSAGE_NPC_TRADE_CLOSED = 0x45,
 	MESSAGE_MODS_DIALOG = 0x46, // Patella-Plus, not in the original: the Mods page
+	MESSAGE_MOD_DIALOG = 0x47,  // Patella-Plus, not in the original: a mod's own dialog (ModFrames.h)
 };
 
 enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants

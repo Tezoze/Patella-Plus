@@ -22,12 +22,14 @@
 #include "Preferences.h"
 #include "Surface.h"
 #include "graphics.h"
+#include "log/Log.h"
 #include "platform/Platform.h"
 #include "vulkan/DeviceChoice.h"
 #include "vulkan/PresentWindow.h"
 #include "vulkan/Quads.h"
 #include "vulkan/Renderer.h"
 #include "vulkan/WindowSystem.h"
+#include <algorithm>
 #include <array>
 
 #include <vulkan/vulkan_core.h>
@@ -35,6 +37,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -57,6 +60,11 @@ std::vector<TQuad> Vertices;                               // the queued quads (
 int CurrentTexture;
 uint32 FrameCount;
 double LastFPSTime;
+// Counts the devices, so that a page's image of an older one is known (Patella-Plus). A page's image is the generation's
+// low bits and the renderer's image below them.
+unsigned PageGeneration = 1;
+constexpr int PlaceBits = 8;
+constexpr unsigned GenerationMask = 0x7fffff;
 
 // The windows the devices present in (PresentWindow.h): one per device, a child of the main
 // window. They outlive the surface object (a device switch deletes it), so the window of the device
@@ -463,6 +471,7 @@ void TSurfaceVulkan::ExitDisplay()
 	Vertices.clear();
 	Shade.clear();
 	Renderer.reset();
+	PageGeneration++;
 	PresentWindows.Retire();
 	for (int i = 0; i < NUMBER_OF_SURFACES_VULKAN; i++)
 		Image[i] = -1;
@@ -855,6 +864,7 @@ void TSurfaceVulkan::CreateSurfaces()
 				throw TVulkanError("the device's window could not be created");
 		}
 		Renderer = std::make_unique<TRenderer>();
+		PageGeneration++;
 		Renderer->Create(Request(Window));
 		int CanvasWidth, CanvasHeight;
 		if (ViewMode == WINDOWED_MODE) {
@@ -956,6 +966,79 @@ int TSurfaceVulkan::GetCacheSurfaces()
 bool TSurfaceVulkan::IsUnavailable()
 {
 	return Unavailable;
+}
+
+// --- the mods' pages (Patella-Plus, not in the original) ---
+
+unsigned TSurfaceVulkan::PageImageGeneration()
+{
+	return PageGeneration;
+}
+
+// The renderer's image, or -1: none, or of an older device.
+int TSurfaceVulkan::PageImagePlace(int PageImage) const
+{
+	if (Renderer == nullptr || PageImage <= 0 || static_cast<unsigned>(PageImage) >> PlaceBits != (PageGeneration & GenerationMask))
+		return -1;
+	const int Place = PageImage & ((1 << PlaceBits) - 1);
+	return Renderer->IsPageImage(Place) ? Place : -1;
+}
+
+int TSurfaceVulkan::CreatePageImage(int ImageWidth, int ImageHeight, const std::uint32_t *Pixels, bool Smooth)
+{
+	if (Renderer == nullptr)
+		return 0;
+	try {
+		const int Place = Renderer->CreatePageImage(ImageWidth, ImageHeight, Smooth);
+		if (Place < 0) {
+			patella::log::Warn("no room for an image of a mod's window ({}x{})", ImageWidth, ImageHeight);
+			return 0;
+		}
+		Renderer->Upload(Place, 0, 0, ImageWidth, ImageHeight, Pixels, (size_t)ImageWidth);
+		return static_cast<int>((PageGeneration & GenerationMask) << PlaceBits | static_cast<unsigned>(Place));
+	} catch (const TVulkanError &Error) {
+		patella::log::Warn("an image of a mod's window: {}", Error.what());
+	}
+	return 0;
+}
+
+void TSurfaceVulkan::UpdatePageImage(int PageImage, int x, int y, int PartWidth, int PartHeight, const std::uint32_t *Pixels)
+{
+	const int Place = PageImagePlace(PageImage);
+	if (Place < 0 || x < 0 || y < 0 || PartWidth > Renderer->ImageWidth(Place) - x || PartHeight > Renderer->ImageHeight(Place) - y)
+		return;
+	try {
+		Renderer->Upload(Place, x, y, PartWidth, PartHeight, Pixels, (size_t)PartWidth);
+	} catch (const TVulkanError &Error) {
+		patella::log::Warn("an image of a mod's window: {}", Error.what());
+	}
+}
+
+void TSurfaceVulkan::FreePageImage(int PageImage)
+{
+	if (const int Place = PageImagePlace(PageImage); Place >= 0)
+		Renderer->FreePageImage(Place);
+}
+
+void TSurfaceVulkan::DrawPage(std::span<const TPageVertex> PageVertices, std::span<const int> Indices, float x, float y,
+	int PageImage, patella::platform::TEdgeRect Clip)
+{
+	if (Renderer == nullptr || Image[SCREEN_SURFACE] < 0)
+		return;
+	const int Place = PageImage == 0 ? WhiteTexture : PageImagePlace(PageImage);
+	if (Place < 0)
+		return;
+	const TEdgeRect &Screen = Rect[SCREEN_SURFACE];
+	Clip.left = (std::max)(Clip.left, Screen.left);
+	Clip.top = (std::max)(Clip.top, Screen.top);
+	Clip.right = (std::min)(Clip.right, Screen.right);
+	Clip.bottom = (std::min)(Clip.bottom, Screen.bottom);
+	try {
+		FlushVertices();
+		Renderer->DrawPage(Image[SCREEN_SURFACE], Place, PageVertices, Indices, x, y, Clip);
+	} catch (const TVulkanError &Error) {
+		patella::log::Warn("a mod's window: {}", Error.what());
+	}
 }
 
 // Limits from 10 to 200 frames per second; others mean no limit (0xffff).

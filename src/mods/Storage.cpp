@@ -449,7 +449,7 @@ std::string TStoredValues::Keep(lua_State *L, int Index, std::string_view Name)
 {
 	std::string Key = WriteJson({std::string(Name)});
 	const auto Old = Values.find(Key);
-	const std::size_t Others = Size - (Old == Values.end() ? 0 : EntrySize(Old->first, Old->second));
+	const std::size_t Others = SizeWithout(Key);
 	if (lua_isnil(L, Index)) {
 		if (Old == Values.end()) return {};
 		Values.erase(Old);
@@ -468,11 +468,41 @@ std::string TStoredValues::Keep(lua_State *L, int Index, std::string_view Name)
 		return std::format("\"{}...\" {}", Name.substr(0, Cut), Problem);
 	}
 	lua_pop(L, 1);
-	if (Old != Values.end() && Old->second == Writer.Text) return {};
-	Size = Taken + Writer.Text.size();
-	Values.insert_or_assign(std::move(Key), std::move(Writer.Text));
-	Changed = true;
+	Put(std::move(Key), std::move(Writer.Text));
 	return {};
+}
+
+std::size_t TStoredValues::SizeWithout(const std::string &Key) const
+{
+	const auto Old = Values.find(Key);
+	return Size - (Old == Values.end() ? 0 : EntrySize(Old->first, Old->second));
+}
+
+// Key and Text are JSON, and there is room for them.
+void TStoredValues::Put(std::string Key, std::string Text)
+{
+	if (const auto Old = Values.find(Key); Old != Values.end() && Old->second == Text) return;
+	Size = SizeWithout(Key) + EntrySize(Key, Text);
+	Values.insert_or_assign(std::move(Key), std::move(Text));
+	Changed = true;
+}
+
+std::optional<TJson> TStoredValues::Find(std::string_view Name) const
+{
+	const auto Found = Values.find(WriteJson({std::string(Name)}));
+	if (Found == Values.end()) return std::nullopt;
+	std::expected<TJson, std::string> Json = ParseJson(Found->second);
+	if (!Json) return std::nullopt; // no memory: its text was written here
+	return std::move(*Json);
+}
+
+bool TStoredValues::Keep(std::string_view Name, const TJson &Value)
+{
+	std::string Key = WriteJson({std::string(Name)});
+	std::string Text = WriteJson(Value);
+	if (SizeWithout(Key) + EntrySize(Key, Text) > MaxStoredBytes) return false;
+	Put(std::move(Key), std::move(Text));
+	return true;
 }
 
 std::string TStoredValues::Save()

@@ -110,7 +110,8 @@ patella_target_hardening(patella_vulkan_deps)
 # the command runs the configuration's glslang).
 set(patella_shader_dir "${PROJECT_BINARY_DIR}/shaders/$<CONFIG>")
 set(patella_shader_headers "")
-foreach(pair IN ITEMS Quad.vert:QuadVert Quad.frag:QuadFrag Fill.frag:FillFrag ColorKey.frag:ColorKeyFrag)
+foreach(pair IN ITEMS Quad.vert:QuadVert Quad.frag:QuadFrag Fill.frag:FillFrag ColorKey.frag:ColorKeyFrag
+	Page.vert:PageVert)
 	string(REPLACE ":" ";" pair "${pair}")
 	list(GET pair 0 file)
 	list(GET pair 1 name)

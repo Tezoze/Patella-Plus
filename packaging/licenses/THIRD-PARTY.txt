@@ -8,6 +8,8 @@ Built into the client:
   vk-bootstrap (MIT)                                licenses/vk-bootstrap.txt
   Luau 0.751 (MIT)                                  licenses/Luau.txt
   Lua 5.1, parts of it in Luau (MIT)                licenses/Lua.txt
+  RmlUi 6.4-dev (MIT)                               licenses/RmlUi.txt
+  robin_hood, itlib in RmlUi (MIT)                  licenses/RmlUi-Containers.txt
   Henry Spencer's regexp (altered)                  licenses/regexp.txt
 
 Windows package only, next to the client:

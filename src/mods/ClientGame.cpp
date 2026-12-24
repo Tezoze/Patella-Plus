@@ -14,12 +14,14 @@
 #include "MainWindow.h"
 #include "Map.h"
 #include "MapWindow.h"
+#include "ModFrames.h"
 #include "Objects.h"
 #include "Preferences.h"
 #include "Status.h"
 #include "Talk.h"
 #include "Utils.h"
 #include "common.h"
+#include "mods/ClientWindows.h"
 #include "mods/Host.h"
 #include "mods/ModGame.h"
 #include "mods/Mods.h"
@@ -185,11 +187,11 @@ std::optional<TPlace> FindItem(int ItemId)
 
 // ---- Actions ----
 
-// Why no action is possible now; nullptr where one is.
+// Why no action is possible now; nullptr where one is. A mod's own dialog is no obstacle: its buttons are to do something.
 const char *Obstacle()
 {
 	if (!IsInGame()) return NotInGame;
-	if (::GUI().ModalWindow != nullptr) return DialogIsOpen;
+	if (::GUI().ModalWindow != nullptr && !IsModDialog(::GUI().ModalWindow)) return DialogIsOpen;
 	return nullptr;
 }
 
@@ -496,6 +498,7 @@ public:
 	std::string Crosshair(int ItemId) override
 	{
 		if (const char *Reason = Obstacle()) return Reason;
+		if (::GUI().ModalWindow != nullptr) return DialogIsOpen; // it has the mouse
 		if (!IsItem(ItemId)) return NoSuchItem;
 		if (!::ObjectTypes().GetObjectFlag(ItemId, MULTIUSE)) return "this item needs no target";
 		// Letting go of the button would use the item at once, wherever the mouse is. The left one may be down in every state:
@@ -665,10 +668,16 @@ public:
 	{
 		if (Host) Host->Stop();
 	}
+	void Close() noexcept override
+	{
+		IsOver = true;
+		if (Windows) Windows->End();
+	}
 	void Abandon() noexcept override
 	{
-		IsAbandoned = true;
+		IsOver = true;
 		if (Host) Host->Abandon();
+		if (Windows) Windows->Abandon();
 	}
 	bool TakeKey(int Code, bool Repeat) override { return Host && Host->TakeKey(Code, Repeat); }
 	void Talk(int Mode, const char *Speaker, int Level, int Channel, const char *Text) override
@@ -697,20 +706,26 @@ public:
 	{
 		if (THost *Used = MakeHost()) Used->Reload(Id);
 	}
+	void ShowWindows(const std::string &Id) override
+	{
+		if (Host) Host->ShowWindows(Id);
+	}
 
 private:
 	TClientGame Game;
 	TClientSettings Settings;
+	std::unique_ptr<IClientWindows> Windows;
 	std::unique_ptr<THost> Host;
-	bool IsAbandoned = false;
+	bool IsOver = false;
 
 	THost *MakeHost()
 	{
-		if (Host || IsAbandoned) return Host.get();
+		if (Host || IsOver) return Host.get();
 		try {
 			if (!Settings.Allowed()) return nullptr;
 			const std::filesystem::path Folder = platform::SystemFileSystem().SettingsFolder();
-			Host = std::make_unique<THost>(Game, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data"}, Settings);
+			Windows = MakeClientWindows(Game, Folder / "mod-data");
+			Host = std::make_unique<THost>(Game, *Windows, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data"}, Settings);
 		} catch (...) {
 			return nullptr; // no memory: the next pass tries again
 		}

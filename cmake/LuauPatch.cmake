@@ -4,24 +4,7 @@
 
 cmake_minimum_required(VERSION 3.28)
 
-function(patella_edit file count old new)
-	file(READ "${file}" text)
-	string(FIND "${text}" "${new}" done)
-	if(NOT done EQUAL -1)
-		return()
-	endif()
-	string(REPLACE "${old}" "" without "${text}")
-	string(LENGTH "${text}" before)
-	string(LENGTH "${without}" after)
-	string(LENGTH "${old}" length)
-	math(EXPR expected "${count} * ${length}")
-	math(EXPR removed "${before} - ${after}")
-	if(NOT removed EQUAL expected)
-		message(FATAL_ERROR "LuauPatch.cmake: ${file} doesn't have this ${count} times:\n${old}")
-	endif()
-	string(REPLACE "${old}" "${new}" text "${text}")
-	file(WRITE "${file}" "${text}")
-endfunction()
+include("${CMAKE_CURRENT_LIST_DIR}/SourceEdit.cmake")
 
 # A string as a number (s + 0, math.max(s)): 11 ms for 16 MB of digits. The longest number that means anything has some
 # 330 characters.

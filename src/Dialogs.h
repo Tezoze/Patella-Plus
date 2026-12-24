@@ -893,6 +893,7 @@ private:
 	void ShowSelected();
 	void SetRow(int Row, const std::string &Text);
 	void ShowBoxes(bool Shown);
+	void ShowWindowsButton(bool Shown);
 	[[nodiscard]] const patella::mods::TModInfo *GetSelected() const;
 	[[nodiscard]] bool IsAsked(const patella::mods::TModInfo &Mod) const;
 	[[nodiscard]] bool CanAgree() const;
@@ -910,6 +911,7 @@ private:
 	TListBox *StateBox, *KeyBox;                // no children of the page while there are no mods
 	TTextButton *TurnButton;                    // "Turn on", "Agree and turn on" or "Turn off"
 	TTextButton *ReloadButton;                  // or the way to a running mod's new version
+	TTextButton *WindowsButton;                 // "Show windows", right of the state; a child only while the mod has closed ones
 	TCheckBox *Developer;                       // nullptr: forced
 };
 // NOLINTEND(cppcoreguidelines-pro-type-vararg)
