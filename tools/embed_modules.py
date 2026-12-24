@@ -15,9 +15,9 @@ import sys
 
 EXTENSIONS = (".json", ".luau", ".rml", ".rcss")
 MODULE_NAME = re.compile(r"[a-z0-9_-]{1,40}")
-# Names are written into the source and read by the client's name check (src/mods/Package.cpp NameProblem).
 # The client's limit of a file's name inside its module (MaxNameBytes of src/mods/Package.cpp).
 MAX_NAME_BYTES = 200
+# Names are written into the source and read by the client's name check (src/mods/Package.cpp NameProblem).
 PART_NAME = re.compile(r"[A-Za-z0-9_.-]+")
 WINDOWS_DEVICE = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?", re.IGNORECASE)
 
@@ -31,16 +31,12 @@ def files_of(folder):
 	if not os.path.isdir(folder) or os.path.islink(folder):
 		refuse("%s is not a folder" % os.path.basename(folder))
 	found = []
-	modules = {}
 	for module in sorted(os.listdir(folder)):
 		path = os.path.join(folder, module)
 		if os.path.islink(path) or not os.path.isdir(path):
 			refuse("%s is not a module's folder" % module)
 		if MODULE_NAME.fullmatch(module) is None or WINDOWS_DEVICE.fullmatch(module) is not None:
 			refuse("%s is not a name for a module" % module)
-		if module.lower() in modules:
-			refuse("%s and %s differ only in case" % (modules[module.lower()], module))
-		modules[module.lower()] = module
 		# The names in this module by lower case, files and the folders on the way to them: Windows and macOS would take two for one.
 		seen = {}
 

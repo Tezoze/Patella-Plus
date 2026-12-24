@@ -19,7 +19,7 @@ class IPackageFiles {
 public:
 	virtual ~IPackageFiles() = default;
 	// A text that is the same for every way of writing one file ("a.luau" and a link to it), and differs between files. The
-	// file need not be there. The error is a text for the player. Never throws.
+	// file need not be there. The error is a text for the player, never empty. Never throws.
 	virtual std::expected<std::string, std::string> Key(std::string_view Name) = 0;
 	// The file's bytes, of at most MaxMB megabytes. The error is a text for the player, never empty. Never throws.
 	virtual std::expected<std::string, std::string> Read(std::string_view Name, std::uintmax_t MaxMB) = 0;
