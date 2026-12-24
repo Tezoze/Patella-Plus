@@ -15,6 +15,7 @@
 #include "GUI.h"
 #include "graphics.h"
 #include "DialogElements.h"
+#include "mods/Mods.h"
 #include "Communication.h" // TQuestEntry, TMissionEntry
 #include "Map.h"           // TCoordinate, TMark
 #include "Preferences.h"   // TFullscreenMode, HOTKEYS
@@ -22,6 +23,7 @@
 #include <cstddef>
 #include <vector>
 #include <memory>
+#include <optional>
 #include <string>
 
 // cppcoreguidelines-pro-type-vararg is off for the file, for the original's varargs (TMultiStateButton's constructor,
@@ -74,6 +76,7 @@ TDialog *CreateAdvancedGraphicsDialog(void (*OpenURL)(const char *URL), TCompone
 TDialog *CreateConsoleOptionsDialog(void (*OpenURL)(const char *URL));
 TDialog *CreateNetworkOptionsDialog(void (*OpenURL)(const char *URL));
 TDialog *CreateHotkeyDialog(int ObjectType = 0, int ObjectData = 0);
+TDialog *CreateModsDialog(); // Patella-Plus
 // Patella-Plus: 8.60's tutorial hint (1 to TUTORIALHINTS, Help.h).
 TDialog *CreateTutorialHintDialog(int Hint);
 // Patella-Plus: 8.60's "Report Rule Violation" wizard (Tibia.exe 8.60 FUN_004a3cf0, message 0x40): step 1 to 4 of the
@@ -845,5 +848,68 @@ public:
 	std::array<TTextButton *, 3> UseButtons{}; // yourself, target, crosshairs
 	std::unique_ptr<TRadioButtonGroup> UseGroup;
 	void ShowSelected(); // the selected hotkey's text, check box, object and use buttons
+};
+
+// The mods of the page. Remarks, the client's words about a mod, stand in a column of their own that no name reaches: a
+// stranger's name can hold any sentence.
+class TModList final : public TListBox {
+public:
+	explicit TModList(TCallback InSelectCallback);
+	void Draw(int Surface, int x, int y) override;
+	void MouseHover(int x, int y) override;
+	void SetMods(const std::vector<patella::mods::TModInfo> &Infos);
+
+private:
+	struct TRow {
+		std::string Name, Remark, CutRemark; // the first two in full, for the tooltips
+	};
+	std::vector<TRow> Rows; // LineText has the names, cut
+};
+
+// Patella-Plus, not in the original: "Mods": the mods in the folder and what the selected one may do, to switch it on and
+// off. What is done here applies at once, and the page follows the mods, which run on behind it.
+class TModsDialog final : public TWindow {
+public:
+	TModsDialog(const TModsDialog &) = delete;
+	TModsDialog &operator=(const TModsDialog &) = delete;
+	TModsDialog();
+	~TModsDialog() override;
+	void Draw(int Surface, int x, int y) override;
+	bool LeftButtonUp(int x, int y, int Flags) override;
+	void KeyPress(int Key) override;
+	void HandleEvent(int Event) override;
+
+private:
+	enum : int { ROW_NAME,
+		ROW_VERSION,
+		ROW_AUTHOR,
+		ROW_RIGHTS,
+		ROW_STATE,
+		ROW_KEYS,
+		ROWS };
+
+	void Read();
+	void ShowList();
+	void ShowSelected();
+	void SetRow(int Row, const std::string &Text);
+	void ShowBoxes(bool Shown);
+	[[nodiscard]] const patella::mods::TModInfo *GetSelected() const;
+	[[nodiscard]] bool IsAsked(const patella::mods::TModInfo &Mod) const;
+	[[nodiscard]] bool CanAgree() const;
+
+	std::vector<patella::mods::TModInfo> Infos; // as ListBox shows them
+	std::string SelectedId, SelectedName;       // the selection, wherever its line goes; both empty for none
+	std::vector<std::string> AskedFor;          // the permissions the player is asked for: the next click agrees
+	bool AskedOn = false;                       // whether the mod was on then, which tells the button that asks
+	std::optional<int> AgreeFrom;               // GetMilliseconds() time, once the question was drawn
+	int NextRead;                               // GetMilliseconds() time
+	TModList *ListBox;                          // event 11
+	std::array<TLabel *, ROWS> Names{};         // the client's words, "State:"
+	std::array<TLabel *, ROW_STATE> Values{};   // the rows below have a box
+	TLabel *EmptyLabel;                         // where to put mods, while there are none
+	TListBox *StateBox, *KeyBox;                // no children of the page while there are no mods
+	TTextButton *TurnButton;                    // "Turn on", "Agree and turn on" or "Turn off"
+	TTextButton *ReloadButton;                  // or the way to a running mod's new version
+	TCheckBox *Developer;                       // nullptr: forced
 };
 // NOLINTEND(cppcoreguidelines-pro-type-vararg)

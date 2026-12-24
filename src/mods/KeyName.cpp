@@ -1,0 +1,86 @@
+#include "mods/KeyName.h"
+
+#include "platform/KeyInput.h" // the client's codes: GUI.h's KEY_CONTROL, KEY_SHIFT and KEY_F1 take their values from it
+
+#include <algorithm>
+#include <format>
+
+namespace patella::mods {
+
+namespace {
+
+constexpr int FunctionKeys = 12;
+static_assert(platform::KeyCodeF12 == platform::KeyCodeF1 + FunctionKeys - 1);
+
+std::string UpperCase(std::string_view Text)
+{
+	std::string Result(Text);
+	std::ranges::transform(Result, Result.begin(), [](char Char) { return Char >= 'a' && Char <= 'z' ? static_cast<char>(Char - 'a' + 'A') : Char; });
+	return Result;
+}
+
+bool IsLetterOrDigit(int Code)
+{
+	return (Code >= 'A' && Code <= 'Z') || (Code >= '0' && Code <= '9');
+}
+
+std::string PlainKeyText(int Code)
+{
+	if (IsLetterOrDigit(Code)) return {static_cast<char>(Code)};
+	return std::format("F{}", Code - platform::KeyCodeF1 + 1);
+}
+
+// "U", "5" or "F12" in upper case, or nothing.
+std::optional<int> PlainKeyCode(std::string_view Name)
+{
+	if (Name.size() == 1 && IsLetterOrDigit(Name.front())) return Name.front();
+	for (int Code = platform::KeyCodeF1; Code <= platform::KeyCodeF12; ++Code)
+		if (Name == PlainKeyText(Code)) return Code;
+	return std::nullopt;
+}
+
+} // namespace
+
+std::optional<int> KeyCode(std::string_view Name, std::string &Problem)
+{
+	const auto Refuse = [&](std::string_view Reason) {
+		Problem = Name.empty() ? std::string(Reason) : std::format("{}: {}", Name, Reason);
+		return std::nullopt;
+	};
+	Problem.clear();
+	if (Name.empty()) return Refuse("the key is empty, not something like Ctrl+U");
+
+	int Flags = 0;
+	std::string_view Rest = Name;
+	for (std::size_t Plus = Rest.find('+'); Plus != std::string_view::npos; Plus = Rest.find('+')) {
+		const std::string_view Written = Rest.substr(0, Plus);
+		const std::string Modifier = UpperCase(Written);
+		if (Modifier == "ALT") return Refuse("Alt can't be used"); // it is AltGr on many keyboards
+		if (Modifier != "CTRL" && Modifier != "SHIFT")
+			return Refuse(std::format("there is no key \"{}\"{}", Written, PlainKeyCode(Modifier) ? " before a +" : ""));
+		const int Flag = Modifier == "CTRL" ? platform::KeyFlagControl : platform::KeyFlagShift;
+		if ((Flags & Flag) != 0) return Refuse(std::format("{} is there twice", Modifier == "CTRL" ? "Ctrl" : "Shift"));
+		Flags |= Flag;
+		Rest.remove_prefix(Plus + 1);
+	}
+	if (Rest.empty()) return Refuse("the key after the + is missing");
+	const std::string Key = UpperCase(Rest);
+	if (Key == "CTRL" || Key == "SHIFT" || Key == "ALT") return Refuse("a key is missing, as in Ctrl+U");
+	const std::optional<int> Code = PlainKeyCode(Key);
+	if (!Code) return Refuse(std::format("there is no key \"{}\"", Rest));
+	if (IsLetterOrDigit(*Code)) {
+		if ((Flags & platform::KeyFlagControl) == 0) return Refuse("letters and digits need Ctrl");
+	} else if (Flags == (platform::KeyFlagControl | platform::KeyFlagShift))
+		return Refuse("F1 to F12 go with Ctrl or Shift, not with both");
+	return Flags | *Code;
+}
+
+std::string KeyText(int Code)
+{
+	std::string Text;
+	if ((Code & platform::KeyFlagControl) != 0) Text += "Ctrl+";
+	if ((Code & platform::KeyFlagShift) != 0) Text += "Shift+";
+	return Text + PlainKeyText(Code & ~(platform::KeyFlagControl | platform::KeyFlagShift));
+}
+
+} // namespace patella::mods

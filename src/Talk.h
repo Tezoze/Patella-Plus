@@ -16,7 +16,7 @@ struct TRGBColor;
 // Patella-Plus: these are the client's own numbers in every version, 7.72's and 8.00's packet numbers. 8.60 numbers
 // its packets differently (three new modes before the private message, the text messages three higher): the packets
 // translate at the wire (Communication.cpp's ReceivedTalkMode and SentTalkMode), and 8.60's three new modes are the
-// last three here, which only 8.60 uses.
+// three here from TALK_NPC_TO on, which only 8.60 uses.
 enum TALK_MODE : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants, the packets' talk modes ("The other ten stay unscoped")
 	TALK_NONE = 0,     // no mode: a filter with it matches every mode, a buffer with it as send mode sends nothing
 	TALK_SAY = 1,
@@ -48,7 +48,8 @@ enum TALK_MODE : int { // NOLINT(cppcoreguidelines-use-enum-class): int constant
 	TALK_NPC_TO = 27,          // 8.60's 4: the player to the NPCs, written in the NPCs tab; its assertion name TALK_TO_NPC
 	TALK_NPC_FROM = 28,        // 8.60's 5: an NPC to the player, a talk box and the NPCs tab (opened on demand)
 	TALK_CHANNEL_MESSAGE = 29, // 8.60's 8: a channel line without the speaker's name
-	TALK_MODE_BEYONDLAST = 30
+	TALK_MODS = 30,            // the "Mods" tab's, which no packet has and no line: only the player writes there, in SendTalkMode
+	TALK_MODE_BEYONDLAST = 31
 };
 // Patella-Plus: the channel ID of 8.60's NPCs tab (receive mode TALK_NPC_FROM, send mode TALK_NPC_TO); closing it sends
 // 0x9e, not a leave of the channel.

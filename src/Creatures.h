@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 inline constexpr int CREATURES = 150; // slots in the creature table (loops up to 0x96)
 inline constexpr int BUDDIES = 200;   // "NumberOfBuddies<BUDDIES"
@@ -198,6 +199,9 @@ public:
 	// The battle list.
 	bool IsOpponent(TCreature *Creature);
 	int GetNumberOfOpponents(); // also updates the list
+	// Patella-Plus: the creatures the battle list has once it is up to date, without a change of it; none without the
+	// player's creature.
+	void ListOpponents(std::vector<const TCreature *> &Result);
 	TCreature *GetOpponent(int Number);
 
 	// The VIP list.
@@ -272,6 +276,10 @@ public:
 	void SetCapacityHundredths(int Hundredths); // Patella-Plus: 8.60's capacity, in 1/100 oz
 	void SetState(int State);
 	void SetStamina(int Minutes); // Patella-Plus: 8.00's stamina
+	// Patella-Plus, for the mods: the server has sent the statistics, the skills; both since the last Reset.
+	void NoteStats();
+	void NoteSkills();
+	[[nodiscard]] bool HasStatsAndSkills() const;
 	[[nodiscard]] uint32 GetID() const;
 	[[nodiscard]] int GetHealth() const;
 	[[nodiscard]] int GetMaxHealth() const;
@@ -307,7 +315,9 @@ public:
 	void StartStep();
 	int FindPath();
 	int SetDestination(int x, int y, int z, bool Exact, bool Diagonal);
-	[[nodiscard]] bool IsStanding() const; // Patella-Plus
+	[[nodiscard]] bool IsStanding() const;                      // Patella-Plus
+	[[nodiscard]] bool IsOnTheWayTo(int x, int y, int z) const; // Patella-Plus
+	[[nodiscard]] bool IsBeyondStep(int x, int y, int z) const; // Patella-Plus
 	void Stop();
 	bool CancelWalk(int NewDirection);
 	void SetExperience(int Experience, int Level, int Progress);
@@ -354,6 +364,8 @@ private:
 	std::array<int, 15> ExperienceGains{};
 	int PlayerSoul{};
 	int PlayerStamina{}; // Patella-Plus
+	bool HasStats{};     // Patella-Plus
+	bool HasSkills{};    // Patella-Plus
 	int PlayerMaxMana{};
 	int PlayerMana{};
 	int PlayerMagicLevelProgress{};

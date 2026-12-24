@@ -10,6 +10,8 @@
 #include "platform/Process.h" // IWYU pragma: export
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace patella::platform {
 
@@ -48,4 +50,7 @@ public:
 // through the one, TSdlWindow visits the desktop's windows through the other.
 TWin32Input &Win32Input();
 TWin32Window &Win32Window();
+
+// The command line's words, without the program's name (DataLocationWin32.cpp), as Process.h's Arguments on Linux.
+[[nodiscard]] std::vector<std::wstring> Arguments();
 } // namespace patella::platform

@@ -30,6 +30,7 @@
 #include "Map.h"
 #include "Objects.h"
 #include "Communication.h"
+#include "mods/Mods.h"
 #include "Creatures.h"
 #include "graphics.h"
 #include "Preferences.h"
@@ -268,6 +269,7 @@ void patella::TGUI::EnterGame()
 // The game connection was closed.
 void patella::TGUI::LeaveGame()
 {
+	Mods().Stop(); // Patella-Plus
 	MainWindow->ChangeMode(false);
 	if (ModalWindow != nullptr) {
 		DeleteComponent(ModalWindow);
@@ -521,12 +523,60 @@ void patella::TGUI::MouseWheel(int x, int y, int Direction)
 	Interaction.SetMouseOverText(nullptr);
 }
 
-// Key 0x907 switches the frame rate display. Patella-Plus: every key notes the modifiers held with it (KeyFlags).
+// Patella-Plus, not in the original: a key goes down.
+void patella::TGUI::NoteKey(bool Repeat, bool IsModifier, bool IsLetter)
+{
+	KeyRepeats = Repeat;
+	KeyIsLetter = IsLetter;
+	if (!Repeat && !IsModifier)
+		ModHoldsKey = false;
+}
+
+// Patella-Plus, not in the original: whether a mod takes the key. Only in the game and without a dialog, but the repeats of
+// a key that a mod took go nowhere else, whatever has opened or whichever modifier was let go since: Ctrl+Shift+Q would
+// become the client's Ctrl+Q.
+bool patella::TGUI::TakeModKey(int Key)
+{
+	const bool IsModifier = (Key & ~(KEY_SHIFT | KEY_CONTROL | KEY_ALT)) == 0;
+	if (KeyRepeats && ModHoldsKey && !IsModifier)
+		return true;
+	const int Code = Key & KEY_CODE_MASK;
+	const bool IsLetter = Code >= 'a' && Code <= 'z';
+	// Return with Ctrl makes the character of Ctrl+J, which nobody pressed.
+	const bool IsOtherKey = IsLetter && !KeyIsLetter && (Key & KEY_CONTROL) != 0;
+	if (IsOtherKey || ModalWindow != nullptr || Session().GetConnectionState() != CONNECTION_IN_GAME) {
+		if (!KeyRepeats)
+			Mods().TakeKey(0, false); // no mod's key, but it ends the one held before
+		return false;
+	}
+	if (IsLetter)
+		Key -= 'a' - 'A';
+	if (!Mods().TakeKey(Key, KeyRepeats))
+		return false;
+	ModHoldsKey = true;
+	if (!KeyRepeats && Interaction.GetActionState() == ACTIONSTATE_HELP) // as every key ends it (KeyPress)
+		Interaction.SetActionState(ACTIONSTATE_NONE);
+	return true;
+}
+
+// Patella-Plus, not in the original: a digit with Ctrl; Key has the flags too. It goes to the mods and never further.
+void patella::TGUI::PressDigit(int Key)
+{
+	TakeModKey(Key);
+}
+
+// Key 0x907 switches the frame rate display. Patella-Plus: every key notes the modifiers held with it (KeyFlags), and one
+// that a mod takes goes no further.
 void patella::TGUI::KeyPress(int Key)
 {
 	KeyFlags = Key & (KEY_SHIFT | KEY_CONTROL | KEY_ALT);
 	if (Key == (KEY_ALT | KEY_F8)) {
 		ShowFPS = !ShowFPS;
+		return;
+	}
+	if (TakeModKey(Key)) {
+		LastMouseMove = 0; // as after every key
+		Interaction.SetMouseOverText(nullptr);
 		return;
 	}
 	if (Interaction.GetActionState() == ACTIONSTATE_HELP)
@@ -1259,6 +1309,9 @@ void patella::TGUI::ProcessEvents()
 			}
 			break;
 		}
+		case MESSAGE_MODS_DIALOG: // Patella-Plus
+			ModalWindow = CreateModsDialog();
+			break;
 		case MESSAGE_REPORT_OFFENCE_DIALOG: // Patella-Plus: 8.60's
 			ModalWindow = CreateReportOffenceDialog((int)Param1);
 			break;
@@ -1292,6 +1345,9 @@ void patella::TGUI::ProcessEvents()
 	// keyboard's repeat starts (TMainWindow::WalkHeldKey); not while a dialog or menu is open, which takes the keys.
 	if (Session().GetConnectionState() == CONNECTION_IN_GAME && ModalWindow == nullptr)
 		MainWindow->WalkHeldKey(KeyFlags);
+	// Patella-Plus: the mods' point. Player.cpp's OnIdle calls this function between the packets, so no packet is being read
+	// or written when a mod's action sends one.
+	Mods().Update();
 	Redraw(false);
 }
 
@@ -1386,6 +1442,7 @@ void patella::TGUI::InitControl(bool Gamemaster)
 // surface step is skipped.
 void patella::TGUI::ExitControl()
 {
+	Mods().Stop(); // Patella-Plus
 	GUI().ExitMainWindow();
 	ExitHotkeys();
 	::Communication().Exit();

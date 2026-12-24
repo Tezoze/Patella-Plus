@@ -39,6 +39,9 @@
 //	SkillBars=0,1,2,3,4,5,6               the skills whose bars are shown
 //	SortOrderBuy=0, SortOrderSell=2       Patella-Plus: 8.60's NPC trade window's sort orders, 0-2
 //	BuyWithBackpacks, IgnoreCapacity, SellEquipped   Patella-Plus: its other options
+//	Mods="id permission","id"             Patella-Plus: the mods that are on, each with what the player lets it do; no line
+//	                                      while there never was one
+//	ModDeveloper=no                       Patella-Plus: a mod whose files change starts again by itself
 //
 // A value is a list of fields separated by ',' (spaces and tabs around them dropped): a number (decimal,
 // 32 bits, optionally '-'), yes or no, or a text in double quotes. In a text `\\` is a backslash, `\"` a quote,
@@ -59,6 +62,10 @@
 // final one: sent at once), its text cut to 255 bytes. Unlike the original's reader, a line it cannot read leaves
 // that option as it was (the client passes the defaults) and is reported, instead of resetting every option. Keys it
 // does not know are not its own (Device, LogLevel, ...): left alone, as the comments.
+//
+// Mods is not the client's text: its entries are the file's UTF-8, so one the client does not understand (an unknown mod
+// or permission, characters Windows-1252 does not have) is written back as it was. The line changes only with the list: one
+// that cannot be read counts as no mods and stays until the player switches a mod on.
 //
 // No platform header.
 
@@ -97,6 +104,9 @@ inline constexpr int PreferenceHotkeys = 36;
 inline constexpr int PreferenceSkills = 7;
 // The longest hotkey text (Preferences.h HOTKEY_LENGTH - 1).
 inline constexpr std::size_t PreferenceHotkeyLength = 255;
+// Patella-Plus: the longest value of Mods in the file, over a thousand mods: far below Settings.h's MaxFileSize, above
+// which none of the options could be read.
+inline constexpr std::size_t MaxModsLength = std::size_t{64} * 1024;
 
 inline constexpr const char *PreferencesVersionKey = VersionKey;
 inline constexpr int PreferencesVersion = 2;
@@ -181,6 +191,8 @@ struct TPreferenceValues {
 	bool IgnoreCapacity = false;
 	bool SellEquipped = false;
 	std::array<bool, PreferenceSkills> SkillBars{true, true, true, true, true, true, true};
+	std::vector<std::string> Mods; // Patella-Plus: "id permission permission" each, in UTF-8
+	bool ModDeveloper = false;     // Patella-Plus
 
 	bool operator==(const TPreferenceValues &) const = default;
 };
@@ -224,6 +236,10 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 // A file of version 1 (Windows-1252) as UTF-8: every line's text converted (a byte order mark kept as it is); a file
 // in UTF-8 is left as it is. Its PreferencesVersion stays: WritePreferences sets it.
 void ConvertToUtf8(TSettingsFile &File);
+
+// Patella-Plus: the value of Mods for a list of mods; nothing for one that could not be read back: longer than
+// MaxModsLength, or with a NUL.
+[[nodiscard]] std::optional<std::string> ModsValue(const std::vector<std::string> &Mods);
 
 // A text (the client's Windows-1252) as a quoted field in Encoding, and the fields of a value in Encoding (nothing
 // when it is not a list of fields), their texts the client's Windows-1252.

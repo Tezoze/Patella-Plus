@@ -215,6 +215,13 @@ public:
 	void SetIgnoreCapacity(bool Value);
 	[[nodiscard]] bool GetSellEquipped() const;
 	void SetSellEquipped(bool Value);
+	// Patella-Plus: the mods (src/mods). Each entry of the list is "id permission permission", in UTF-8. SetMods is false,
+	// and the list as it was, for one that Patella.ini can't hold (settings::ModsValue).
+	[[nodiscard]] bool GetModsAllowed() const;
+	[[nodiscard]] bool GetModDeveloper() const;
+	void SetModDeveloper(bool Value);
+	[[nodiscard]] const std::vector<std::string> &GetMods() const;
+	[[nodiscard]] bool SetMods(std::vector<std::string> Value);
 	void SetDefaults(TTalkLists &Lists);
 	void SetContentWindowSize(int ID, int Size);
 	int GetContentWindowSize(int ID);
@@ -268,6 +275,9 @@ private:
 	bool BuyWithBackpacks{};
 	bool IgnoreCapacity{};
 	bool SellEquipped{};
+	// Patella-Plus: the mods that are on.
+	std::vector<std::string> Mods;
+	bool ModDeveloper{};
 	bool LevelBar{};
 	bool ShowNewHints{};
 	// NumberOfKnownHints and NumberOfBuddyEntries: KnownHints.size() and Buddies.size().

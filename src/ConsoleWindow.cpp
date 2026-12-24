@@ -1761,6 +1761,27 @@ void TConsoleWindow::AddChannel(TTalkBuffer *TextBuffer, const char *Caption)
 	}
 }
 
+// Patella-Plus, not in the original: a line of the mods, in a tab of their own that opens with the first line and never
+// becomes current by itself. Once the player has closed it, only an error opens it again in this game.
+bool TConsoleWindow::AddModsLine(const char *Text, bool IsError)
+{
+	TTalkBuffer *TextBuffer = Talk().GetTextBuffer(TALK_MODS, nullptr, -1);
+	if (TextBuffer == nullptr) {
+		if (ModsTabMade && !IsError)
+			return false;
+		TextBuffer = Talk().CreateTextBuffer(TALK_MODS, TALK_MODS, nullptr, -1);
+		PATELLA_ASSERT(TextBuffer!=nullptr);
+		TextBuffer->Closed = false;
+		TextBuffer->SendTalkMode = TALK_SAY; // what the player writes there
+		TTab *NewTab = new TTab("Mods", TextBuffer, TCallback(this, EVENT_SHOW_CHANNEL));
+		TabBar->AppendChild(NewTab);
+		NewTab->SetActive(false);
+		ModsTabMade = true;
+	}
+	Talk().AddTextBufferLine(TextBuffer, 0, Text, IsError ? TALK_ADMIN_MESSAGE : TALK_EVENT_STATUS_MESSAGE, nullptr, 0);
+	return true;
+}
+
 // Closes the current tab (never the default one): its buffer is locked, the
 // next tab (else the previous, else the first) becomes current, the tab is
 // deleted.
@@ -2014,11 +2035,7 @@ void TConsoleWindow::ParseInput(char **Text, char **Addressee, int *TalkMode, ch
 			*TalkMode = TALK_GAMEMASTER_MESSAGE;
 		}
 	}
-	// Patella-Plus: 8.60 checks the password alone (Tibia.exe 8.60 FUN_004244a0).
-	const bool LinkMasking = patella::HasLinkMasking(Preferences().GetClientVersion());
-	if ((!LinkMasking && strstr(Line + i, Session().GetAccountNumberString()) != nullptr)
-		|| (strstr(Line + i, Session().GetAccountPassword()) != nullptr
-			&& strlen(Session().GetAccountPassword()) != 0)) {
+	if (Session().HoldsAccountData(Line + i)) {
 		*Text = nullptr;
 		*Addressee = nullptr;
 		*TalkMode = TALK_NONE;
@@ -2028,7 +2045,7 @@ void TConsoleWindow::ParseInput(char **Text, char **Addressee, int *TalkMode, ch
 		return;
 	}
 	// Patella-Plus: 8.60 masks the links of the text it sends (Tibia.exe 8.60 FUN_004244a0: FUN_00520ff0).
-	if (LinkMasking)
+	if (patella::HasLinkMasking(Preferences().GetClientVersion()))
 		Interaction().MaskLinks(Line + i);
 	while (IsSpace(Line[i]))
 		i++;
@@ -2080,23 +2097,29 @@ bool UseHotkeyObject(int Number)
 	Preferences().GetHotkeyObject(Number, &Type, &Data, &UseMode);
 	if (Type == 0 || !ObjectTypes().IsObjectType(Type)) // none, or not in this Tibia.dat (Patella.ini's)
 		return false;
+	patella::UseObjectWithoutPlace(Type, Data, UseMode);
+	return true;
+}
+} // namespace
+
+// Patella-Plus: the use itself, for the mods too. Type is one of Tibia.dat's.
+void patella::UseObjectWithoutPlace(int Type, int Data, int UseMode)
+{
 	if (!ObjectTypes().GetObjectFlag(Type, MULTIUSE)) {
 		Communication().SendUseObject(POSITION_NOT_ON_MAP, 0, 0, Type, Data, 0);
-		return true;
+		return;
 	}
 	if (UseMode == patella::HOTKEY_USE_TARGET && Creatures().GetAttackID() != 0) {
 		Communication().SendUseObjectOnCreature(POSITION_NOT_ON_MAP, 0, 0, Type, Data, Creatures().GetAttackID());
-		return true;
+		return;
 	}
 	if (UseMode == patella::HOTKEY_USE_YOURSELF) {
 		Communication().SendUseObjectOnCreature(POSITION_NOT_ON_MAP, 0, 0, Type, Data, PlayerState().GetID());
-		return true;
+		return;
 	}
 	TObject Obj;
 	Obj.Type = Type;
 	Obj.Data = Data;
 	Interaction().SetUseObject(Obj, 0, POSITION_NOT_ON_MAP, 0, 0); // index 0, as 8.00's
 	Interaction().AddMessage(MESSAGE_USE_WITH, 0, 0);
-	return true;
 }
-} // namespace

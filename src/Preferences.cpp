@@ -26,6 +26,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory off for the file: the original's malloc'd entries and
@@ -621,6 +622,35 @@ void TPreferences::SetSellEquipped(bool Value)
 	SellEquipped = Value;
 }
 
+// Patella-Plus: the mods. That there are any is the developer's choice alone: Patella.ini has no key for it.
+bool TPreferences::GetModsAllowed() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionMods, true);
+}
+
+bool TPreferences::GetModDeveloper() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionModDeveloper, ModDeveloper);
+}
+
+void TPreferences::SetModDeveloper(bool Value)
+{
+	ModDeveloper = Value;
+}
+
+const std::vector<std::string> &TPreferences::GetMods() const
+{
+	return Mods;
+}
+
+bool TPreferences::SetMods(std::vector<std::string> Value)
+{
+	if (!patella::settings::ModsValue(Value))
+		return false;
+	Mods = std::move(Value);
+	return true;
+}
+
 void TPreferences::SetMagLevelBar(bool Value)
 {
 	MagLevelBar = Value;
@@ -692,6 +722,8 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	BuyWithBackpacks = false;
 	IgnoreCapacity = false;
 	SellEquipped = false;
+	Mods.clear(); // Patella-Plus
+	ModDeveloper = false;
 	for (int i = 0; i < SKILLS; i++)
 		SkillBars[i] = true;
 	TestServerLogin = false;
@@ -1232,6 +1264,8 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.BuyWithBackpacks = BuyWithBackpacks;
 	Values.IgnoreCapacity = IgnoreCapacity;
 	Values.SellEquipped = SellEquipped;
+	Values.Mods = Mods; // Patella-Plus
+	Values.ModDeveloper = ModDeveloper;
 	for (std::size_t i = 0; i < SKILLS; i++)
 		Values.SkillBars[i] = SkillBars[i];
 	return Values;
@@ -1339,6 +1373,8 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	BuyWithBackpacks = Values.BuyWithBackpacks;
 	IgnoreCapacity = Values.IgnoreCapacity;
 	SellEquipped = Values.SellEquipped;
+	Mods = Values.Mods; // Patella-Plus
+	ModDeveloper = Values.ModDeveloper;
 	for (std::size_t i = 0; i < SKILLS; i++)
 		SkillBars[i] = Values.SkillBars[i];
 }
@@ -1391,6 +1427,7 @@ void TPreferences::ApplyFixedOptions()
 	BuyWithBackpacks = Enforce(OptionBuyWithBackpacks, BuyWithBackpacks);
 	IgnoreCapacity = Enforce(OptionIgnoreCapacity, IgnoreCapacity);
 	SellEquipped = Enforce(OptionSellEquipped, SellEquipped);
+	ModDeveloper = Enforce(OptionModDeveloper, ModDeveloper); // Patella-Plus
 	if constexpr (IsForced(OptionSkillBars)) {
 		for (int i = 0; i < SKILLS; i++)
 			SkillBars[i] = (*OptionSkillBars)[i];

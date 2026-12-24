@@ -308,6 +308,24 @@ void patella::TPlayerState::SetStamina(int Minutes)
 	PlayerStamina = Minutes;
 }
 
+// Patella-Plus, not in the original.
+void patella::TPlayerState::NoteStats()
+{
+	HasStats = true;
+}
+
+// Patella-Plus, not in the original.
+void patella::TPlayerState::NoteSkills()
+{
+	HasSkills = true;
+}
+
+// Patella-Plus, not in the original.
+bool patella::TPlayerState::HasStatsAndSkills() const
+{
+	return HasStats && HasSkills;
+}
+
 int patella::TPlayerState::GetStamina() const
 {
 	return PlayerStamina;
@@ -634,6 +652,22 @@ bool patella::TPlayerState::IsStanding() const
 		return false;
 	const TCreature *Player = Creatures.GetCreature(PlayerID);
 	return Player != nullptr && !Player->Moving;
+}
+
+// Patella-Plus, not in the original: whether this destination is set and waits for a step to be over: SetDestination gives 0
+// for it as it does for one that it refused.
+bool patella::TPlayerState::IsOnTheWayTo(int x, int y, int z) const
+{
+	return DestinationX != 0 && x == DestinationX && y == DestinationY && z == DestinationZ;
+}
+
+// Patella-Plus, not in the original: whether SetDestination ignores this field because its second comparison adds the step
+// that the server has not confirmed twice: the field one beyond that step's end.
+bool patella::TPlayerState::IsBeyondStep(int x, int y, int z) const
+{
+	int PlayerX, PlayerY, PlayerZ;
+	GetPosition(&PlayerX, &PlayerY, &PlayerZ);
+	return (PlayerStepDX != 0 || PlayerStepDY != 0) && x == PlayerX + PlayerStepDX && y == PlayerY + PlayerStepDY && z == PlayerZ;
 }
 
 void patella::TPlayerState::Stop()
@@ -995,6 +1029,19 @@ int patella::TCreatures::GetNumberOfOpponents()
 	return Number;
 }
 
+// Patella-Plus, not in the original: IsOpponent throws without the player's creature.
+void patella::TCreatures::ListOpponents(std::vector<const TCreature *> &Result)
+{
+	Result.clear();
+	const uint32 PlayerID = PlayerState.GetPlayerID();
+	if (PlayerID == 0 || GetCreature(PlayerID) == nullptr)
+		return;
+	for (TCreature &Creature : Creatures) {
+		if (IsOpponent(&Creature))
+			Result.push_back(&Creature);
+	}
+}
+
 // Number counts from 0 in list order.
 TCreature *patella::TCreatures::GetOpponent(int Number)
 {
@@ -1296,6 +1343,8 @@ void patella::TPlayerState::Reset()
 	PlayerCapacity = 0;
 	PlayerCapacityHundredths = 0; // Patella-Plus
 	PlayerState = 0;
+	HasStats = false;  // Patella-Plus
+	HasSkills = false; // Patella-Plus
 	for (int i = 0; i < SKILLS; i++) {
 		PlayerSkillValue[i] = 0;
 		PlayerSkillProgress[i] = 0;

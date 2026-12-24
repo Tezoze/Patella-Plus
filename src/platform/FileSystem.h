@@ -173,6 +173,17 @@ public:
 		return Where.CaseInsensitive ? FindNoCase(Folder, Relative) : Folder / Relative;
 	}
 
+	// Patella-Plus: the folder that Patella.ini is in, for the folders beside it.
+	[[nodiscard]] std::filesystem::path SettingsFolder() const
+	{
+		if (!Where.Settings.empty())
+			return Where.Settings;
+		if (!Where.Data.empty())
+			return Where.Data;
+		std::error_code Error;
+		return std::filesystem::current_path(Error); // empty where it fails: the working folder too
+	}
+
 private:
 	TFileLocations Where;
 	std::filesystem::path GameData; // Patella-Plus: SetGameDataFolder's; empty: the data folder

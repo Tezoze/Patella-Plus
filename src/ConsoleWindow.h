@@ -269,6 +269,7 @@ public:
 		const char *Caption);
 	void AddChannel(TTalkBuffer *TextBuffer, const char *Caption);
 	void CloseChannel();
+	bool AddModsLine(const char *Text, bool IsError); // Patella-Plus: false: the player has closed the tab
 	void ReportRuleViolation(const char *Question);
 	[[nodiscard]] bool GetServerMessages() const;
 	void SetServerMessages(bool Show);
@@ -310,7 +311,16 @@ public:
 	int TalkMode;
 	TToggleButton *WasdButton; // Patella-Plus: event 214; State is the WASD walking
 	bool ReturnToWasd;         // Patella-Plus: the line was opened out of the walking, sending it walks again
+	bool ModsTabMade{};        // Patella-Plus: AddModsLine has made its tab; where there is none now, the player closed it
 
 protected:
 	void OnClose() override; // the preferences and hotkeys, the buttons that are not children
 };
+
+namespace patella {
+
+// Patella-Plus: uses an object of the player's without its place, as 8.00's object hotkeys do. UseMode (HOTKEY_USE_*) is
+// for a MULTIUSE one: with crosshairs, or on a target that isn't there, it starts the crosshairs.
+void UseObjectWithoutPlace(int Type, int Data, int UseMode);
+
+} // namespace patella

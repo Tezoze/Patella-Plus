@@ -22,6 +22,7 @@
 #include "Talk.h"
 #include "common.h"
 #include "log/Log.h"
+#include "mods/Mods.h"
 #include "platform/Platform.h"
 #include "compat/span.h"
 #include "platform/SystemInformation.h"
@@ -1015,6 +1016,7 @@ void patella::TCommunication::ReceiveChallenge(uint32 &Timestamp, uint8 &Random)
 
 void patella::TCommunication::ReceiveGameError()
 {
+	Mods().Stop(); // Patella-Plus: while the player's values are still there
 	const char *Text = Network.GetString();
 	Interaction().AddMessage(1, reinterpret_cast<std::intptr_t>("Sorry"), reinterpret_cast<std::intptr_t>(Text));
 	if (patella::ReopensLoginDialogs(Preferences().GetClientVersion()))
@@ -1987,6 +1989,7 @@ void patella::TCommunication::ReceivePlayerStats()
 	PlayerState.SetSoul(Soul);
 	PlayerState.SetExperience(Experience, Level, LevelPercent);
 	PlayerState.SetMagicLevel(MagicLevel, MagicLevelPercent);
+	PlayerState.NoteStats(); // Patella-Plus
 }
 
 void patella::TCommunication::ReceivePlayerSkills()
@@ -1997,6 +2000,7 @@ void patella::TCommunication::ReceivePlayerSkills()
 		const int Percent = Network.GetByte();
 		PlayerState.SetSkill(i, Level, Percent);
 	}
+	PlayerState.NoteSkills(); // Patella-Plus
 }
 
 void patella::TCommunication::ReceivePlayerIcons()
@@ -2113,6 +2117,7 @@ void patella::TCommunication::ReceiveTalk()
 		MaskReceivedLinks(Text.Chars);
 		if (!Talk().IsIgnored(Mode, Name, -1)) {
 			Talk().AddTalkbox(Mode, Name, x, y, z, Text);
+			Mods().Talk(Mode, Name, Level, TargetChannel, Text); // Patella-Plus
 			return;
 		}
 		Talk().StartThrottle();
@@ -2121,6 +2126,11 @@ void patella::TCommunication::ReceiveTalk()
 	default:
 		TERROR1_REASON("unknown talk mode", WireMode, "[bug0000649]");
 	}
+	// Patella-Plus: only noted here, the mods get it in ProcessEvents; without the name where AddConsoleText shows none.
+	if (Mode == TALK_ANONYMOUS_CHANNELCALL || Mode == TALK_CHANNEL_MESSAGE)
+		Mods().Talk(Mode, nullptr, 0, TargetChannel, Text);
+	else
+		Mods().Talk(Mode, Name, Level, TargetChannel, Text);
 	Talk().AddConsoleText(StatementID, Text, Mode, Name, TargetChannel, Time, Level);
 }
 
@@ -2246,6 +2256,7 @@ void patella::TCommunication::ReceiveTextMessage()
 	TFixedString<632> Text;
 	Network.GetString(patella::TSpan<char>(Text.Chars).first(512));
 	MaskReceivedLinks(Text.Chars);
+	Mods().ServerText(Mode, Text); // Patella-Plus
 	if (Mode == TALK_ADMIN_MESSAGE || Mode == TALK_EVENT_MESSAGE || Mode == TALK_INFO_MESSAGE)
 		Talk().AddMessageTalkbox(Mode, Text);
 	if (Mode == TALK_STATUS_ONLY_MESSAGE || Mode == TALK_STATUS_MESSAGE || Mode == TALK_EVENT_STATUS_MESSAGE)

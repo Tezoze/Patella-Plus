@@ -69,6 +69,7 @@ public:
 	[[nodiscard]] const char *GetAccountNumberString() const;
 	[[nodiscard]] const char *GetAccountName() const;
 	[[nodiscard]] const char *GetAccountPassword() const;
+	[[nodiscard]] bool HoldsAccountData(const char *Text) const; // Patella-Plus: a text that may not be sent
 	void SetAccountCharacters(int Number);
 	void SetPremiumDays(int Days);
 	[[nodiscard]] int GetAccountCharacters() const;

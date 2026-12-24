@@ -318,6 +318,15 @@ const char *patella::TSession::GetAccountPassword() const
 	return AccountPassword;
 }
 
+// Patella-Plus: the console's check of what the player writes (TConsoleWindow::ParseInput), for the mods too: the account
+// number or the password, if one is set. 8.60 checks the password alone (Tibia.exe 8.60 FUN_004244a0).
+bool patella::TSession::HoldsAccountData(const char *Text) const
+{
+	PATELLA_ASSERT(Text!=nullptr);
+	return (!patella::HasLinkMasking(Preferences().GetClientVersion()) && strstr(Text, GetAccountNumberString()) != nullptr)
+		|| (strstr(Text, GetAccountPassword()) != nullptr && strlen(GetAccountPassword()) != 0);
+}
+
 // Replaces the character list with Number empty entries.
 void patella::TSession::SetAccountCharacters(int Number)
 {

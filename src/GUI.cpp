@@ -2223,4 +2223,10 @@ bool patella::TGUI::CheckHotkey(int Key)
 	return true;
 }
 
+// Patella-Plus, not in the original.
+bool patella::TGUI::HasHotkey(int Key) const
+{
+	return Hotkeys.contains(Key);
+}
+
 // NOLINTEND(cppcoreguidelines-owning-memory)

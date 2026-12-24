@@ -326,6 +326,7 @@ public:
 	void AddHotkey(int Key, TCallback Callback);
 	void RemoveHotkey(int Key);
 	bool CheckHotkey(int Key);
+	[[nodiscard]] bool HasHotkey(int Key) const; // Patella-Plus: for the mods; the key as AddHotkey got it
 
 	// Control.cpp's.
 	void Resize(int Width, int Height);
@@ -344,6 +345,10 @@ public:
 	void KeyPress(int Key);
 	void KeyRelease(int Key); // Patella-Plus
 	void ReleaseKeys();       // Patella-Plus
+	// Patella-Plus, for the mods (Control.cpp): SdlFrame.cpp calls NoteKey for every key down, before KeyPress gets the key
+	// and its character. PressDigit is for Ctrl with a digit, which the client has never known.
+	void NoteKey(bool Repeat, bool IsModifier, bool IsLetter);
+	void PressDigit(int Key);
 	[[nodiscard]] bool CloseRequest();
 	static void LinkCopyWarning();
 	void ConnectionEstablished();
@@ -385,6 +390,11 @@ private:
 	platform::TWindowHandle WindowHandle{};
 	bool ShowFPS{}; // toggled by key 0x907
 	int KeyFlags{}; // Patella-Plus: the modifiers held (KEY_SHIFT, KEY_CONTROL, KEY_ALT), for TMainWindow::WalkHeldKey
+	// Patella-Plus, for the mods: the key KeyPress gets is a held key's repeat, is a letter's; a mod took the last press.
+	bool KeyRepeats{};
+	bool KeyIsLetter{};
+	bool ModHoldsKey{};
+	bool TakeModKey(int Key);
 
 	// GUI.cpp's (SkinProperties is TGraphics': Skins.h).
 	// AddTimer takes the first NULL entry from 0 or appends, RemoveTimer sets the entry to NULL, UpdateTimers goes

@@ -43,6 +43,7 @@ endif()
 set(PATELLA_PACKAGE_VERSION "dev" CACHE STRING "The version in the packages' names")
 
 FetchContent_GetProperties(patella_sdl3)
+FetchContent_GetProperties(patella_luau)
 # The licence texts of what ships, from the pinned archives (the folders FetchContent left); the texts no archive has
 # are in packaging/licenses.
 set(patella_package_licenses
@@ -55,7 +56,9 @@ set(patella_package_licenses
 	"licenses/VulkanMemoryAllocator.txt=${patella_vma_SOURCE_DIR}/LICENSE.txt"
 	"licenses/vk-bootstrap.txt=${patella_vk_bootstrap_SOURCE_DIR}/LICENSE.txt"
 	"licenses/Vulkan-Headers.txt=${patella_vulkan_headers_SOURCE_DIR}/LICENSE.md"
-	"licenses/Vulkan-Headers-MIT.txt=${patella_vulkan_headers_SOURCE_DIR}/LICENSES/MIT.txt")
+	"licenses/Vulkan-Headers-MIT.txt=${patella_vulkan_headers_SOURCE_DIR}/LICENSES/MIT.txt"
+	"licenses/Luau.txt=${patella_luau_SOURCE_DIR}/LICENSE.txt"
+	"licenses/Lua.txt=${patella_luau_SOURCE_DIR}/lua_LICENSE.txt")
 if(WIN32)
 	list(APPEND patella_package_licenses
 		"licenses/Mesa.txt=${PROJECT_SOURCE_DIR}/packaging/licenses/Mesa.txt"

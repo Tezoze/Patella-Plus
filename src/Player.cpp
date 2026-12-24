@@ -20,6 +20,7 @@
 #include "BuildConfig.h"
 #include "BuildTexts.h"
 #include "log/LogSettings.h"
+#include "mods/Mods.h"
 #include "platform/Platform.h"
 #include "platform/Process.h"
 #include <array>
@@ -125,6 +126,7 @@ CPlayerApp::CPlayerApp()
 // debugger they go on as Release builds do.
 void CPlayerApp::FatalError(const char *Text, const char *Caption)
 {
+	Mods().Abandon(); // Patella-Plus: the box runs a message loop, and no mod may run in it
 	patella::log::Error("{}: {}", Caption != nullptr ? Caption : "", Text != nullptr ? Text : "");
 #if !defined(NDEBUG)
 	patella::log::WriteStacktrace(patella::log::Log());

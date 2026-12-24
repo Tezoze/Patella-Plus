@@ -164,5 +164,12 @@ inline constexpr std::optional<int> OptionWalkFrameTime = optional; // (0)
 // The login dialog's client version (Patella-Plus): 740, 772, 800 or 860, the protocol spoken and the data files read
 // (data/740, data/772, data/800, data/860). Forced, the dialog has no version button.
 inline constexpr std::optional<int> OptionClientVersion = optional; // (772)
+// Mods (Patella-Plus): small programs in the folder mods beside Patella.ini, which the player switches on one by one on the
+// Mods page. Forced false, the client has no mods and no such page. true is the same as optional: the player can always
+// leave every mod off, and there is no key for it in Patella.ini.
+inline constexpr std::optional<bool> OptionMods = optional;
+// The Mods page's "Developer mode" (Patella-Plus), for people who write mods: a mod starts again by itself when one of its
+// files changes.
+inline constexpr std::optional<bool> OptionModDeveloper = optional; // (false)
 
 } // namespace patella::buildconfig

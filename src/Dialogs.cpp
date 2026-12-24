@@ -26,6 +26,7 @@ const char *TextUseCpuDevice = "CPU (compatibility): draw without the graphics c
 #include "Creatures.h"
 #include "Help.h"
 #include "Map.h"
+#include "mods/Mods.h"
 #include "Objects.h"
 #include "Preferences.h"
 #include "Status.h"
@@ -755,6 +756,17 @@ TDialog *CreateHotkeyDialog(int ObjectType, int ObjectData)
 	THotkeyDialog *Body = new THotkeyDialog(ObjectType, ObjectData);
 	TDialog *Dialog = new TDialog("Hotkey Options", Body);
 	Dialog->SetOkButton("Ok", TCallback(Body, 1));
+	return Dialog;
+}
+
+// Escape is Ok: what the page does is done at once.
+TDialog *CreateModsDialog()
+{
+	TModsDialog *Body = new TModsDialog();
+	TDialog *Dialog = new TDialog("Mods", Body);
+	Dialog->SetOkButton("Ok", TCallback(Body, 1));
+	Dialog->SetCancelButton(nullptr, TCallback(Body, 1));
+	Dialog->CancelCallback = TCallback(Body, 1);
 	return Dialog;
 }
 
@@ -3422,7 +3434,9 @@ TOptionsDialog::TOptionsDialog()
 	// body are a row shorter.
 	const bool Network = !patella::UsesInterface800(Preferences().GetClientVersion());
 	const int Shift = Network ? 0 : SkinProperties().OptionsDialog.NetworkButton.y - SkinProperties().OptionsDialog.ConsoleButton.y;
-	TComponent::SetSize(SkinProperties().OptionsDialog.Width, SkinProperties().OptionsDialog.Height - Shift);
+	// Patella-Plus: a row for the mods below Hotkeys', unless a developer forbade them: what is below it moves down.
+	const int ModsPitch = Preferences().GetModsAllowed() ? SkinProperties().OptionsDialog.HotkeysButton.y - SkinProperties().OptionsDialog.NetworkButton.y : 0;
+	TComponent::SetSize(SkinProperties().OptionsDialog.Width, SkinProperties().OptionsDialog.Height - Shift + ModsPitch);
 	TTextButton *Button = new TTextButton(0, 0, "General", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_OPTIONS_GENERAL), nullptr);
 	TLabel *Label = new TLabel(SkinProperties().Dialog.TextFont, TextChangeGeneralOptions);
 	InsertChild(Button);
@@ -3455,16 +3469,24 @@ TOptionsDialog::TOptionsDialog()
 	SetChildPosition(Button, SkinProperties().OptionsDialog.HotkeysButton.x, SkinProperties().OptionsDialog.HotkeysButton.y - Shift);
 	InsertChild(Label);
 	SetChildPosition(Label, SkinProperties().OptionsDialog.HotkeysLabel.x, SkinProperties().OptionsDialog.HotkeysLabel.y - Shift);
+	if (ModsPitch != 0) {
+		Button = new TTextButton(0, 0, "Mods", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_OPTIONS_MODS), nullptr);
+		Label = new TLabel(SkinProperties().Dialog.TextFont, "Turn mods on and off");
+		InsertChild(Button);
+		SetChildPosition(Button, SkinProperties().OptionsDialog.HotkeysButton.x, SkinProperties().OptionsDialog.HotkeysButton.y - Shift + ModsPitch);
+		InsertChild(Label);
+		SetChildPosition(Label, SkinProperties().OptionsDialog.HotkeysLabel.x, SkinProperties().OptionsDialog.HotkeysLabel.y - Shift + ModsPitch);
+	}
 	Button = new TTextButton(0, 0, "Motd", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_OPTIONS_MOTD), nullptr);
 	Label = new TLabel(0, 0, SkinProperties().Dialog.TextFont, TextShowMotD);
 	InsertChild(Button);
-	SetChildPosition(Button, SkinProperties().OptionsDialog.MotdButton.x, SkinProperties().OptionsDialog.MotdButton.y - Shift);
+	SetChildPosition(Button, SkinProperties().OptionsDialog.MotdButton.x, SkinProperties().OptionsDialog.MotdButton.y - Shift + ModsPitch);
 	InsertChild(Label);
-	SetChildPosition(Label, SkinProperties().OptionsDialog.MotdLabel.x, SkinProperties().OptionsDialog.MotdLabel.y - Shift);
+	SetChildPosition(Label, SkinProperties().OptionsDialog.MotdLabel.x, SkinProperties().OptionsDialog.MotdLabel.y - Shift + ModsPitch);
 	TSeparator *Separator = new TSeparator(true);
 	InsertChild(Separator);
 	TRect SeparatorArea = SkinProperties().OptionsDialog.Separator;
-	SeparatorArea.y -= Shift;
+	SeparatorArea.y += ModsPitch - Shift;
 	SetChildArea(Separator, SeparatorArea);
 	Arrange();
 }
@@ -3500,6 +3522,10 @@ void TOptionsDialog::HandleEvent(int Event)
 		break;
 	case EVENT_OPTIONS_HOTKEYS:
 		Interaction().AddMessage(MESSAGE_HOTKEY_DIALOG, 0, 0);
+		Interaction().AddMessage(MESSAGE_OPTIONS_DIALOG, 0, 0);
+		break;
+	case EVENT_OPTIONS_MODS: // Patella-Plus
+		Interaction().AddMessage(MESSAGE_MODS_DIALOG, 0, 0);
 		Interaction().AddMessage(MESSAGE_OPTIONS_DIALOG, 0, 0);
 		break;
 	case EVENT_OPTIONS_GENERAL:
@@ -4273,6 +4299,398 @@ bool THotkeyDialog::LeftButtonUp(int x, int y, int Flags)
 		AutoSend[Selected] = AutoSendCheckBox->IsChecked();
 		UpdateLine(Selected);
 	}
+	return Result;
+}
+
+// --- TModsDialog (Patella-Plus) -------------------------------------------------------
+
+// Names, authors, versions and errors are the texts of strangers. Each stands in a place of its own beside the client's
+// words ("Author:"), and what a mod may do has a colour of its own, so that none of them passes for the client's. In the list
+// they have the left half, and the client's remarks the right one.
+namespace {
+
+enum : int {
+	EVENT_MODS_TURN = 34,
+	EVENT_MODS_RELOAD = 35,
+};
+
+constexpr int ModsWidth = 330;
+constexpr int ModsLines = 8;
+constexpr int ModsValueX = 58; // the values, right of their names
+constexpr int ModsRemarkGap = 8;
+constexpr int ModsStateLines = 3;
+constexpr int ModsKeyLines = 3;
+constexpr int ModsReadMs = 1000; // between two looks at the mods
+constexpr int ModsAgreeMs = 700; // that a question is shown before a click agrees: the second one of a double click doesn't
+
+int ModsLineHeight() { return Graphics().GetFontLineHeight(SkinProperties().Dialog.TextFont.FontNumber); }
+int ModsListHeight(int Lines) { return Lines * Graphics().GetFontLineHeight(SkinProperties().ListBox.Font.FontNumber) + 2 * SkinProperties().ListBox.TextMargin; }
+
+// One line without control characters, and without rows of blanks that could push a text to where another begins.
+std::string OneLine(const std::string &Text)
+{
+	std::string Line;
+	for (const char Character : Text) {
+		const auto Code = static_cast<unsigned char>(Character);
+		const bool IsUndefined = Code == 0x81 || Code == 0x8D || Code == 0x8F || Code == 0x90 || Code == 0x9D;
+		const bool IsBlank = Code <= 0x20 || Code == 0x7F || Code == 0xA0 || IsUndefined;
+		if (!IsBlank)
+			Line += Character;
+		else if (!Line.empty() && Line.back() != ' ')
+			Line += ' ';
+	}
+	return Line;
+}
+
+// Cut to Width, with "..." at its end then.
+std::string CutToWidth(std::string Text, const TFont &Font, int Width)
+{
+	if (ShortenString(Text.data(), Graphics().GetFittingTextLength(Font.FontNumber, Text.c_str(), Width)))
+		Text.resize(strlen(Text.c_str()));
+	return Text;
+}
+
+// In lines of at most Width, broken at blanks where there are any.
+std::vector<std::string> Wrap(std::string Text, const TFont &Font, int Width)
+{
+	std::vector<std::string> Result;
+	while (!Text.empty()) {
+		const auto Fitting = static_cast<std::size_t>((std::max)(Graphics().GetFittingTextLength(Font.FontNumber, Text.c_str(), Width), 1));
+		const std::size_t Blank = Fitting < Text.size() ? Text.rfind(' ', Fitting) : std::string::npos;
+		const bool AtBlank = Blank != std::string::npos && Blank > 0;
+		Result.push_back(Text.substr(0, AtBlank ? Blank : Fitting));
+		Text.erase(0, AtBlank ? Blank + 1 : Fitting);
+	}
+	return Result;
+}
+
+// Keeps the place it was scrolled to.
+void SetLines(TListBox *Box, const std::vector<std::string> &Lines)
+{
+	const int First = Box->ScrollBar->Range->Value;
+	Box->Clear();
+	for (const std::string &Line : Lines)
+		Box->AddLine(Line.c_str());
+	Box->ScrollBar->Range->SetValue(First);
+	Box->Selected = -1;
+}
+
+// What a mod may do, in the client's words. Of one that has a problem it may be unknown.
+std::string RightsText(const patella::mods::TModInfo &Mod)
+{
+	if (Mod.Permissions.empty() && !Mod.On && !Mod.CanTurnOn)
+		return {};
+	std::string Text;
+	for (const std::string &Permission : Mod.Permissions)
+		Text += (Text.empty() ? "" : " ") + (Permission == "act" ? std::string("May act in the game: one action per key press.") : "May " + Permission + ".");
+	return Text.empty() ? "Can't act in the game." : Text;
+}
+
+} // namespace
+
+TModList::TModList(TCallback InSelectCallback)
+	: TListBox(InSelectCallback, NoCallback)
+{
+}
+
+void TModList::SetMods(const std::vector<patella::mods::TModInfo> &Infos)
+{
+	const int First = ScrollBar->Range->Value;
+	const TFont &Font = SkinProperties().ListBox.Font;
+	const int RemarkWidth = TextWidth - TextWidth / 2;
+	Clear();
+	Rows.clear();
+	for (const patella::mods::TModInfo &Mod : Infos) {
+		const std::string Remark = Mod.CanTurnOn ? std::string() : OneLine(Mod.State);
+		Rows.push_back({OneLine(Mod.Name), Remark, CutToWidth(Remark, Font, RemarkWidth)});
+		AddLine(CutToWidth((Mod.On ? "[x] " : "[ ] ") + Rows.back().Name, Font, TextWidth / 2 - ModsRemarkGap).c_str());
+	}
+	ScrollBar->Range->SetValue(First);
+}
+
+void TModList::Draw(int Surface, int x, int y)
+{
+	TListBox::Draw(Surface, x, y);
+	const TListBoxProperties &Style = SkinProperties().ListBox;
+	const int First = ScrollBar->Range->Value;
+	for (int Line = First; Line < Lines && Line < First + VisibleLines; Line++)
+		Graphics().PrintFormattedText(Surface, x + Style.TextMargin + TextWidth / 2, y + Style.TextMargin + (Line - First) * Graphics().GetFontLineHeight(Style.Font.FontNumber),
+			Line == Selected ? Style.SelectedFont : Style.Font, Rows[static_cast<std::size_t>(Line)].CutRemark.c_str());
+}
+
+// The full name or the full remark, whichever was cut and is under the mouse.
+void TModList::MouseHover(int x, int y)
+{
+	const int Line = GetLineAt(x, y);
+	if (Line == -1)
+		return;
+	const TRow &Row = Rows[static_cast<std::size_t>(Line)];
+	if (x >= SkinProperties().ListBox.TextMargin + TextWidth / 2) {
+		if (Row.CutRemark != Row.Remark)
+			Interaction().SetMouseOverText(Row.Remark.c_str());
+	} else if (!std::string_view(GetLine(Line)).ends_with(Row.Name)) {
+		Interaction().SetMouseOverText(Row.Name.c_str());
+	}
+}
+
+TModsDialog::TModsDialog()
+{
+	const TFont &Font = SkinProperties().Dialog.TextFont;
+	const int LineHeight = ModsLineHeight();
+	const int ListHeight = ModsListHeight(ModsLines);
+	const int RowsY = ListHeight + 20;
+	const int StateY = RowsY + ROW_STATE * LineHeight + 2;
+	const int StateHeight = ModsListHeight(ModsStateLines);
+	const int KeysY = StateY + StateHeight + 4;
+	const int KeysHeight = ModsListHeight(ModsKeyLines);
+	const int ButtonsY = KeysY + KeysHeight + 11;
+	TurnButton = new TTextButton(0, 0, "Turn on", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_MODS_TURN), nullptr);
+	TComponent::SetSize(ModsWidth, ButtonsY + (std::max)(TurnButton->Height, 22));
+	ListBox = new TModList(TCallback(this, EVENT_LIST_SELECTED));
+	InsertChild(ListBox);
+	SetChildArea(ListBox, TRect(0, 0, 0, ListHeight));
+	TSeparator *Separator = new TSeparator(true);
+	InsertChild(Separator);
+	SetChildArea(Separator, TRect(0, ListHeight + 10, 0, 2));
+	EmptyLabel = new TLabel(0, 0, ModsWidth, ButtonsY - RowsY, Font, "", false);
+	InsertChild(EmptyLabel); // before the others: it lies behind them, and the mouse reaches them
+	SetChildPosition(EmptyLabel, 0, RowsY);
+	const std::array<const char *, ROWS> RowNames{"Name:", "Version:", "Author:", "Rights:", "State:", "Keys:"};
+	TFont RightsFont = Font;
+	RightsFont.Color = SkinProperties().HotkeyDialogAutoSendColor;
+	for (int Row = 0; Row < ROWS; Row++) {
+		const auto Index = static_cast<std::size_t>(Row);
+		const int BoxY = Row == ROW_STATE ? StateY : KeysY;
+		const int y = Row >= ROW_STATE ? BoxY + SkinProperties().ListBox.TextMargin : RowsY + Row * LineHeight;
+		Names[Index] = new TLabel(0, 0, ModsValueX, LineHeight, Font, RowNames[Index], false);
+		InsertChild(Names[Index]);
+		SetChildPosition(Names[Index], 0, y);
+		if (Row >= ROW_STATE)
+			continue;
+		Values[Index] = new TLabel(0, 0, ModsWidth - ModsValueX, LineHeight, Row == ROW_RIGHTS ? RightsFont : Font, "", false);
+		InsertChild(Values[Index]);
+		SetChildPosition(Values[Index], ModsValueX, y);
+	}
+	StateBox = new TListBox(NoCallback, NoCallback);
+	KeyBox = new TListBox(NoCallback, NoCallback);
+	ShowBoxes(true);
+	SetChildArea(StateBox, TRect(ModsValueX, StateY, 0, StateHeight));
+	SetChildArea(KeyBox, TRect(ModsValueX, KeysY, 0, KeysHeight));
+	InsertChild(TurnButton);
+	SetChildPosition(TurnButton, 0, ButtonsY);
+	ReloadButton = new TTextButton(0, 0, "Reload", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_MODS_RELOAD), nullptr);
+	InsertChild(ReloadButton);
+	SetChildPosition(ReloadButton, TurnButton->Width + 8, ButtonsY);
+	Developer = NewOptionCheckBox("Developer mode", patella::buildconfig::OptionModDeveloper);
+	if (Developer != nullptr) {
+		InsertChild(Developer);
+		SetChildArea(Developer, TRect(2 * (TurnButton->Width + 8), ButtonsY, 0, 22));
+		Developer->SetChecked(Preferences().GetModDeveloper());
+	}
+	Read();
+	if (!Infos.empty()) {
+		ListBox->SetSelection(0);
+		HandleEvent(EVENT_LIST_SELECTED);
+	}
+	Arrange();
+}
+
+// The tooltip may be a text of this page.
+TModsDialog::~TModsDialog()
+{
+	Interaction().SetMouseOverText(nullptr);
+	ShowBoxes(true); // it deletes its children
+}
+
+void TModsDialog::ShowBoxes(bool Shown)
+{
+	if (Shown == (KeyBox->GetParent() != nullptr))
+		return;
+	for (TListBox *Box : {StateBox, KeyBox}) {
+		if (Shown)
+			InsertChild(Box);
+		else
+			RemoveChild(Box);
+	}
+}
+
+// Between two looks nothing is read: a look goes through the mods' folders. Where that takes long, looks are rarer.
+void TModsDialog::Draw(int Surface, int x, int y)
+{
+	if (GetMilliseconds() - NextRead >= 0)
+		Read();
+	if (CanAgree())
+		(AskedOn ? ReloadButton : TurnButton)->SetEnabled(true);
+	TWindow::Draw(Surface, x, y);
+	if (!AskedFor.empty() && !AgreeFrom)
+		AgreeFrom = GetMilliseconds() + ModsAgreeMs;
+}
+
+void TModsDialog::Read()
+{
+	const int Begun = GetMilliseconds();
+	std::vector<patella::mods::TModInfo> Found = Mods().List();
+	for (patella::mods::TModInfo &Mod : Found)
+		if (Mod.Name.empty())
+			Mod.Name = "?"; // a folder whose name can't be shown
+	const int Now = GetMilliseconds();
+	NextRead = Now + (std::max)(ModsReadMs, 20 * (Now - Begun));
+	if (Found == Infos && !Infos.empty())
+		return;
+	Infos = std::move(Found);
+	ShowList();
+	ShowSelected();
+}
+
+// The selected mod's line may be another one now; where the mod is gone, none is selected.
+void TModsDialog::ShowList()
+{
+	ListBox->SetMods(Infos);
+	const auto Is = [this](const patella::mods::TModInfo &Mod) { return Mod.Id == SelectedId && Mod.Name == SelectedName; };
+	auto Place = std::ranges::find_if(Infos, Is);
+	if (Place == Infos.end() && !SelectedId.empty())
+		Place = std::ranges::find(Infos, SelectedId, &patella::mods::TModInfo::Id);
+	ListBox->Selected = Place == Infos.end() ? -1 : static_cast<int>(Place - Infos.begin());
+	if (Place == Infos.end())
+		SelectedId.clear();
+	SelectedName = Place == Infos.end() ? std::string() : Place->Name;
+}
+
+const patella::mods::TModInfo *TModsDialog::GetSelected() const
+{
+	const int Selected = ListBox->GetSelection();
+	return Selected == -1 ? nullptr : &Infos[static_cast<std::size_t>(Selected)];
+}
+
+// Whether the question stands for exactly what the mod asks for now, on the same button. A running mod's is not the button that
+// turns it off: when the mod ends meanwhile, that one must not become "Agree and turn on" under the player's mouse.
+bool TModsDialog::IsAsked(const patella::mods::TModInfo &Mod) const
+{
+	return !AskedFor.empty() && AskedFor == Mod.NewPermissions && AskedOn == Mod.On;
+}
+
+// Whether the player had the time to read the question.
+bool TModsDialog::CanAgree() const
+{
+	return !AskedFor.empty() && AgreeFrom && GetMilliseconds() - *AgreeFrom >= 0;
+}
+
+void TModsDialog::SetRow(int Row, const std::string &Text)
+{
+	Values[static_cast<std::size_t>(Row)]->SetText(OneLine(Text).c_str(), true);
+}
+
+void TModsDialog::ShowSelected()
+{
+	Interaction().SetMouseOverText(nullptr); // it may be a text that goes now
+	const patella::mods::TModInfo *Mod = GetSelected();
+	const bool IsEmpty = Infos.empty();
+	const std::array<const char *, ROWS> RowNames{"Name:", "Version:", "Author:", "Rights:", "State:", "Keys:"};
+	for (std::size_t Row = 0; Row < Names.size(); Row++)
+		Names[Row]->SetText(IsEmpty ? "" : RowNames[Row], false);
+	std::string Empty;
+	if (IsEmpty) {
+		Empty = "There are no mods. Put mods into";
+		for (const std::string &Line : Wrap(Mods().Folder(), EmptyLabel->Font, EmptyLabel->Width))
+			Empty += "\n" + Line;
+	}
+	EmptyLabel->SetText(Empty.c_str(), false);
+	ShowBoxes(!IsEmpty);
+	SetRow(ROW_NAME, Mod == nullptr ? "" : Mod->Name);
+	SetRow(ROW_VERSION, Mod == nullptr ? "" : Mod->Version);
+	SetRow(ROW_AUTHOR, Mod == nullptr ? "" : Mod->Author);
+	SetRow(ROW_RIGHTS, Mod == nullptr ? "" : RightsText(*Mod));
+	std::vector<std::string> KeyLines;
+	const std::string Keys = Mod == nullptr ? std::string() : Mod->Keys;
+	for (std::size_t Begin = 0; Begin < Keys.size();) {
+		const std::size_t End = (std::min)(Keys.find('\n', Begin), Keys.size());
+		KeyLines.push_back(OneLine(Keys.substr(Begin, End - Begin)));
+		Begin = End + 1;
+	}
+	SetLines(KeyBox, KeyLines);
+
+	const bool HasId = Mod != nullptr && !Mod->Id.empty();
+	const bool IsNew = HasId && Mod->CanTurnOn && !Mod->NewPermissions.empty(); // the player must agree to something
+	const bool Asks = IsNew && IsAsked(*Mod);
+	if (!Asks)
+		AskedFor.clear();
+	const std::string State = Asks ? "Do you agree to these rights?" : (Mod == nullptr ? "" : Mod->State);
+	SetLines(StateBox, Wrap(OneLine(State), SkinProperties().ListBox.Font, StateBox->TextWidth));
+	const char *Agree = "Agree and turn on";
+	const bool MayClick = !Asks || CanAgree(); // else Draw enables the button that asks
+	TurnButton->SetText(HasId && Mod->On ? "Turn off" : (Asks ? Agree : "Turn on"));
+	TurnButton->SetEnabled(HasId && (Mod->On || (Mod->CanTurnOn && MayClick)));
+	const bool IsUpdate = IsNew && Mod->On; // its old version runs
+	ReloadButton->SetText(IsUpdate ? (Asks ? Agree : "New version") : "Reload");
+	ReloadButton->SetEnabled((IsUpdate && MayClick) || (!IsUpdate && HasId && Mod->On && Mod->CanTurnOn && Session().GetConnectionState() == CONNECTION_IN_GAME));
+}
+
+void TModsDialog::KeyPress(int Key)
+{
+	if ((Key == KEY_UP || Key == KEY_DOWN) && !Infos.empty())
+		ListBox->KeyPress(Key);
+}
+
+// The first click of two agrees to nothing: only what the player has seen since then, for a while, can be agreed to. That click
+// alone brings "Agree and turn on" under the mouse, never a mod that changes meanwhile.
+void TModsDialog::HandleEvent(int Event)
+{
+	const patella::mods::TModInfo *Mod = GetSelected();
+	switch (Event) {
+	case 1:
+	case EVENT_CANCEL:
+		Interaction().SetActionState(ACTIONSTATE_NONE);
+		if (Interaction().PeekMessageType() != MESSAGE_OPTIONS_DIALOG)
+			Preferences().SavePreferences(Talk());
+		break;
+	case EVENT_LIST_SELECTED:
+		if (Mod == nullptr)
+			return;
+		SelectedId = Mod->Id;
+		SelectedName = Mod->Name;
+		AskedFor.clear();
+		StateBox->ScrollBar->Range->SetValue(0);
+		KeyBox->ScrollBar->Range->SetValue(0);
+		ShowSelected();
+		break;
+	case EVENT_MODS_TURN:
+	case EVENT_MODS_RELOAD: {
+		if (Mod == nullptr || Mod->Id.empty())
+			return;
+		const std::string Id = Mod->Id;
+		if (Event == EVENT_MODS_TURN && Mod->On) {
+			Mods().SetOn(Id, false);
+		} else if (!Mod->CanTurnOn) {
+			return;
+		} else if (!Mod->NewPermissions.empty() && !IsAsked(*Mod)) {
+			AskedFor = Mod->NewPermissions;
+			AskedOn = Mod->On;
+			AgreeFrom.reset();
+			ShowSelected();
+			return;
+		} else if (!Mod->NewPermissions.empty() && !CanAgree()) {
+			return;
+		} else if (Event == EVENT_MODS_TURN || !Mod->NewPermissions.empty()) {
+			Mods().SetOn(Id, true);
+		} else {
+			Mods().Reload(Id);
+		}
+		AskedFor.clear();
+		ShowSelected();
+		NextRead = GetMilliseconds(); // in the next picture, when the mods have had their turn
+		break;
+	}
+	default:
+		TERROR1("unknown event", Event);
+	}
+}
+
+// A click may have changed the check box.
+bool TModsDialog::LeftButtonUp(int x, int y, int Flags)
+{
+	const bool Result = TWindow::LeftButtonUp(x, y, Flags);
+	if (Developer != nullptr && Developer->IsChecked() != Preferences().GetModDeveloper())
+		Preferences().SetModDeveloper(Developer->IsChecked());
 	return Result;
 }
 // NOLINTEND(cppcoreguidelines-owning-memory,cppcoreguidelines-pro-type-vararg)

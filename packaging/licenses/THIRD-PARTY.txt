@@ -6,6 +6,8 @@ Built into the client:
   Vulkan-Headers (Apache-2.0 or MIT)                licenses/Vulkan-Headers.txt, licenses/Vulkan-Headers-MIT.txt
   Vulkan Memory Allocator (MIT)                     licenses/VulkanMemoryAllocator.txt
   vk-bootstrap (MIT)                                licenses/vk-bootstrap.txt
+  Luau 0.751 (MIT)                                  licenses/Luau.txt
+  Lua 5.1, parts of it in Luau (MIT)                licenses/Lua.txt
   Henry Spencer's regexp (altered)                  licenses/regexp.txt
 
 Windows package only, next to the client:

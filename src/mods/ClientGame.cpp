@@ -1,0 +1,729 @@
+// ClientGame.cpp: the mods' side of the client: the game as the mods see it (IModGame) over the client's classes, the
+// player's choice (THostSettings) over Preferences(), and the one IMods. Nothing here knows Luau.
+//
+// The client's text is Windows-1252, the mods' UTF-8. Most of the client's functions throw for an argument that is out of
+// their range or outside the game, so everything is checked before they are called. An action may end the connection and with
+// it the game (a send that fails calls LeaveGame): the send is always the last thing it does.
+
+#include "ClientVersion.h"
+#include "Communication.h"
+#include "ConsoleWindow.h"
+#include "Creatures.h"
+#include "GUI.h"
+#include "Inventory.h"
+#include "MainWindow.h"
+#include "Map.h"
+#include "MapWindow.h"
+#include "Objects.h"
+#include "Preferences.h"
+#include "Status.h"
+#include "Talk.h"
+#include "Utils.h"
+#include "common.h"
+#include "mods/Host.h"
+#include "mods/ModGame.h"
+#include "mods/Mods.h"
+#include "platform/KeyInput.h"
+#include "platform/Process.h"
+#include "sysinc.h"
+#include "types/Cp1252.h"
+
+#include <SDL3/SDL_properties.h>
+#include <SDL3/SDL_thread.h>
+
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+namespace patella::mods {
+
+namespace {
+
+// Host.h's words are for numbers, since it can't include Talk.h.
+static_assert(TalkWord(TALK_SAY) == "say" && TalkWord(TALK_WHISPER) == "whisper" && TalkWord(TALK_YELL) == "yell");
+static_assert(TalkWord(TALK_PRIVATE_MESSAGE) == "private");
+static_assert(TalkWord(TALK_CHANNEL_CALL) == "channel" && TalkWord(TALK_ORANGE_CHANNELCALL) == "channel" && TalkWord(TALK_CHANNEL_MESSAGE) == "channel");
+static_assert(TalkWord(TALK_GAMEMASTER_REQUEST) == "gamemaster" && TalkWord(TALK_GAMEMASTER_ANSWER) == "gamemaster");
+static_assert(TalkWord(TALK_PLAYER_ANSWER) == "gamemaster" && TalkWord(TALK_GAMEMASTER_BROADCAST) == "gamemaster");
+static_assert(TalkWord(TALK_GAMEMASTER_CHANNELCALL) == "gamemaster" && TalkWord(TALK_GAMEMASTER_MESSAGE) == "gamemaster");
+static_assert(TalkWord(TALK_ANONYMOUS_BROADCAST) == "gamemaster" && TalkWord(TALK_ANONYMOUS_CHANNELCALL) == "gamemaster");
+static_assert(TalkWord(TALK_ANONYMOUS_MESSAGE) == "gamemaster");
+static_assert(TalkWord(TALK_ANIMAL_LOW) == "monster" && TalkWord(TALK_ANIMAL_LOUD) == "monster");
+static_assert(TalkWord(TALK_NPC_TO) == "npc" && TalkWord(TALK_NPC_FROM) == "npc");
+static_assert(TalkWord(TALK_NONE).empty() && TalkWord(TALK_ADMIN_MESSAGE).empty() && TalkWord(TALK_MODS).empty());
+static_assert(TextWord(TALK_ADMIN_MESSAGE) == "admin" && TextWord(TALK_EVENT_MESSAGE) == "event");
+static_assert(TextWord(TALK_EVENT_STATUS_MESSAGE) == "eventStatus" && TextWord(TALK_STATUS_MESSAGE) == "status");
+static_assert(TextWord(TALK_INFO_MESSAGE) == "info" && TextWord(TALK_STATUS_ONLY_MESSAGE) == "statusOnly");
+static_assert(TextWord(TALK_BLUE_CONSOLE_MESSAGE) == "blue" && TextWord(TALK_RED_CONSOLE_MESSAGE) == "red");
+static_assert(TextWord(TALK_SAY).empty() && TextWord(TALK_MODS).empty());
+
+// KeyName.cpp makes its codes of platform/KeyInput.h's.
+static_assert(KEY_CONTROL == platform::KeyFlagControl && KEY_SHIFT == platform::KeyFlagShift);
+static_assert(KEY_F1 == platform::KeyCodeF1 && KEY_F12 == platform::KeyCodeF12 && KEY_F12 - KEY_F1 == 11);
+static_assert((KEY_CODE_MASK & (KEY_SHIFT | KEY_CONTROL | KEY_ALT)) == 0 && KEY_F12 <= KEY_CODE_MASK);
+
+static_assert(WordCount(SkillWords) == static_cast<std::size_t>(SKILLS));
+static_assert(WordCount(SlotWords) == static_cast<std::size_t>(BODY_POSITIONS));
+
+constexpr int ViewX = 7; // fields to each side of the player, as IsOpponent's
+constexpr int ViewY = 5;
+constexpr std::size_t MaxText = 255;   // the edit line's
+constexpr std::size_t MaxName = 29;    // of a player
+constexpr int LinesInASecond = 100;    // of all mods together
+constexpr int LinesInASecondKept = 10; // of these, for errors: a mod that prints all the time can't hide its own
+constexpr std::int64_t DeepStackBytes = std::int64_t{8} << 20;
+
+const char *const DialogIsOpen = "a dialog is open";
+const char *const NotInGame = "there is no character in the game";
+const char *const OutOfView = "this place is not in view on your floor";
+const char *const NoSuchItem = "there is no item with this number";
+const char *const ButtonIsHeld = "a mouse button is held";
+const char *const TooManyLines = "[Mods] the mods write too many lines: some are left out";
+
+// ---- Reading ----
+
+const TCreature *PlayerCreature()
+{
+	const uint32 Id = ::PlayerState().GetID();
+	return Id == 0 ? nullptr : ::Creatures().GetCreature(Id);
+}
+
+bool IsInGame()
+{
+	return ::Session().GetConnectionState() == CONNECTION_IN_GAME && PlayerCreature() != nullptr;
+}
+
+TPosition PlayerPosition() // the server's: not the step that it hasn't confirmed
+{
+	TPosition Result;
+	::Map().GetPosition(&Result.X, &Result.Y, &Result.Z);
+	return Result;
+}
+
+// The field of the map's grid, for a place on the player's floor that is in view.
+struct TField {
+	int X, Y, Level;
+};
+
+std::optional<TField> FieldInView(TPosition Position)
+{
+	const TPosition Player = PlayerPosition();
+	// No difference of the two before the check: the mod's numbers may be any.
+	if (Position.Z != Player.Z || !In(Position.X, Player.X - ViewX, Player.X + ViewX) || !In(Position.Y, Player.Y - ViewY, Player.Y + ViewY))
+		return std::nullopt;
+	int X = Position.X, Y = Position.Y, Level = Position.Z;
+	::Map().WorldToMap(&X, &Y, &Level);
+	return TField{X, Y, Level};
+}
+
+TItem ItemView(const TObject &Object)
+{
+	const bool IsPile = ::ObjectTypes().IsObjectType(Object.Type) && ::ObjectTypes().GetObjectFlag(Object.Type, CUMULATIVE);
+	return {Object.Type, IsPile ? (std::max)(Object.Data, 1) : 1};
+}
+
+TCreatureView CreatureView(const TCreature &Creature)
+{
+	TCreatureView View;
+	View.Id = Creature.CreatureID;
+	View.Name = text::Cp1252ToUtf8(Creature.Name.Chars);
+	View.HealthPercent = Creature.Health;
+	View.Position = {Creature.RealX, Creature.RealY, Creature.RealZ};
+	View.Outfit = Creature.OutfitType;
+	View.Skull = Creature.PKFlag;
+	View.Speed = Creature.Speed;
+	View.IsPlayer = patella::TCreatures::IsPlayer(Creature.CreatureID);
+	return View;
+}
+
+// A creature that a mod may know: the Battle window's.
+const TCreature *FindOpponent(std::uint32_t Id)
+{
+	std::vector<const TCreature *> Opponents;
+	::Creatures().ListOpponents(Opponents);
+	const auto Found = std::ranges::find(Opponents, Id, [](const TCreature *Creature) { return Creature->CreatureID; });
+	return Found == Opponents.end() ? nullptr : *Found;
+}
+
+std::optional<TCreatureView> OpponentView(std::uint32_t Id)
+{
+	const TCreature *Creature = Id == 0 ? nullptr : FindOpponent(Id);
+	if (Creature == nullptr) return std::nullopt;
+	return CreatureView(*Creature);
+}
+
+// An item of the player's with its place, as TInteraction::SetUseObject takes it.
+struct TPlace {
+	TObject Object;
+	int Index, X, Y, Z;
+};
+
+std::optional<TPlace> FindItem(int ItemId)
+{
+	for (int Slot = 1; Slot <= BODY_POSITIONS; ++Slot)
+		if (const TObject &Object = *::Inventory().GetBodyObject(Slot); Object.Type == ItemId)
+			return TPlace{Object, 0, POSITION_NOT_ON_MAP, Slot, 0};
+	for (int Container = 0; Container < OPEN_CONTAINERS; ++Container) {
+		if (!::Inventory().IsContainerOpen(Container)) continue;
+		for (int Index = 0; Index < ::Inventory().GetContainerObjectCount(Container); ++Index)
+			if (const TObject Object = ::Inventory().GetContainerContent(Container, Index); Object.Type == ItemId)
+				return TPlace{Object, Index, POSITION_NOT_ON_MAP, Container + POSITION_CONTAINER_BASE, Index};
+	}
+	return std::nullopt;
+}
+
+// ---- Actions ----
+
+// Why no action is possible now; nullptr where one is.
+const char *Obstacle()
+{
+	if (!IsInGame()) return NotInGame;
+	if (::GUI().ModalWindow != nullptr) return DialogIsOpen;
+	return nullptr;
+}
+
+bool IsControl(char Char)
+{
+	const auto Code = static_cast<unsigned char>(Char);
+	return Code < 0x20 || Code == 0x7F;
+}
+
+// Tibia.dat's item, and no creature.
+bool IsItem(int ItemId)
+{
+	return ItemId > CREATURE && ::ObjectTypes().IsObjectType(ItemId);
+}
+
+// What the client sends for an item without its place: the count or the liquid, as the hotkey dialog stores it.
+int ItemData(int ItemId)
+{
+	const std::optional<TPlace> Place = FindItem(ItemId);
+	return Place ? Place->Object.Data : 0;
+}
+
+class TClientGame final : public IModGame {
+public:
+	// Before each pass: what is asked for once in each game.
+	void NoteGame()
+	{
+		if (!IsInGame()) {
+			GameWorld.reset();
+			ToldOfLines = false;
+		} else if (!GameWorld) {
+			GameWorld = CharacterWorld();
+		}
+	}
+
+	bool InGame() override { return IsInGame(); }
+	bool Ready() override { return IsInGame() && ::PlayerState().HasStatsAndSkills(); }
+
+	// The one noted: the character list names the next character while a logout is still to be granted.
+	std::string World() override { return GameWorld ? *GameWorld : CharacterWorld(); }
+
+	int Version() override { return ::Preferences().GetClientVersion(); }
+
+	bool Has(std::string_view Feature) override
+	{
+		const int Client = Version();
+		if (Feature == "soul") return HasSoulPoints(Client);
+		if (Feature == "stamina") return HasStamina(Client);
+		if (Feature == "itemHotkeys") return HasObjectHotkeys(Client);
+		if (Feature == "quests") return HasQuestLog(Client);
+		if (Feature == "npcTrade") return HasNpcTrade(Client);
+		return Feature == "addons" && HasAddons(Client);
+	}
+
+	TPlayerView Player() override
+	{
+		TPlayerView View;
+		const TCreature *Creature = PlayerCreature();
+		if (!IsInGame() || Creature == nullptr) return View;
+		const TPlayerState &State = ::PlayerState();
+		View.Id = Creature->CreatureID;
+		View.Name = text::Cp1252ToUtf8(Creature->Name.Chars);
+		View.Level = State.GetLevel();
+		View.LevelPercent = State.GetLevelProgress();
+		View.Experience = static_cast<std::uint32_t>(State.GetExperience()); // the client keeps the packet's 32 bits in an int
+		View.Health = State.GetHealth();
+		View.MaxHealth = State.GetMaxHealth();
+		View.Mana = State.GetMana();
+		View.MaxMana = State.GetMaxMana();
+		View.MagicLevel = State.GetMagicLevel();
+		View.MagicLevelPercent = State.GetMagicLevelProgress();
+		View.Capacity = State.GetCapacity();
+		if (HasSoulPoints(Version())) View.Soul = State.GetSoul();
+		if (HasStamina(Version())) View.Stamina = State.GetStamina();
+		View.Position = PlayerPosition();
+		View.Target = OpponentView(::Creatures().GetAttackID());
+		View.Following = OpponentView(::Creatures().GetFollowID());
+		for (int Skill = 0; Skill < SKILLS; ++Skill)
+			View.Skills[static_cast<std::size_t>(Skill)] = {State.GetSkillValue(Skill), State.GetSkillProgress(Skill)};
+		View.Conditions = {State.IsPoisoned(), State.IsBurning(), State.IsElectrified(), State.IsDrunk(), State.IsManaShielded(),
+			State.IsParalyzed(), State.IsHasted(), State.IsInFight(), State.IsDrowning(), State.IsFreezing(), State.IsDazzled(),
+			State.IsCursed(), State.IsStrengthened(), State.IsPZBlocked(), State.IsInPZ()};
+		for (int Slot = 1; Slot <= BODY_POSITIONS; ++Slot)
+			if (const TObject &Object = *::Inventory().GetBodyObject(Slot); Object.Type != 0)
+				View.Equipment[static_cast<std::size_t>(Slot) - 1] = ItemView(Object);
+		return View;
+	}
+
+	std::vector<TCreatureView> Creatures() override
+	{
+		if (!IsInGame()) return {};
+		std::vector<const TCreature *> Opponents;
+		::Creatures().ListOpponents(Opponents);
+		std::vector<TCreatureView> Views;
+		Views.reserve(Opponents.size());
+		for (const TCreature *Creature : Opponents) Views.push_back(CreatureView(*Creature));
+		return Views;
+	}
+
+	std::vector<TContainerView> Containers() override
+	{
+		std::vector<TContainerView> Views;
+		if (!IsInGame()) return Views;
+		for (int Container = 0; Container < OPEN_CONTAINERS; ++Container) {
+			if (!::Inventory().IsContainerOpen(Container)) continue;
+			TContainerView View;
+			View.Number = Container;
+			View.Name = text::Cp1252ToUtf8(::Inventory().GetContainerName(Container));
+			View.Capacity = ::Inventory().GetContainerCapacity(Container);
+			for (int Index = 0; Index < ::Inventory().GetContainerObjectCount(Container); ++Index)
+				View.Items.push_back(ItemView(::Inventory().GetContainerContent(Container, Index)));
+			Views.push_back(std::move(View));
+		}
+		return Views;
+	}
+
+	std::optional<std::vector<TItem>> Tile(TPosition Position) override
+	{
+		if (!IsInGame()) return std::nullopt;
+		const std::optional<TField> Field = FieldInView(Position);
+		if (!Field) return std::nullopt;
+		std::vector<TItem> Items;
+		for (int Index = 0; Index < OBJECTS_PER_POINT; ++Index) {
+			const TObject Object = ::Map().GetMapObject(Field->X, Field->Y, Field->Level, Index); // GetFirstObject's place is the client's
+			if (Object.Type == 0) break;
+			if (Object.Type != CREATURE) Items.push_back(ItemView(Object));
+		}
+		return Items;
+	}
+
+	// Asked at each press: the player may have given an F-key something since.
+	bool KeyTaken(int Code) override
+	{
+		if ((Code & KEY_SHIFT) == 0) { // with it the client has no keys of its own, only those without it
+			if (::GUI().HasHotkey(Code)) return true;
+			for (const char Letter : {'A', 'C', 'V', 'X'}) // the edit line's
+				if (Code == (KEY_CONTROL | Letter)) return true;
+		}
+		const int Key = Code & KEY_CODE_MASK;
+		if (!In(Key, KEY_F1, KEY_F12)) return false;
+		// As TConsoleWindow::KeyPress numbers them.
+		int Number = Key - KEY_F1;
+		if ((Code & KEY_SHIFT) != 0)
+			Number += 12;
+		else if ((Code & KEY_CONTROL) != 0)
+			Number += 24;
+		bool AutoSend = false;
+		if (const char *Text = ::Preferences().GetHotkey(Number, &AutoSend); Text != nullptr && *Text != 0) return true;
+		if (!HasObjectHotkeys(Version())) return false;
+		int Type = 0, Data = 0, UseMode = 0;
+		::Preferences().GetHotkeyObject(Number, &Type, &Data, &UseMode);
+		return Type != 0;
+	}
+
+	void Print(std::string_view Text, bool IsError) override
+	{
+		TConsoleWindow *Console = ConsoleForLine(IsError);
+		if (Console != nullptr && Console->AddModsLine(ConsoleLine(Text).c_str(), IsError)) ++Lines;
+	}
+
+	// Into the first tab alone: AddConsoleText would write into others and ask the ignore list.
+	void ShowLine(std::string_view Text) override
+	{
+		if (ConsoleForLine(false) == nullptr || ::Talk().DefaultTextBuffer == nullptr) return;
+		++Lines;
+		::Talk().AddTextBufferLine(::Talk().DefaultTextBuffer, 0, ConsoleLine(Text).c_str(), TALK_BLUE_CONSOLE_MESSAGE, nullptr, 0);
+	}
+
+	std::string Say(std::string_view Text, std::string_view Kind, std::string_view To) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		std::string Line = text::Utf8ToCp1252(Text);
+		if (Line.size() > MaxText) return "the text is longer than 255 characters";
+		if (std::ranges::any_of(Line, IsControl)) return "the text has a line break or another control character";
+		if (Line.find_first_not_of(' ') == std::string::npos) return "the text is empty";
+		if (::Session().HoldsAccountData(Line.c_str())) {
+			::Interaction().AddMessage(MESSAGE_ACCOUNT_DATA_WARNING, reinterpret_cast<std::intptr_t>("Account Data Warning"), 0);
+			return "the text has your account number or password in it";
+		}
+		if (HasLinkMasking(Version())) ::Interaction().MaskLinks(Line.data());
+		Line.erase(0, Line.find_first_not_of(' ')); // as ParseInput sends it
+		if (Kind == "private") return SayTo(text::Utf8ToCp1252(To), Line);
+		if (Kind == "channel") return SayInChannel(To, Line);
+		if (Kind == "npc") {
+			if (!UsesTalkModes860(Version())) return "this version has no talk of its own for NPCs: use \"say\"";
+			::Talk().AddChannelNotice(PlayerCreature()->Name, Line.c_str(), TALK_NPC_TO, nullptr, TALK_NPC_CHANNEL);
+			::Communication().SendTalk(TALK_NPC_TO, Line.c_str());
+			return {};
+		}
+		const int Mode = Kind == "say" ? TALK_SAY : (Kind == "whisper" ? TALK_WHISPER : (Kind == "yell" ? TALK_YELL : TALK_NONE));
+		if (Mode == TALK_NONE) return "there is no such kind of talk";
+		::Communication().SendTalk(Mode, Line.c_str());
+		return {};
+	}
+
+	// As a click on the map (TMapWindow::LeftButtonUp).
+	std::string WalkTo(TPosition Position) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		if (!FieldInView(Position)) return OutOfView;
+		switch (::PlayerState().SetDestination(Position.X, Position.Y, Position.Z, true, false)) {
+		case 1: ::Communication().SendWalk(); return {};
+		case 2: ::Communication().SendStopWalk(); return {};
+		default: break;
+		}
+		// Nothing to send: the player is there, the walk waits for a step to be confirmed, the client has ignored the field without
+		// a word, or there is no way, which it has already said on its status line.
+		TPosition Player;
+		::PlayerState().GetPosition(&Player.X, &Player.Y, &Player.Z);
+		if (Player == Position || ::PlayerState().IsOnTheWayTo(Position.X, Position.Y, Position.Z)) return {};
+		if (::PlayerState().IsBeyondStep(Position.X, Position.Y, Position.Z)) return "a step is not over yet: try again";
+		return "there is no way";
+	}
+
+	std::string Turn(std::string_view Direction) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		if (Direction == "north")
+			::Communication().SendTurnNorth();
+		else if (Direction == "east")
+			::Communication().SendTurnEast();
+		else if (Direction == "south")
+			::Communication().SendTurnSouth();
+		else if (Direction == "west")
+			::Communication().SendTurnWest();
+		else
+			return "there is no such direction";
+		return {};
+	}
+
+	// As the key Escape (TMainWindow::HandleEvent).
+	std::string Stop() override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		::PlayerState().ClearSteps();
+		::Creatures().SetAttackID(0);
+		::Communication().SendStopAttackAndWalk();
+		return {};
+	}
+
+	std::string Attack(std::uint32_t Id) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		if (FindOpponent(Id) == nullptr) return "there is no such creature in view";
+		if (::Creatures().GetAttackID() == Id) return {}; // a second time would end the attack
+		::Creatures().SetAttackID(Id);
+		::Communication().SendAttack(Id);
+		return {};
+	}
+
+	std::string Follow(std::uint32_t Id) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		if (FindOpponent(Id) == nullptr) return "there is no such creature in view";
+		if (::Creatures().GetFollowID() == Id) return {};
+		::Creatures().SetFollowID(Id);
+		::Communication().SendFollow(Id);
+		return {};
+	}
+
+	// As a click on the map (TMapWindow::RightButtonUp), which shows nothing of a dark field either.
+	std::string Look(TPosition Position) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		const std::optional<TField> Field = FieldInView(Position);
+		if (!Field) return OutOfView;
+		const TPosition Player = PlayerPosition();
+		const bool IsBeside = In(Position.X - Player.X, -1, 1) && In(Position.Y - Player.Y, -1, 1);
+		const TMapFrame *Frame = ::GUI().MainWindow->MapFrame;
+		if (!IsBeside && Frame != nullptr && Frame->MapWindow->Light[static_cast<std::size_t>(Field->X)][static_cast<std::size_t>(Field->Y)].R == 0)
+			return "this place is too dark";
+		int Index = 0;
+		const TObject Object = ::Map().GetTopLookObject(Field->X, Field->Y, Field->Level, Index);
+		if (Object.Type == 0) return "there is nothing to look at";
+		::Communication().SendLook(Position.X, Position.Y, Position.Z, Object.Type, Index);
+		return {};
+	}
+
+	// As an object hotkey of 8.00, which may name an item that isn't in view: the server knows whether the player has it.
+	std::string UseItem(int ItemId, std::string_view On) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		if (!HasObjectHotkeys(Version())) return "this version can't use an item by key";
+		if (!IsItem(ItemId)) return NoSuchItem;
+		const bool NeedsTarget = ::ObjectTypes().GetObjectFlag(ItemId, MULTIUSE);
+		int UseMode = HOTKEY_USE_CROSSHAIRS; // of no use for an item that needs no target
+		if (On.empty()) {
+			if (NeedsTarget) return "this item needs a target: use act.useOn or act.crosshair";
+		} else {
+			if (!NeedsTarget) return "this item can't be used on a creature";
+			if (On == "self")
+				UseMode = HOTKEY_USE_YOURSELF;
+			else if (On != "target")
+				return "an item can only be used on \"self\" or \"target\"";
+			else if (::Creatures().GetAttackID() == 0)
+				return "you attack nobody";
+			else
+				UseMode = HOTKEY_USE_TARGET;
+		}
+		UseObjectWithoutPlace(ItemId, ItemData(ItemId), UseMode);
+		return {};
+	}
+
+	std::string Crosshair(int ItemId) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		if (!IsItem(ItemId)) return NoSuchItem;
+		if (!::ObjectTypes().GetObjectFlag(ItemId, MULTIUSE)) return "this item needs no target";
+		// Letting go of the button would use the item at once, wherever the mouse is. The left one may be down in every state:
+		// it went down in a dialog that a key has closed. The pending action knows it.
+		const int State = ::Interaction().GetActionState();
+		if (In(State, ACTIONSTATE_LEFT_BUTTON_DOWN, ACTIONSTATE_DRAGGING) || ::Interaction().GetPendingActionNumber() != 0
+			|| ::GUI().MainWindow->GetCapture() != nullptr)
+			return ButtonIsHeld;
+		if (State != ACTIONSTATE_NONE && State != ACTIONSTATE_USE_WITH) return "you are choosing something else with the mouse";
+		if (HasObjectHotkeys(Version())) {
+			::Interaction().SetUseObject(TObject{ItemId, ItemData(ItemId)}, 0, POSITION_NOT_ON_MAP, 0, 0);
+		} else {
+			const std::optional<TPlace> Place = FindItem(ItemId);
+			if (!Place) return "this item is not in your equipment or in an open container";
+			::Interaction().SetUseObject(Place->Object, Place->Index, Place->X, Place->Y, Place->Z);
+		}
+		// Not MESSAGE_USE_WITH, which would come later: a button may be down by then.
+		::Interaction().SetActionState(ACTIONSTATE_USE_WITH);
+		return {};
+	}
+
+	double Milliseconds() override
+	{
+		return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+	}
+
+	std::optional<std::string> CaughtException() override
+	{
+		try {
+			throw;
+		} catch (const TMyException &Error) {
+			return text::Cp1252ToUtf8(Error.GetMessage());
+		} catch (const TProgramError &Error) {
+			const char *Text = GetErrorText(static_cast<int>(Error.Code));
+			return Text == nullptr ? std::string("the client's error") : text::Cp1252ToUtf8(Text);
+		} catch (const char *Error) {
+			return Error == nullptr ? std::string("the client's error") : text::Cp1252ToUtf8(Error);
+		} catch (...) {
+			return std::nullopt;
+		}
+	}
+
+private:
+	double Second = 0; // when the count of Lines began
+	int Lines = 0;     // that were written in it
+	bool ToldOfLines = false;
+	std::optional<std::string> GameWorld; // while a character is in the game
+
+	static std::string CharacterWorld()
+	{
+		const int Character = ::Session().GetActiveCharacter();
+		if (!In(Character, 0, ::Session().GetAccountCharacters() - 1)) return {};
+		const char *Name = ::Session().GetCharacterWorld(Character);
+		return Name == nullptr ? std::string() : text::Cp1252ToUtf8(Name);
+	}
+
+	// The console, where it may have one more line in this second.
+	TConsoleWindow *ConsoleForLine(bool IsError)
+	{
+		TConsoleWindow *Console = ::GUI().MainWindow == nullptr ? nullptr : ::GUI().MainWindow->Console;
+		if (Console == nullptr) return nullptr;
+		const double Now = Milliseconds();
+		if (Now - Second >= 1000) {
+			Second = Now;
+			Lines = 0;
+		}
+		if (Lines < (IsError ? LinesInASecond : LinesInASecond - LinesInASecondKept)) return Console;
+		if (!IsError && !std::exchange(ToldOfLines, true) && Console->AddModsLine(TooManyLines, true)) ++Lines;
+		return nullptr;
+	}
+
+	static std::string ConsoleLine(std::string_view Text)
+	{
+		std::string Line = text::Utf8ToCp1252(Text);
+		std::ranges::replace_if(Line, IsControl, ' ');
+		if (Line.size() > MaxText) Line.resize(MaxText);
+		return Line;
+	}
+
+	static std::string SayTo(const std::string &Name, const std::string &Line)
+	{
+		if (Name.empty() || Name.size() > MaxName || std::ranges::any_of(Name, IsControl)) return "this is no player's name";
+		const TCreature *Player = PlayerCreature();
+		if (CompareStrings(Name.c_str(), Player->Name, -1) == 0) return "you can't send a message to yourself";
+		::Talk().AddChannelNotice(Player->Name, Line.c_str(), TALK_PRIVATE_MESSAGE, Name.c_str(), -1);
+		::Communication().SendTalk(TALK_PRIVATE_MESSAGE, Name.c_str(), Line.c_str());
+		return {};
+	}
+
+	static std::string SayInChannel(std::string_view To, const std::string &Line)
+	{
+		int Channel = -1;
+		const std::from_chars_result Read = std::from_chars(To.data(), To.data() + To.size(), Channel);
+		TTalkBuffer *Buffer = nullptr;
+		if (Read.ec == std::errc() && Read.ptr == To.data() + To.size() && Channel >= 0)
+			Buffer = ::Talk().GetTextBuffer(TALK_CHANNEL_CALL, nullptr, Channel);
+		if (Buffer == nullptr) return "this channel is not open";
+		if (!Buffer->CanWrite()) return "this channel is closed";
+		::Communication().SendTalk(TALK_CHANNEL_CALL, Channel, Line.c_str());
+		return {};
+	}
+};
+
+class TClientSettings final : public THostSettings {
+public:
+	bool Allowed() override { return ::Preferences().GetModsAllowed(); }
+	bool Developer() override { return ::Preferences().GetModDeveloper(); }
+	std::vector<std::string> Mods() override { return ::Preferences().GetMods(); }
+
+	void SetMods(const std::vector<std::string> &Entries) override
+	{
+		if (!::Preferences().SetMods(Entries)) throw std::runtime_error("Patella.ini can't hold this list of mods");
+		::Preferences().SavePreferences(::Talk());
+	}
+};
+
+// ---- The deep stack ----
+
+struct TDeepJob {
+	void (*Job)(void *);
+	void *Data;
+};
+
+int SDLCALL RunDeepJob(void *Data)
+{
+	const auto *Job = static_cast<const TDeepJob *>(Data);
+	Job->Job(Job->Data);
+	return 0;
+}
+
+// TDeepStack.
+bool RunOnDeepStack(void (*Job)(void *), void *Data)
+{
+	TDeepJob Work{Job, Data};
+	const SDL_PropertiesID Properties = SDL_CreateProperties();
+	if (Properties == 0) return false;
+	SDL_Thread *Thread = nullptr;
+	if (SDL_SetPointerProperty(Properties, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER, reinterpret_cast<void *>(RunDeepJob))
+		&& SDL_SetPointerProperty(Properties, SDL_PROP_THREAD_CREATE_USERDATA_POINTER, &Work)
+		&& SDL_SetStringProperty(Properties, SDL_PROP_THREAD_CREATE_NAME_STRING, "mods")
+		&& SDL_SetNumberProperty(Properties, SDL_PROP_THREAD_CREATE_STACKSIZE_NUMBER, DeepStackBytes))
+		Thread = SDL_CreateThreadWithProperties(Properties);
+	SDL_DestroyProperties(Properties);
+	if (Thread == nullptr) return false;
+	SDL_WaitThread(Thread, nullptr);
+	return true;
+}
+
+// ---- The one IMods ----
+
+// The host is made where it is first needed, so that a client whose developer forbade mods has nothing of it, and never by the
+// functions that only pass something on.
+class TClientMods final : public IMods {
+public:
+	void Update() override
+	{
+		THost *Used = MakeHost();
+		if (Used == nullptr) return;
+		try {
+			Game.NoteGame();
+		} catch (...) {
+			return; // no memory: the next pass tries again
+		}
+		Used->Update();
+	}
+	void Stop() override
+	{
+		if (Host) Host->Stop();
+	}
+	void Abandon() noexcept override
+	{
+		IsAbandoned = true;
+		if (Host) Host->Abandon();
+	}
+	bool TakeKey(int Code, bool Repeat) override { return Host && Host->TakeKey(Code, Repeat); }
+	void Talk(int Mode, const char *Speaker, int Level, int Channel, const char *Text) override
+	{
+		if (Host) Host->Talk(Mode, Speaker, Level, Channel, Text);
+	}
+	void ServerText(int Mode, const char *Text) override
+	{
+		if (Host) Host->ServerText(Mode, Text);
+	}
+	std::vector<TModInfo> List() override
+	{
+		THost *Used = MakeHost();
+		return Used == nullptr ? std::vector<TModInfo>() : Used->List();
+	}
+	std::string Folder() override
+	{
+		THost *Used = MakeHost();
+		return Used == nullptr ? std::string() : Used->Folder();
+	}
+	void SetOn(const std::string &Id, bool On) override
+	{
+		if (THost *Used = MakeHost()) Used->SetOn(Id, On);
+	}
+	void Reload(const std::string &Id) override
+	{
+		if (THost *Used = MakeHost()) Used->Reload(Id);
+	}
+
+private:
+	TClientGame Game;
+	TClientSettings Settings;
+	std::unique_ptr<THost> Host;
+	bool IsAbandoned = false;
+
+	THost *MakeHost()
+	{
+		if (Host || IsAbandoned) return Host.get();
+		try {
+			if (!Settings.Allowed()) return nullptr;
+			const std::filesystem::path Folder = platform::SystemFileSystem().SettingsFolder();
+			Host = std::make_unique<THost>(Game, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data"}, Settings);
+		} catch (...) {
+			return nullptr; // no memory: the next pass tries again
+		}
+		return Host.get();
+	}
+};
+
+} // namespace
+
+} // namespace patella::mods
+
+patella::mods::IMods &Mods()
+{
+	static patella::mods::TClientMods TheMods;
+	return TheMods;
+}

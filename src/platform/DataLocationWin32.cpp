@@ -47,6 +47,13 @@ std::filesystem::path ExecutableFolder()
 	}
 }
 
+std::string Shown(const std::filesystem::path &Folder)
+{
+	return text::WideToCp1252(Folder.native());
+}
+
+} // namespace
+
 std::vector<std::wstring> Arguments()
 {
 	std::vector<std::wstring> Result;
@@ -59,13 +66,6 @@ std::vector<std::wstring> Arguments()
 	::LocalFree(static_cast<HLOCAL>(List));
 	return Result;
 }
-
-std::string Shown(const std::filesystem::path &Folder)
-{
-	return text::WideToCp1252(Folder.native());
-}
-
-} // namespace
 
 void ConfigureDataFiles()
 {

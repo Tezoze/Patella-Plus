@@ -93,6 +93,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	// Param1 1 to buy, 0 to sell; the window closed (message 0x3e), the inventory its opening minimised is restored.
 	MESSAGE_NPC_TRADE_MENU = 0x44,
 	MESSAGE_NPC_TRADE_CLOSED = 0x45,
+	MESSAGE_MODS_DIALOG = 0x46, // Patella-Plus, not in the original: the Mods page
 };
 
 enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
@@ -210,6 +211,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_OPTIONS_GENERAL = 404,
 	EVENT_OPTIONS_MOTD = 406,
 	EVENT_OPTIONS_ADVANCED = 407,
+	EVENT_OPTIONS_MODS = 408, // Patella-Plus
 	// TOutfitDialog: a part is the first plus 0-3, a colour the first plus 0-215.
 	EVENT_OUTFIT_PREV = 5, // Patella-Plus: 8.00's Prev.
 	EVENT_OUTFIT_NEXT = 6,
