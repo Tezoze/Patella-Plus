@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <format>
+#include <new>
 #include <fstream>
 #include <system_error>
 
@@ -29,15 +30,20 @@ std::expected<std::string, std::string> ReadSource(const fs::path &Path, std::st
 	return Text;
 }
 
-// Runs Work, which makes the answer; what throws (memory) is an error with no text rather than an exception, as PathInside's.
+// Runs Work, which makes the answer. What throws becomes an error, and an error is never empty, as callers read an empty one as
+// no error. The texts are short enough for the small buffer of a string (15 characters), so that they need no memory.
 template <typename TWork>
 std::expected<std::string, std::string> Guarded(TWork Work)
 {
 	try {
-		return Work();
+		std::expected<std::string, std::string> Answer = Work();
+		if (!Answer && Answer.error().empty()) return std::unexpected(std::string("cannot be read")); // PathInside's, when it ran out of memory
+		return Answer;
+	} catch (const std::bad_alloc &) {
+		return std::unexpected(std::string("out of memory"));
 	} catch (...) {
+		return std::unexpected(std::string("cannot be read"));
 	}
-	return std::unexpected(std::string());
 }
 
 class TFolderFiles final : public IPackageFiles {

@@ -16,6 +16,8 @@ import sys
 EXTENSIONS = (".json", ".luau", ".rml", ".rcss")
 MODULE_NAME = re.compile(r"[a-z0-9_-]{1,40}")
 # Names are written into the source and read by the client's name check (src/mods/Package.cpp NameProblem).
+# The client's limit of a file's name inside its module (MaxNameBytes of src/mods/Package.cpp).
+MAX_NAME_BYTES = 200
 PART_NAME = re.compile(r"[A-Za-z0-9_.-]+")
 WINDOWS_DEVICE = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?", re.IGNORECASE)
 
@@ -29,13 +31,23 @@ def files_of(folder):
 	if not os.path.isdir(folder) or os.path.islink(folder):
 		refuse("%s is not a folder" % os.path.basename(folder))
 	found = []
+	modules = {}
 	for module in sorted(os.listdir(folder)):
 		path = os.path.join(folder, module)
 		if os.path.islink(path) or not os.path.isdir(path):
 			refuse("%s is not a module's folder" % module)
-		if MODULE_NAME.fullmatch(module) is None:
+		if MODULE_NAME.fullmatch(module) is None or WINDOWS_DEVICE.fullmatch(module) is not None:
 			refuse("%s is not a name for a module" % module)
-		for where, folders, names in os.walk(path):
+		if module.lower() in modules:
+			refuse("%s and %s differ only in case" % (modules[module.lower()], module))
+		modules[module.lower()] = module
+		# The names in this module by lower case, files and the folders on the way to them: Windows and macOS would take two for one.
+		seen = {}
+
+		def unreadable(error):
+			refuse("%s cannot be read" % module)
+
+		for where, folders, names in os.walk(path, onerror=unreadable):
 			for entry in folders + names:
 				if os.path.islink(os.path.join(where, entry)):
 					refuse("%s is a link" % os.path.relpath(os.path.join(where, entry), folder).replace(os.sep, "/"))
@@ -43,6 +55,12 @@ def files_of(folder):
 				full = os.path.join(where, name)
 				relative = os.path.relpath(full, path).replace(os.sep, "/")
 				parts = relative.split("/")
+				if len(relative.encode()) > MAX_NAME_BYTES:
+					refuse("%s/%s has a name longer than %d bytes" % (module, relative, MAX_NAME_BYTES))
+				for end in range(1, len(parts) + 1):
+					prefix = "/".join(parts[:end])
+					if seen.setdefault(prefix.lower(), prefix) != prefix:
+						refuse("%s/%s and %s/%s differ only in case" % (module, seen[prefix.lower()], module, prefix))
 				if not name.endswith(EXTENSIONS):
 					refuse("%s/%s is not a .json, .luau, .rml or .rcss file" % (module, relative))
 				for part in parts:
@@ -55,8 +73,10 @@ def files_of(folder):
 
 
 def array(data):
-	"""A char initializer list: a decimal for ASCII, a character literal for the rest, so that nothing narrows."""
-	return ",".join(str(byte) if byte < 128 else "'\\x%02x'" % byte for byte in data)
+	"""A char initializer list, some dozens of bytes a line: a decimal for ASCII, a character literal for the rest, so that
+	nothing narrows."""
+	items = [str(byte) if byte < 128 else "'\\x%02x'" % byte for byte in data]
+	return "\n" + "".join("\t" + ",".join(items[start:start + 24]) + ",\n" for start in range(0, len(items), 24))
 
 
 def main():

@@ -558,19 +558,22 @@ std::vector<TPackage> FindPackages(const fs::path &ModsFolder)
 TPackage ReadModule(IPackageFiles &Files, const std::string &FolderName)
 {
 	TPackage Package;
-	Package.Name = FolderName;
 	try {
+		Package.Name = FolderName;
 		const auto Text = Files.Read("module.json", MaxModJsonBytes >> 20);
-		if (Text) {
-			ReadPackage(*Text, FolderName, Package, true);
+		if (!Text) {
+			// Whatever Files answers, a package with no Problem is a good one.
+			Package.Problem = Text.error().empty() ? "module.json cannot be read" : Text.error();
 		} else {
-			Package.Problem = Text.error();
+			ReadPackage(*Text, FolderName, Package, true);
 		}
+		return Package;
 	} catch (...) {
-		// Whatever failed (memory, most likely) is not one thing the player can mend: the module just cannot be used.
-		Package = TPackage{};
-		Package.Problem = "module.json could not be checked";
 	}
+	// Whatever failed (memory, most likely) is not one thing the player can mend: the module cannot be used. The text fits a
+	// string's small buffer, so that it needs no memory.
+	Package = TPackage{};
+	Package.Problem = "cannot be used";
 	return Package;
 }
 
