@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <iterator>
 #include <new>
 #include <optional>
 #include <system_error>
@@ -110,24 +111,29 @@ std::optional<TNote> ParseNote(const std::string &Text)
 }
 
 struct TNoteRead {
-	TNote Note;       // empty when there is none, or a damaged one
-	std::string Text; // as it is in the file
+	TNote Note;             // empty when there is none, or a damaged one
+	std::string Text;       // as it is in the file
+	bool IsReadable = true; // false: a note is there, and what it says is not known now
 };
 
 TNoteRead ReadNote(const fs::path &Folder)
 {
 	const fs::path Path = Folder / NoteFile;
 	std::error_code Error;
-	if (!fs::is_regular_file(fs::symlink_status(Path, Error))) return {};
+	const fs::file_status Status = fs::symlink_status(Path, Error);
+	if (Status.type() == fs::file_type::not_found) return {};
+	if (Error) return {{}, {}, false};
+	if (!fs::is_regular_file(Status)) return {};
 	std::optional<std::string> Text = ReadTextFile(Path, MaxNoteBytes);
-	if (!Text || Text->size() > MaxNoteBytes) return {};
+	if (!Text) return {{}, {}, false};
+	if (Text->size() > MaxNoteBytes) return {};
 	std::optional<TNote> Note = ParseNote(*Text);
 	if (!Note) return {};
-	return {std::move(*Note), std::move(*Text)};
+	return {std::move(*Note), std::move(*Text), true};
 }
 
 // A line for each file, as players look into it, too.
-void WriteNote(const fs::path &Folder, const TNote &Note, std::string_view OldText)
+std::string NoteText(const TNote &Note)
 {
 	std::string Text = "{";
 	for (const auto &[Module, Names] : Note) {
@@ -137,17 +143,30 @@ void WriteNote(const fs::path &Folder, const TNote &Note, std::string_view OldTe
 		for (const auto &[Name, Hash] : Names) Text += std::format("{}\n\t\t{}: {}", std::exchange(IsFirst, false) ? "" : ",", WriteJson({Name}), WriteJson({Hash}));
 		Text += "\n\t}";
 	}
-	Text += "\n}\n";
-	// When it can't be written, the modules are still what they are. The next start tries again.
-	if (Text != OldText) static_cast<void>(PutTextFile(Folder / NoteFile, Text));
+	return Text + "\n}\n";
+}
+
+// OldText is what the file has. When it can't be written, the modules are still what they are, and the next start tries again.
+void WriteNote(const fs::path &Folder, const TNote &Note, std::string &OldText)
+{
+	try {
+		std::string Text = NoteText(Note);
+		if (Text != OldText && PutTextFile(Folder / NoteFile, Text)) OldText = std::move(Text);
+	} catch (...) {
+	}
 }
 
 // ---- What is in a module's folder ----
 
+enum class TPlace {
+	Missing,
+	Foreign,    // a link, or one in it, or no folder
+	Unreadable, // it, or something in it, now
+	Folder
+};
+
 struct TLook {
-	enum { Missing,
-		Refused,
-		There } Place = Missing; // Refused: something that isn't touched, a link in it or not readable
+	TPlace Place = TPlace::Missing;
 	bool IsChanged = false;
 	TNames Found; // the client's files that are there
 };
@@ -172,25 +191,42 @@ std::string NameInside(const fs::path &Folder, const fs::path &Path)
 	}
 }
 
+// What is neither file nor folder, or a link, can be one that can't be read: IsLink says yes, too, when it can't tell.
+TPlace PlaceOfLink(const fs::path &Path, const fs::file_status &Status)
+{
+	if (fs::is_symlink(Status) || fs::is_regular_file(Status)) return TPlace::Foreign;
+	std::error_code Error;
+	static_cast<void>(fs::canonical(Path, Error));
+	return Error ? TPlace::Unreadable : TPlace::Foreign;
+}
+
 TLook LookInto(const fs::path &Folder, const TNames &Noted, const TOwnModule &Own)
 {
 	TLook Look;
-	if (!IsThere(Folder)) return Look;
-	const auto Refuse = [] { return TLook{TLook::Refused, false, {}}; };
-	if (!NotAFolder(Folder, {}).empty()) return Refuse();
-	Look.Place = TLook::There;
 	std::error_code Error;
+	const fs::file_status FolderStatus = fs::symlink_status(Folder, Error);
+	if (FolderStatus.type() == fs::file_type::not_found) return Look;
+	Look.Place = TPlace::Unreadable; // until all of it has been read
+	if (Error) return Look;
+	if (IsLink(Folder, FolderStatus) || !fs::is_directory(FolderStatus)) {
+		Look.Place = PlaceOfLink(Folder, FolderStatus);
+		return Look;
+	}
 	int Entries = 0;
 	fs::recursive_directory_iterator Iterator(Folder, fs::directory_options::none, Error);
 	for (const fs::recursive_directory_iterator End; !Error && Iterator != End; Iterator.increment(Error)) {
 		if (++Entries > MaxEntries) {
 			Look.IsChanged = true;
-			return Look;
+			break;
 		}
 		const fs::path &Path = Iterator->path();
 		std::error_code StatusError;
 		const fs::file_status Status = fs::symlink_status(Path, StatusError);
-		if (StatusError || IsLink(Path, Status)) return Refuse();
+		if (StatusError) return Look;
+		if (IsLink(Path, Status)) {
+			Look.Place = PlaceOfLink(Path, Status);
+			return Look;
+		}
 		if (fs::is_directory(Status)) continue; // the player may have empty ones
 		const std::string Name = NameInside(Folder, Path);
 		if (!Noted.contains(Name) && !Own.Hashes.contains(Name)) {
@@ -203,20 +239,30 @@ TLook LookInto(const fs::path &Folder, const TNames &Noted, const TOwnModule &Ow
 			continue;
 		}
 		std::optional<std::string> Hash = HashOfFile(Path);
-		if (!Hash) return Refuse();
+		if (!Hash) return Look;
 		if (!IsClients(Name, *Hash, Noted, Own)) Look.IsChanged = true;
 		Look.Found.emplace(Name, std::move(*Hash));
 	}
-	return Error ? Refuse() : Look;
+	if (!Error) Look.Place = TPlace::Folder;
+	return Look;
 }
 
 TModuleState StateOf(const TLook &Look, const TNames &Noted, const TOwnModule &Own)
 {
-	if (Look.Place == TLook::Missing) return TModuleState::Removed;
-	if (Look.Place == TLook::Refused) return TModuleState::Unwritable;
+	if (Look.Place == TPlace::Missing) return TModuleState::Removed;
+	if (Look.Place != TPlace::Folder) return TModuleState::Unwritable;
 	if (!Look.IsChanged) return TModuleState::Own;
 	// The note of a changed module stays, so it tells which client's files the player began with.
 	return Noted.empty() || Noted == Own.Hashes ? TModuleState::Changed : TModuleState::Outdated;
+}
+
+// With a note that can't be read now: files that aren't this client's can be an older client's or the player's.
+TModuleState StateWithoutNote(const fs::path &Folder, const TOwnModule &Own)
+{
+	const TLook Look = LookInto(Folder, {}, Own);
+	const TModuleState State = StateOf(Look, {}, Own);
+	if (State == TModuleState::Removed || (State == TModuleState::Own && Look.Found == Own.Hashes)) return State;
+	return TModuleState::Unwritable;
 }
 
 // ---- Bringing it up to date ----
@@ -232,21 +278,39 @@ bool IsStillClients(const fs::path &Path, const std::string &Name, const TNames 
 	return Hash && IsClients(Name, *Hash, Noted, Own);
 }
 
+// The folders on the way to a file that is gone, Name inside Folder, as far as they are empty.
+void RemoveEmptyFolders(const fs::path &Folder, const fs::path &Name)
+{
+	std::error_code Error;
+	for (fs::path Parent = Name.parent_path(); !Parent.empty(); Parent = Parent.parent_path()) {
+		const fs::file_status Status = fs::symlink_status(Folder / Parent, Error);
+		if (Status.type() == fs::file_type::not_found) continue;
+		if (Error || !fs::is_directory(Status)) return;
+		fs::remove(Folder / Parent, Error); // fails if it isn't empty
+		if (Error) return;
+	}
+}
+
 // Makes an unchanged module the client's own. Noted keeps up with it, so that it is right even when something can't be written:
 // then the rest stays as it is, and the answer is false.
 bool BringUpToDate(const fs::path &Folder, const TNames &Found, TNames &Noted, const TOwnModule &Own)
 {
 	std::error_code Error;
 	// First what goes: where upper and lower case are the same, a new file can have the name of an old one.
-	for (const auto &[Name, Hash] : Found) {
-		if (Own.Hashes.contains(Name)) continue;
+	for (auto Old = Noted.begin(); Old != Noted.end();) {
+		const std::string &Name = Old->first;
+		if (Own.Hashes.contains(Name)) {
+			++Old;
+			continue;
+		}
 		const fs::path Inside = FromUtf8(Name);
-		if (!IsStillClients(Folder / Inside, Name, Noted, Own)) return false;
-		fs::remove(Folder / Inside, Error);
-		if (Error) return false;
-		Noted.erase(Name);
-		// The folders it leaves empty; one that isn't can't be removed this way.
-		for (fs::path Parent = Inside.parent_path(); !Parent.empty() && fs::remove(Folder / Parent, Error); Parent = Parent.parent_path()) {}
+		if (Found.contains(Name)) {
+			if (!IsStillClients(Folder / Inside, Name, Noted, Own)) return false;
+			fs::remove(Folder / Inside, Error);
+			if (Error) return false;
+		}
+		RemoveEmptyFolders(Folder, Inside); // also those of a file that the player had removed
+		Old = Noted.erase(Old);
 	}
 	for (const auto &[Name, Bytes] : Own.Bytes) {
 		const std::string &Hash = Own.Hashes.find(Name)->second;
@@ -258,7 +322,6 @@ bool BringUpToDate(const fs::path &Folder, const TNames &Found, TNames &Noted, c
 		}
 		Noted.insert_or_assign(Name, Hash);
 	}
-	Noted = Own.Hashes; // without the files that the player had removed
 	return true;
 }
 
@@ -273,12 +336,13 @@ TModuleState UpdateModule(const fs::path &Folder, TNames &Noted, const TOwnModul
 	return State;
 }
 
-// A module that this client no longer has. False: it is still the client's, as something of it couldn't be removed.
+// A module that this client no longer has. False: it is still the client's, as something of it couldn't be read or removed.
 bool DropModule(const fs::path &Folder, TNames &Noted)
 {
 	const TOwnModule None;
 	const TLook Look = LookInto(Folder, Noted, None);
-	if (Look.Place != TLook::There || Look.IsChanged) return true; // the player's own from now on
+	if (Look.Place == TPlace::Missing || Look.Place == TPlace::Foreign || Look.IsChanged) return true; // the player's own from now on
+	if (Look.Place == TPlace::Unreadable) return false;
 	if (!BringUpToDate(Folder, Look.Found, Noted, None)) return false;
 	std::error_code Error;
 	fs::remove(Folder, Error); // if it is empty
@@ -354,7 +418,8 @@ std::string PutInPlace(const fs::path &Folder, const std::string &Module, const 
 	if (Error) return std::format("{} can't be renamed to {}", Shown, Aside);
 	if (Staging.MoveTo(Place)) return {};
 	fs::rename(AsidePath, Place, Error);
-	return Error ? NotPutBack : NotWritten;
+	if (Error) return NotPutBack; // moved, not copied: it needs no memory
+	return NotWritten;
 }
 
 } // namespace
@@ -367,15 +432,24 @@ std::map<std::string, TModuleState, std::less<>> UpdateModules(const fs::path &M
 		for (const auto &[Module, Own] : Client) States.emplace(Module, TModuleState::Unwritable); // until it is looked at
 		const fs::path Folder = WithParent(Modules);
 		if (!NotAFolder(Folder, {}).empty()) return States;
-		auto [Note, OldText] = ReadNote(Folder);
+		auto [Note, OldText, IsReadable] = ReadNote(Folder);
+		if (!IsReadable) {
+			for (const auto &[Module, Own] : Client) States.find(Module)->second = StateWithoutNote(Folder / Module, Own);
+			return States;
+		}
+		// Noted after each module: when the client ends here, only the one it was in can look like the player's to a newer client.
 		for (const auto &[Module, Own] : Client) {
 			try {
 				States.find(Module)->second = UpdateModule(Folder / Module, Note[Module], Own);
 			} catch (...) { // no memory: the copy inside runs, and the next start tries again
 			}
+			WriteNote(Folder, Note, OldText);
 		}
-		std::erase_if(Note, [&](auto &Noted) { return !Client.contains(Noted.first) && DropModule(Folder / Noted.first, Noted.second); });
-		WriteNote(Folder, Note, OldText); // last: what a client wrote that ended before is found to be this client's
+		for (auto Noted = Note.begin(); Noted != Note.end();) {
+			const bool IsDropped = !Client.contains(Noted->first) && DropModule(Folder / Noted->first, Noted->second);
+			Noted = IsDropped ? Note.erase(Noted) : std::next(Noted);
+			WriteNote(Folder, Note, OldText);
+		}
 	} catch (...) {
 	}
 	return States;
@@ -389,7 +463,8 @@ TModuleState ModuleState(const fs::path &Modules, std::string_view Module, std::
 		if (Own == Client.end()) return TModuleState::Changed;
 		const fs::path Folder = WithParent(Modules);
 		if (!NotAFolder(Folder, {}).empty()) return TModuleState::Unwritable;
-		const TNote Note = ReadNote(Folder).Note;
+		const auto [Note, Text, IsReadable] = ReadNote(Folder);
+		if (!IsReadable) return StateWithoutNote(Folder / Own->first, Own->second);
 		const auto Found = Note.find(Module);
 		const TNames Noted = Found == Note.end() ? TNames() : Found->second;
 		return StateOf(LookInto(Folder / Own->first, Noted, Own->second), Noted, Own->second);
@@ -400,28 +475,27 @@ TModuleState ModuleState(const fs::path &Modules, std::string_view Module, std::
 
 std::string RestoreModule(const fs::path &Modules, std::string_view Module, std::span<const TOwnFile> Files)
 {
-	fs::path Folder;
-	TOwnModules Client;
 	try {
-		Client = ByModule(Files);
+		const TOwnModules Client = ByModule(Files);
 		const auto Own = Client.find(Module);
 		if (Own == Client.end()) return "this client has no module of that name";
-		Folder = WithParent(Modules);
+		const fs::path Folder = WithParent(Modules);
 		if (std::string Wrong = PutInPlace(Folder, Own->first, Own->second); !Wrong.empty()) return Wrong;
+		// It is restored, whatever becomes of the note.
+		try {
+			auto [Note, OldText, IsReadable] = ReadNote(Folder);
+			if (IsReadable) {
+				Note[Own->first] = Own->second.Hashes;
+				WriteNote(Folder, Note, OldText);
+			}
+		} catch (...) {
+		}
+		return {};
 	} catch (const std::bad_alloc &) {
 		return "out of memory"; // both fit the small buffer of a string, so that they need no memory
 	} catch (...) {
 		return "cannot be saved";
 	}
-	// It is restored, whatever becomes of the note.
-	try {
-		auto [Note, OldText] = ReadNote(Folder);
-		const auto Own = Client.find(Module);
-		Note[Own->first] = Own->second.Hashes;
-		WriteNote(Folder, Note, OldText);
-	} catch (...) {
-	}
-	return {};
 }
 
 bool IsSetAside(std::string_view FolderName)

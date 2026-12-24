@@ -24,7 +24,8 @@ enum class TModuleState {
 };
 
 // Writes, updates and removes what the client may, and answers for each module of Files. What was written is remembered in
-// Folder/.client.json. The player's own modules aren't in the answer. Never throws.
+// Folder/.client.json. While that can't be read, nothing is written, and what isn't as in the executable is Unwritable. The player's
+// own modules aren't in the answer. Never throws.
 [[nodiscard]] std::map<std::string, TModuleState, std::less<>> UpdateModules(const std::filesystem::path &Folder, std::span<const TOwnFile> Files);
 
 // The state now; writes nothing. So Own is also an unchanged module that still has to be updated, even where that can't be
