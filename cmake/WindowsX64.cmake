@@ -52,6 +52,10 @@ else()
 	patella_extract_resources("${PATELLA_TIBIA_EXE}" "${PATELLA_RES_DIR}")
 endif()
 
+# The client's own modules (modules/), built in.
+include("${PROJECT_SOURCE_DIR}/cmake/OwnModules.cmake")
+patella_embed_modules("${PROJECT_BINARY_DIR}/EmbeddedModules.cpp")
+
 include("${PROJECT_SOURCE_DIR}/cmake/Warnings.cmake")
 include("${PROJECT_SOURCE_DIR}/cmake/Hardening.cmake")
 
@@ -131,7 +135,7 @@ endfunction()
 
 function(patella_client target)
 	add_executable(${target} WIN32 ${patella_cpp_sources} ${patella_c_sources} ${patella_mods_sources} ${patella_ui_sources}
-		"${patella_rc}" ${patella_vulkan_client_sources} ${ARGN})
+		"${patella_rc}" ${patella_vulkan_client_sources} "${PROJECT_BINARY_DIR}/EmbeddedModules.cpp" ${ARGN})
 	# <ClientName>.exe (cmake/BuildConfig.cmake): Patella.exe unless a developer named it.
 	set_target_properties(${target} PROPERTIES OUTPUT_NAME "${PATELLA_CLIENT_NAME}")
 	patella_client_compile_settings(${target})

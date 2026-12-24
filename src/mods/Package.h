@@ -1,4 +1,5 @@
-// Package.h: finds the mods in a folder and checks their mod.json. Portable: the standard library only. Text is UTF-8.
+// Package.h: finds the mods in a folder and checks their mod.json and a module's module.json. Portable: the standard
+// library only. Text is UTF-8.
 
 #pragma once
 
@@ -17,11 +18,13 @@ inline constexpr std::size_t MaxModJsonBytes = 1024 * 1024;
 inline constexpr std::size_t MaxModFolderBytes = 16 * 1024 * 1024;
 
 struct TPackage {
-	std::string Id, Name, Version, Author;
+	std::string Id, Name, Version, Author; // a module's Id has the "@" in front, which no mod's has
 	int Api = 0;
 	std::vector<std::string> Permissions; // sorted; today only "act"
-	std::filesystem::path Folder;
-	std::string Problem; // not empty: it is listed but can't be switched on
+	std::vector<std::string> Needs;       // a module's: the ids (without "@") of the modules it needs, in the order written
+	std::string Replaces;                 // a module's: the id of the module it takes the place of
+	std::filesystem::path Folder;         // a mod's; a module has none
+	std::string Problem;                  // not empty: it is listed but can't be switched on
 };
 
 // Every folder of ModsFolder, sorted by the folder's name: the ones with a Problem too, with the reason. No folder, an
@@ -35,5 +38,19 @@ struct TPackage {
 // A file inside the mod's folder, as a path to open; the error is a text for the player. Name is written with '/', has no
 // "..", is not absolute, and does not lead out through a symbolic link. Never throws.
 [[nodiscard]] std::expected<std::filesystem::path, std::string> PathInside(const TPackage &Package, std::string_view Name);
+
+// The empty text when Name can be a name inside a package's files, else the sentence for the player ("\"x\" is not ...").
+// The same for a folder's files and for the client's own.
+[[nodiscard]] std::string NameProblem(std::string_view Name);
+
+// A path as UTF-8. May throw where the path has no UTF-8.
+[[nodiscard]] std::string ToUtf8(const std::filesystem::path &Path);
+
+class IPackageFiles;
+
+// A module's package from its module.json, which Files has, in the module's folder FolderName. Like a mod's, with the
+// differences that the id may have '_', "version" is optional, "needs" and "replaces" are read and "permissions" refused.
+// Never throws.
+[[nodiscard]] TPackage ReadModule(IPackageFiles &Files, const std::string &FolderName);
 
 } // namespace patella::mods

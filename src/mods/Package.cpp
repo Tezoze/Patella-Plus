@@ -6,6 +6,7 @@
 #include <map>
 #include <system_error>
 
+#include "mods/Files.h"
 #include "mods/Json.h"
 
 namespace patella::mods {
@@ -54,12 +55,6 @@ std::string Shown(std::string_view Text)
 	return Out;
 }
 
-std::string ToUtf8(const fs::path &Path)
-{
-	const std::u8string Text = Path.u8string();
-	return std::string(reinterpret_cast<const char *>(Text.data()), Text.size());
-}
-
 fs::path FromUtf8(std::string_view Text)
 {
 	return fs::path(std::u8string(reinterpret_cast<const char8_t *>(Text.data()), Text.size()));
@@ -80,9 +75,10 @@ bool IsSimpleText(std::string_view Text, std::size_t MaxBytes)
 	return Text.size() <= MaxBytes && IsValidUtf8(Text) && std::ranges::none_of(Text, IsControl);
 }
 
-bool IsValidId(std::string_view Id)
+// A module's id may have '_' too.
+bool IsValidId(std::string_view Id, bool IsModule)
 {
-	return !Id.empty() && Id.size() <= MaxIdBytes && std::ranges::all_of(Id, [](char Character) { return (Character >= 'a' && Character <= 'z') || (Character >= '0' && Character <= '9') || Character == '-'; });
+	return !Id.empty() && Id.size() <= MaxIdBytes && std::ranges::all_of(Id, [IsModule](char Character) { return (Character >= 'a' && Character <= 'z') || (Character >= '0' && Character <= '9') || Character == '-' || (IsModule && Character == '_'); });
 }
 
 // A name Windows would treat as a device or would change: CON, "main.luau " and so on. Refused on every system, so a mod
@@ -104,7 +100,7 @@ bool IsWindowsTrouble(std::string_view Part)
 }
 
 // The empty text when Name can be a name inside a folder.
-std::string NameProblem(std::string_view Name)
+std::string NameReason(std::string_view Name)
 {
 	if (Name.empty() || Name.size() > MaxNameBytes || !IsValidUtf8(Name) || std::ranges::any_of(Name, IsControl)) {
 		return "is not a usable file name";
@@ -132,9 +128,8 @@ std::string NameProblem(std::string_view Name)
 // Folder/Name with every link resolved, if that is still inside Folder.
 std::expected<fs::path, std::string> ResolveInside(const fs::path &Folder, std::string_view Name)
 {
-	const std::string Problem = NameProblem(Name);
-	if (!Problem.empty()) {
-		return std::unexpected("\"" + Shown(Name) + "\" " + Problem);
+	if (std::string Problem = NameProblem(Name); !Problem.empty()) {
+		return std::unexpected(std::move(Problem));
 	}
 	if (Folder.empty()) {
 		return std::unexpected("the mod's folder is not known");
@@ -269,8 +264,14 @@ const TJson *Find(const TObject &Object, const char *Key)
 	return Found == Object.end() ? nullptr : &Found->second;
 }
 
+// The name of the file a package is read from.
+const char *JsonFile(bool IsModule)
+{
+	return IsModule ? "module.json" : "mod.json";
+}
+
 // A text member of mod.json; a wrong one (or a missing Required one) sets Problem, unless it is set already.
-void ReadText(const TObject &Object, const char *Key, bool Required, std::string &Value, std::string &Problem)
+void ReadText(const TObject &Object, const char *Key, bool Required, std::string &Value, std::string &Problem, bool IsModule)
 {
 	if (!Problem.empty()) {
 		return;
@@ -278,59 +279,101 @@ void ReadText(const TObject &Object, const char *Key, bool Required, std::string
 	const TJson *Member = Find(Object, Key);
 	if (Member == nullptr) {
 		if (Required) {
-			Problem = std::string("mod.json has no \"") + Key + "\"";
+			Problem = std::string(JsonFile(IsModule)) + " has no \"" + Key + "\"";
 		}
 		return;
 	}
 	const auto *Text = std::get_if<std::string>(&Member->Value);
 	if (Text == nullptr || !IsSimpleText(*Text, MaxTextBytes) || (Required && Text->empty())) {
-		Problem = std::string("mod.json: \"") + Key + "\" must be a text of up to 60 bytes without line breaks" + (Required ? ", not empty" : "");
+		Problem = std::string(JsonFile(IsModule)) + ": \"" + Key + "\" must be a text of up to 60 bytes without line breaks" + (Required ? ", not empty" : "");
 		return;
 	}
 	Value = *Text;
 }
 
-// Fills Package from mod.json's text; Package.Problem is set on the first thing wrong.
-void ReadPackage(const std::string &Text, const std::string &FolderName, TPackage &Package)
+// A module's "needs" and "replaces": plain ids of other modules.
+void ReadModuleLinks(const TObject &Object, const std::string &Id, TPackage &Package)
 {
+	if (const TJson *Needs = Find(Object, "needs")) {
+		const auto *List = std::get_if<std::vector<TJson>>(&Needs->Value);
+		const std::string Wrong = "module.json: \"needs\" must be a list of module ids";
+		if (List == nullptr) {
+			Package.Problem = Wrong;
+			return;
+		}
+		for (const TJson &Item : *List) {
+			const auto *Need = std::get_if<std::string>(&Item.Value);
+			if (Need == nullptr || !IsValidId(*Need, true)) {
+				Package.Problem = Wrong;
+				return;
+			}
+			if (*Need == Id) {
+				Package.Problem = "module.json: \"needs\" names the module itself";
+				return;
+			}
+			if (std::ranges::find(Package.Needs, *Need) != Package.Needs.end()) {
+				Package.Problem = "module.json: \"needs\" names \"" + *Need + "\" twice";
+				return;
+			}
+			Package.Needs.push_back(*Need);
+		}
+	}
+	if (const TJson *Replaces = Find(Object, "replaces")) {
+		const auto *Replaced = std::get_if<std::string>(&Replaces->Value);
+		if (Replaced == nullptr || !IsValidId(*Replaced, true)) {
+			Package.Problem = "module.json: \"replaces\" must be a module id";
+			return;
+		}
+		if (*Replaced == Id) {
+			Package.Problem = "module.json: \"replaces\" names the module itself";
+			return;
+		}
+		Package.Replaces = *Replaced;
+	}
+}
+
+// Fills Package from mod.json's or module.json's text; Package.Problem is set on the first thing wrong.
+void ReadPackage(const std::string &Text, const std::string &FolderName, TPackage &Package, bool IsModule)
+{
+	const std::string File = JsonFile(IsModule);
 	auto Json = ParseJson(Text);
 	if (!Json) {
-		Package.Problem = "mod.json, " + Json.error();
+		Package.Problem = File + ", " + Json.error();
 		return;
 	}
 	const auto *Object = std::get_if<TObject>(&Json->Value);
 	if (Object == nullptr) {
-		Package.Problem = "mod.json is not an object";
+		Package.Problem = File + " is not an object";
 		return;
 	}
 	std::string Id;
-	ReadText(*Object, "id", true, Id, Package.Problem);
-	ReadText(*Object, "name", true, Package.Name, Package.Problem);
+	ReadText(*Object, "id", true, Id, Package.Problem, IsModule);
+	ReadText(*Object, "name", true, Package.Name, Package.Problem, IsModule);
 	if (!Package.Problem.empty()) {
 		return;
 	}
-	ReadText(*Object, "version", true, Package.Version, Package.Problem);
-	ReadText(*Object, "author", false, Package.Author, Package.Problem);
+	ReadText(*Object, "version", !IsModule, Package.Version, Package.Problem, IsModule);
+	ReadText(*Object, "author", false, Package.Author, Package.Problem, IsModule);
 	if (!Package.Problem.empty()) {
 		return;
 	}
-	if (!IsValidId(Id)) {
-		Package.Problem = "the id \"" + Shown(Id) + "\" is not allowed (1 to 40 of a-z, 0-9 and -)";
+	if (!IsValidId(Id, IsModule)) {
+		Package.Problem = "the id \"" + Shown(Id) + (IsModule ? "\" is not allowed (1 to 40 of a-z, 0-9, - and _)" : "\" is not allowed (1 to 40 of a-z, 0-9 and -)");
 		return;
 	}
-	Package.Id = Id;
+	Package.Id = IsModule ? "@" + Id : Id;
 	if (Id != LowerAscii(FolderName)) {
 		Package.Problem = "the id \"" + Id + "\" is not the folder's name \"" + FolderName + "\"";
 		return;
 	}
 	const TJson *Api = Find(*Object, "api");
 	if (Api == nullptr) {
-		Package.Problem = "mod.json has no \"api\"";
+		Package.Problem = File + " has no \"api\"";
 		return;
 	}
 	const auto *Number = std::get_if<double>(&Api->Value);
 	if (Number == nullptr || std::trunc(*Number) != *Number || *Number < 1 || *Number > 1e9) {
-		Package.Problem = "mod.json: \"api\" must be a whole number from 1";
+		Package.Problem = File + ": \"api\" must be a whole number from 1";
 		return;
 	}
 	Package.Api = static_cast<int>(*Number);
@@ -338,7 +381,16 @@ void ReadPackage(const std::string &Text, const std::string &FolderName, TPackag
 		Package.Problem = "made for a newer client (api " + std::to_string(Package.Api) + ")";
 		return;
 	}
-	if (const TJson *Permissions = Find(*Object, "permissions")) {
+	const TJson *Permissions = Find(*Object, "permissions");
+	if (IsModule) {
+		if (Permissions != nullptr) {
+			Package.Problem = "module.json: \"permissions\" are for mods";
+			return;
+		}
+		ReadModuleLinks(*Object, Id, Package);
+		return;
+	}
+	if (Permissions != nullptr) {
 		const auto *List = std::get_if<std::vector<TJson>>(&Permissions->Value);
 		if (List == nullptr) {
 			Package.Problem = "mod.json: \"permissions\" must be a list of texts";
@@ -392,11 +444,23 @@ TPackage ReadFolder(const fs::path &Folder, const std::string &FolderName, bool 
 		Package.Problem = Text.error();
 		return Package;
 	}
-	ReadPackage(*Text, FolderName, Package);
+	ReadPackage(*Text, FolderName, Package, false);
 	return Package;
 }
 
 } // namespace
+
+std::string NameProblem(std::string_view Name)
+{
+	const std::string Reason = NameReason(Name);
+	return Reason.empty() ? std::string() : "\"" + Shown(Name) + "\" " + Reason;
+}
+
+std::string ToUtf8(const fs::path &Path)
+{
+	const std::u8string Text = Path.u8string();
+	return std::string(reinterpret_cast<const char *>(Text.data()), Text.size());
+}
 
 // MSVC's library reports a junction as a type of its own, neither link nor folder, and others report it as a folder. So
 // whatever is no file must resolve to its parent's resolved path plus its own name.
@@ -489,6 +553,25 @@ std::vector<TPackage> FindPackages(const fs::path &ModsFolder)
 		// Whatever failed here is not the fault of one folder: nothing is listed rather than a list that is partly checked.
 		return {};
 	}
+}
+
+TPackage ReadModule(IPackageFiles &Files, const std::string &FolderName)
+{
+	TPackage Package;
+	Package.Name = FolderName;
+	try {
+		const auto Text = Files.Read("module.json", MaxModJsonBytes >> 20);
+		if (Text) {
+			ReadPackage(*Text, FolderName, Package, true);
+		} else {
+			Package.Problem = Text.error();
+		}
+	} catch (...) {
+		// Whatever failed (memory, most likely) is not one thing the player can mend: the module just cannot be used.
+		Package = TPackage{};
+		Package.Problem = "module.json could not be checked";
+	}
+	return Package;
 }
 
 std::expected<fs::path, std::string> PathInside(const TPackage &Package, std::string_view Name)

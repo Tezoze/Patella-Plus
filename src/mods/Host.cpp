@@ -1,6 +1,7 @@
 #include "mods/Host.h"
 
 #include "mods/Api.h"
+#include "mods/Files.h"
 #include "mods/KeyName.h"
 #include "mods/Storage.h"
 #include "mods/UiApi.h"
@@ -118,42 +119,25 @@ std::string FolderId(const TPackage &Package)
 
 // ---- Files ----
 
-std::expected<std::string, std::string> ReadSource(const fs::path &Path, std::string_view Name, std::uintmax_t MaxMB = MaxSourceMB)
-{
-	const auto Refuse = [Name](std::string_view Reason) { return std::unexpected(std::format("\"{}\" {}", Name, Reason)); };
-	std::error_code Error;
-	if (fs::status(Path, Error).type() == fs::file_type::not_found) return std::unexpected(std::format("there is no \"{}\"", Name));
-	const std::uintmax_t Size = fs::file_size(Path, Error);
-	if (Error) return Refuse("cannot be read");
-	if (Size > MaxMB << 20) return Refuse(std::format("is larger than {} MB", MaxMB));
-	std::ifstream File(Path, std::ios::binary);
-	std::string Text(static_cast<std::size_t>(Size) + 1, '\0'); // one more: it may have grown
-	if (File) File.read(Text.data(), static_cast<std::streamsize>(Text.size()));
-	if (!File.is_open() || File.bad()) return Refuse("cannot be read");
-	Text.resize(static_cast<std::size_t>(File.gcount()));
-	if (Text.size() > Size) return Refuse("changed while it was read");
-	return Text;
-}
-
 // What the pages of one mod read; they may live a little longer than the mod.
 class TPageFiles {
 public:
-	explicit TPageFiles(TPackage InPackage) : Package(std::move(InPackage)) {}
+	explicit TPageFiles(std::shared_ptr<IPackageFiles> InFiles) : Files(std::move(InFiles)) {}
 	std::expected<std::string, std::string> Read(std::string_view Name)
 	{
-		std::expected<fs::path, std::string> Path = PathInside(Package, Name);
-		if (!Path) return std::unexpected(std::move(Path.error()));
+		std::expected<std::string, std::string> Key = Files->Key(Name);
+		if (!Key) return std::unexpected(std::move(Key.error()));
 		const auto IsSame = [](char One, char Other) { return One == Other || (One >= 'A' && One <= 'Z' && One - 'A' + 'a' == Other); };
-		if (Name.size() < 4 || !std::ranges::equal(Name.substr(Name.size() - 4), std::string_view(".png"), IsSame)) return ReadSource(*Path, Name);
-		if (!Pictures.contains(*Path) && Pictures.size() >= MaxPictures) return std::unexpected(std::format("a mod can have at most {} pictures", MaxPictures));
-		std::expected<std::string, std::string> Bytes = ReadSource(*Path, Name, MaxPictureMB);
-		if (Bytes) Pictures.insert(std::move(*Path));
+		if (Name.size() < 4 || !std::ranges::equal(Name.substr(Name.size() - 4), std::string_view(".png"), IsSame)) return Files->Read(Name, MaxSourceMB);
+		if (!Pictures.contains(*Key) && Pictures.size() >= MaxPictures) return std::unexpected(std::format("a mod can have at most {} pictures", MaxPictures));
+		std::expected<std::string, std::string> Bytes = Files->Read(Name, MaxPictureMB);
+		if (Bytes) Pictures.insert(std::move(*Key));
 		return Bytes;
 	}
 
 private:
-	TPackage Package;
-	std::set<fs::path> Pictures; // that were read
+	std::shared_ptr<IPackageFiles> Files;
+	std::set<std::string> Pictures; // the keys of those that were read
 };
 
 // ---- Arguments of events ----
@@ -416,7 +400,7 @@ public:
 		Fresh,
 		Used };
 
-	TMod(THost &InHost, TPackage InPackage) : TModContext(InHost.Game, InPackage.Name), Host(InHost), Package(std::move(InPackage)), Own{ModName, {InHost.Folders.Data, Package.Id, InHost.CharacterFile}}, Shared{ModName, {InHost.Folders.Data, Package.Id, std::string(SharedValuesFile)}}, Files(std::make_shared<TPageFiles>(Package)), Counts(ApiTable().size()), Machine(TLimits{}, InHost.DeepStack)
+	TMod(THost &InHost, TPackage InPackage) : TModContext(InHost.Game, InPackage.Name), Host(InHost), Package(std::move(InPackage)), Own{ModName, {InHost.Folders.Data, Package.Id, InHost.CharacterFile}}, Shared{ModName, {InHost.Folders.Data, Package.Id, std::string(SharedValuesFile)}}, Reader(FolderFiles(Package)), Files(std::make_shared<TPageFiles>(Reader)), Counts(ApiTable().size()), Machine(TLimits{}, InHost.DeepStack)
 	{
 		RegisterApi(Machine, *this);
 		lua_State *L = Machine.State();
@@ -622,10 +606,10 @@ public:
 		Read(Own);
 		Read(Shared);
 		if (Host.Abandoned) return {};
-		const std::expected<fs::path, std::string> Path = PathInside(Package, MainFile);
-		if (!Path) return {Path.error(), {}};
-		MainPath = *Path;
-		const std::expected<std::string, std::string> Source = ReadSource(MainPath, MainFile);
+		std::expected<std::string, std::string> Key = Reader->Key(MainFile);
+		if (!Key) return {Key.error(), {}};
+		MainKey = std::move(*Key);
+		const std::expected<std::string, std::string> Source = Reader->Read(MainFile, MaxSourceMB);
 		if (!Source) return {Source.error(), {}};
 		Machine.TellStack(Host.IsDeveloper);
 		return Machine.Load(MainFile, *Source).value_or(TError{});
@@ -656,7 +640,7 @@ private:
 	// A file of the mod for require.
 	struct TFile {
 		std::string Name;
-		fs::path Path;
+		std::string Key; // of Reader
 		std::string Source;
 		std::optional<int> Value; // it ran already
 		std::string Problem;
@@ -732,19 +716,19 @@ private:
 	{
 		TFile File;
 		File.Name = std::string(Name) + ".luau";
-		std::expected<fs::path, std::string> Path = PathInside(Package, File.Name);
-		if (!Path) {
-			File.Problem = Path.error();
+		std::expected<std::string, std::string> Key = Reader->Key(File.Name);
+		if (!Key) {
+			File.Problem = Key.error();
 			return File;
 		}
-		File.Path = std::move(*Path);
-		if (const auto Found = Modules.find(File.Path); Found != Modules.end()) {
+		File.Key = std::move(*Key);
+		if (const auto Found = Modules.find(File.Key); Found != Modules.end()) {
 			File.Value = Found->second;
-		} else if (File.Path == MainPath) {
+		} else if (File.Key == MainKey) {
 			File.Problem = std::format("{} can't be loaded again", MainFile);
-		} else if (std::ranges::find(Loading, File.Path, &TFile::Path) != Loading.end()) {
-			File.Problem = Loading.back().Path == File.Path ? std::format("{} needs itself", File.Name) : std::format("{} and {} need each other", Loading.back().Name, File.Name);
-		} else if (std::expected<std::string, std::string> Source = ReadSource(File.Path, File.Name); Source) {
+		} else if (std::ranges::find(Loading, File.Key, &TFile::Key) != Loading.end()) {
+			File.Problem = Loading.back().Key == File.Key ? std::format("{} needs itself", File.Name) : std::format("{} and {} need each other", Loading.back().Name, File.Name);
+		} else if (std::expected<std::string, std::string> Source = Reader->Read(File.Name, MaxSourceMB); Source) {
 			File.Source = std::move(*Source);
 		} else {
 			File.Problem = Source.error();
@@ -779,11 +763,11 @@ private:
 		}
 		std::optional<TError> Error;
 		{
-			const TLoading Entry(Mod.Loading, {File.Name, File.Path, {}, {}, {}});
+			const TLoading Entry(Mod.Loading, {File.Name, File.Key, {}, {}, {}});
 			Error = Mod.Machine.Require(L, File.Name, File.Source);
 		}
 		if (Error) Raise(L, Error->Text);
-		Mod.Modules.emplace(File.Path, lua_ref(L, -1));
+		Mod.Modules.emplace(File.Key, lua_ref(L, -1));
 		return 1;
 	}
 
@@ -799,13 +783,14 @@ private:
 		std::vector<TFile> &Files;
 	};
 
+	std::shared_ptr<IPackageFiles> Reader;
 	std::shared_ptr<TPageFiles> Files;
 	std::vector<int> Counts; // of the handlers, by the event's place in the API's table
 	std::vector<int> Unused; // references of removed handlers
 	int LastNumber = 0;
-	fs::path MainPath;
-	std::map<fs::path, int> Modules; // the values of the files that ran, as references
-	std::vector<TFile> Loading;      // each required by the one before it
+	std::string MainKey;
+	std::map<std::string, int> Modules; // the values of the files that ran, as references
+	std::vector<TFile> Loading;         // each required by the one before it
 
 public:
 	TMachine Machine; // the last: it goes before what its functions use
