@@ -51,7 +51,7 @@ protected:
 	{
 		try {
 			const Rml::Vector2f Place = GetAbsoluteOffset(Rml::BoxArea::Content).Round(), Room = GetBox().GetSize().Round();
-			if (Sprites.Target().Visible().Shows(Place.x, Place.y, Room.x, Room.y)) Sprites.Target().Draw(*this);
+			if (Sprites.Target().Visible().Shows(Place.x, Place.y, Room.x, Room.y)) Sprites.Target().Draw(*this, Sprites.Target().Visible()); // a count may be wider than its item
 		} catch (...) {
 			Sprites.Target().Miss();
 		}

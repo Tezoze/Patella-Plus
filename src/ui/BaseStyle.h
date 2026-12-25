@@ -69,4 +69,10 @@ body { overflow: hidden; pointer-events: none; }
 button, input, textarea, select, tab, scrollbarvertical, scrollbarhorizontal, [data-event-click] { pointer-events: auto; }
 )";
 
+// After BaseStyle, for the modules' screen.
+inline constexpr const char *ScreenStyle = R"(
+body { padding: 0; overflow: hidden; }
+part, map { display: block; }
+)";
+
 } // namespace patella::ui

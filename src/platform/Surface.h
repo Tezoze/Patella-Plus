@@ -13,6 +13,7 @@
 #include "platform/Window.h"
 #include "types/GraphicsTypes.h"
 #include <cstdint>
+#include <optional>
 #include <span>
 
 struct TFullscreenMode;
@@ -76,13 +77,14 @@ public:
 } // namespace patella::platform
 
 // A corner of a triangle of the mods' pages (Patella-Plus, not in the original): pixels, the colour multiplied by its
-// alpha, and the place in the image, 0 to 1. The layout is RmlUi's vertex.
+// alpha, and the place in the image, 0 to 1. The layout is RmlUi's vertex, and one number more.
 struct TPageVertex {
 	float x, y;
 	std::uint8_t r, g, b, a;
 	float u, v;
+	std::uint32_t IsLetter; // 1: the image's grey times the colour, divided by 256 and cut, as TGraphics colours its fonts
 };
-static_assert(sizeof(TPageVertex) == 20);
+static_assert(sizeof(TPageVertex) == 24);
 
 // The functions that are not pure have their bodies in Surface.cpp. Surfaces
 // 6 and up are the video cache surfaces.
@@ -164,6 +166,8 @@ public:
 	virtual void DrawPage(std::span<const TPageVertex> Vertices, std::span<const int> Indices, float x, float y, int Image,
 		patella::platform::TEdgeRect Clip) = 0;
 	virtual unsigned PageImageGeneration() = 0;
+	// Everything that is drawn onto SCREEN_SURFACE from now on is cut at Clip, too, DrawPage's as well; none: at nothing.
+	virtual void SetPartClip(std::optional<patella::platform::TEdgeRect> Clip) = 0;
 
 	// The members the engines share.
 	patella::platform::TWindowHandle hWindow; // the main window (TestEngine, SurfaceInitInstance)

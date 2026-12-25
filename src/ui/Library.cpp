@@ -145,11 +145,16 @@ std::string CutText(std::string Text)
 	return Text;
 }
 
+std::string TPageCount::TooManyElements() const
+{
+	return IsScreen ? std::format("the screen may have at most {},{:03} elements", MaxScreenElements / 1000, MaxScreenElements % 1000) : std::format("a page may have at most {} elements, its texts included", MaxElements);
+}
+
 bool MayDraw(std::size_t Corners)
 {
 	const TPageCount *Page = Running.Page();
 	if (Page == nullptr || static_cast<std::size_t>(Page->Corners) + Corners <= MaxCorners) return true;
-	Tell(std::format("a page may show at most {} letters and boxes at the same time", MaxCorners / 4));
+	Tell(std::format("{} may show at most {} letters and boxes at the same time", Page->IsScreen ? "the screen" : "a page", MaxCorners / 4));
 	return false;
 }
 
@@ -210,6 +215,9 @@ double TDeadline::SpentMs() const
 	return std::chrono::duration<double, std::milli>(TClock::now() - Start).count();
 }
 
+TPause::TPause() : Before(std::exchange(Running.Deadline, nullptr)) {}
+TPause::~TPause() { Running.Deadline = Before; }
+
 TOwnStyles::TOwnStyles() { ++Running.OwnStyles; }
 TOwnStyles::~TOwnStyles() { --Running.OwnStyles; }
 
@@ -223,6 +231,7 @@ bool PatellaOutOfTime();
 bool PatellaAllows(const String &Property, const String &Value);
 bool PatellaMayCreate(const Element *Parent, const String &Tag);
 bool PatellaMayRead(const String &Style);
+String PatellaFileOf(const Element *Element, const String &Document);
 String PatellaCut(String Text);
 
 // Reads the clock at each 16th question.
@@ -265,8 +274,8 @@ bool PatellaMayCreate(const Element *Parent, const String &Tag)
 	if (Page == nullptr) return true;
 	if (Running.OutOfTime()) return false;
 	// The context's own elements and the document are more than the page named.
-	if (Page->Elements > MaxElements) {
-		Tell(std::format("a page may have at most {} elements, its texts included", MaxElements));
+	if (Page->Elements > Page->MostElements()) {
+		Tell(Page->TooManyElements());
 		return false;
 	}
 	if (Tag == "script" || Tag == "template" || Tag == "handle") {
@@ -327,11 +336,23 @@ bool PatellaMayRead(const String &Style)
 		}
 	}
 	Page->Rules += Rules;
-	if (Page->Rules > MaxRules) {
-		Tell(std::format("a page may have at most {} style rules", MaxRules));
+	if (Page->Rules > Page->MostRules()) {
+		Tell(std::format("{} may have at most {} style rules", Page->IsScreen ? "the screen" : "a page", Page->MostRules()));
 		return false;
 	}
 	return true;
+}
+
+// The file that names the picture of an element. On the modules' screen each file's elements are around its own data model, which
+// has the file's name; a mod's page is one file, and its model has none.
+String PatellaFileOf(const Element *Element, const String &Document)
+{
+	for (; Element != nullptr; Element = Element->GetParentNode())
+		if (const Variant *Model = Element->GetAttribute("data-model"); Model != nullptr && Model->GetType() == Variant::STRING) {
+			String File = Model->Get<String>();
+			return File.contains('/') ? File : Document;
+		}
+	return Document;
 }
 
 // A text that is put together while the page is shown.

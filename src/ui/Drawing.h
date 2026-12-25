@@ -21,6 +21,7 @@ namespace patella::ui {
 struct TImage {
 	TPixels Pixels;
 	bool IsSmooth = false;
+	bool IsLetters = false; // a font: its grey is coloured as the client's own text is
 
 	int Number = 0; // the surface's; 0: none, or none could be made
 	unsigned Generation = 0;
@@ -47,7 +48,7 @@ public:
 	TImage *Image = nullptr;
 };
 
-// What a page draws anew in every picture: it moves by itself.
+// What a page draws anew in every picture: it moves by itself, or it isn't RmlUi's. DrawNow may draw other pages.
 class IMoving {
 public:
 	IMoving() = default;
@@ -68,6 +69,7 @@ class TDrawing final : public Rml::RenderInterface {
 	struct TStep {
 		std::shared_ptr<const TGeometry> Geometry; // null: Moving's turn
 		Rml::Vector2f Move;
+		TView Room; // what of it is seen
 		TImage *Image = nullptr;
 		IMoving *Moving = nullptr;
 		bool HasScissor = false;
@@ -93,18 +95,23 @@ public:
 	using TReadPicture = std::function<bool(const std::string &Path, TPixels &Out)>;
 	explicit TDrawing(TReadPicture Read) : ReadPicture(std::move(Read)) {}
 
-	// Between them a page is drawn, with its corner at (x, y).
-	void Begin(IPainter &To, int x, int y, int Width, int Height, patella::platform::TEdgeRect ClipTo, TRecord *Into = nullptr);
+	// Between them a page is drawn, with its corner at (x, y). OnlyRecord: Into is written, and nothing is drawn.
+	void Begin(IPainter &To, int x, int y, int Width, int Height, patella::platform::TEdgeRect ClipTo, TRecord *Into = nullptr, bool OnlyRecord = false);
 	void End();
 	// Instead of what RmlUi does between them. False: the record isn't of this picture.
 	bool Repeat(TRecord &From);
+	// Also one in which something is missing.
+	void Play(const TRecord &From);
+	// Puts together what has the same image, where nothing that lies between is touched: fewer calls, the same picture.
+	static void Gather(TRecord &Its);
 	// Something couldn't be drawn, and may be the next time.
-	void Miss() { HasMissed = true; }
+	void Miss() { Run.HasMissed = true; }
 
 	// For what the client draws into a page itself.
 	void Draw(const TQuads &Quads, Rml::Vector2f Move = {});
-	void Draw(IMoving &Its);
+	void Draw(IMoving &Its, TView Room); // Room: nothing is drawn outside, in the page
 	[[nodiscard]] TView Visible() const;
+	[[nodiscard]] Rml::Vector2i Corner() const { return {Run.Left, Run.Top}; } // of the page, in the client's window
 	// Changes a part of the image that has been drawn before, too.
 	void Change(TImage &Image, int x, int y, int Width, int Height, std::span<const std::uint32_t> Colors);
 	// The surface forgets the image; the next drawing makes it anew.
@@ -119,27 +126,35 @@ public:
 	Rml::TextureHandle LoadTexture(Rml::Vector2i &Size, const Rml::String &Source) override;
 	Rml::TextureHandle GenerateTexture(Rml::Span<const Rml::byte> Source, Rml::Vector2i Size) override;
 	void ReleaseTexture(Rml::TextureHandle Texture) override;
-	void EnableScissorRegion(bool Enable) override { HasScissor = Enable; }
-	void SetScissorRegion(Rml::Rectanglei Region) override { Scissor = Region; }
+	void EnableScissorRegion(bool Enable) override { Run.HasScissor = Enable; }
+	void SetScissorRegion(Rml::Rectanglei Region) override { Run.Scissor = Region; }
 
 private:
-	[[nodiscard]] static std::shared_ptr<const TGeometry> MakeGeometry(std::span<const Rml::Vertex> Vertices, std::span<const int> Indices);
+	// The page that is drawn; another one may be drawn in the middle of it.
+	struct TRun {
+		IPainter *Painter = nullptr;
+		int Left = 0, Top = 0;
+		patella::platform::TEdgeRect Clip; // in the client's window
+		bool HasScissor = false;
+		Rml::Rectanglei Scissor;
+		TRecord *Record = nullptr;
+		bool OnlyRecord = false;
+		bool HasMissed = false;
+		bool IsMoving = false; // what is drawn isn't written down: the next time it is another
+	};
+
+	[[nodiscard]] static std::shared_ptr<TGeometry> MakeGeometry(std::span<const Rml::Vertex> Vertices, std::span<const int> Indices);
+	static void MarkLetters(TGeometry &Its, const TImage *Image);
 	void Draw(const std::shared_ptr<const TGeometry> &Geometry, Rml::Vector2f Move, TImage *Image);
-	[[nodiscard]] patella::platform::TEdgeRect FromCorner() const { return {Clip.left - Left, Clip.top - Top, Clip.right - Left, Clip.bottom - Top}; }
+	void DrawNow(IMoving &Its);
+	[[nodiscard]] patella::platform::TEdgeRect FromCorner() const { return {Run.Clip.left - Run.Left, Run.Clip.top - Run.Top, Run.Clip.right - Run.Left, Run.Clip.bottom - Run.Top}; }
 	int NumberOf(TImage &Image);
 
 	TReadPicture ReadPicture;
 	std::map<std::string, TImage *, std::less<>> Own;
 	std::vector<std::pair<int, unsigned>> Freed; // images of the surface that nothing needs any more, with their generation
-	IPainter *Painter = nullptr;
-	int Left = 0, Top = 0;
-	patella::platform::TEdgeRect Clip; // in the client's window
-	bool HasScissor = false;
-	Rml::Rectanglei Scissor;
-	TRecord *Record = nullptr; // of the page that is drawn
-	bool HasMissed = false;
-	bool IsMoving = false; // what is drawn isn't written down: the next time it is another
-	unsigned Gone = 0;     // counts the images that RmlUi gave back; a record may have had one of them
+	TRun Run;
+	unsigned Gone = 0; // counts the images that RmlUi gave back; a record may have had one of them
 };
 
 } // namespace patella::ui

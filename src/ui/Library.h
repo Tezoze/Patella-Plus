@@ -17,10 +17,13 @@ class SystemInterface;
 namespace patella::ui {
 
 inline constexpr int MaxElements = 5000; // of one page, its texts included
+inline constexpr int MaxScreenElements = 20'000;
 inline constexpr int MaxDepth = 64;
-inline constexpr int MaxRules = 500;       // selectors; a rule "a, b { }" has two
+inline constexpr int MaxRules = 500; // selectors; a rule "a, b { }" has two
+inline constexpr int MaxScreenRules = 5000;
 inline constexpr int MaxCorners = 400'000; // of the triangles it draws; a letter or a box has four
 inline constexpr double MaxPageMs = 50;
+inline constexpr double MaxScreenMs = 100;
 
 // They must live until EndLibrary has returned.
 struct TInterfaces {
@@ -48,6 +51,11 @@ struct TPageCount {
 	int Rules = 0;
 	int Corners = 0;
 	const char *Model = nullptr; // while the page is read: the data model of its <body>
+	bool IsScreen = false;       // the modules' page: larger limits, one for all its files
+
+	[[nodiscard]] std::string TooManyElements() const;
+	[[nodiscard]] int MostElements() const { return IsScreen ? MaxScreenElements : MaxElements; }
+	[[nodiscard]] int MostRules() const { return IsScreen ? MaxScreenRules : MaxRules; }
 };
 
 // Whether the page may show so many corners more; if not, it is told.
@@ -77,6 +85,18 @@ private:
 	TDeadline *Outer;
 	mutable bool IsOver = false;
 	unsigned Asked = 0;
+};
+
+// While one lives, the call that is running neither pays nor ends: in the middle of a page the client draws something else.
+class TPause {
+public:
+	TPause();
+	~TPause();
+	TPause(const TPause &) = delete;
+	TPause &operator=(const TPause &) = delete;
+
+private:
+	TDeadline *Before;
 };
 
 // While one lives, the client's own styles are read: they may use everything.

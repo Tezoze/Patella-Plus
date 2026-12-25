@@ -215,8 +215,11 @@ public:
 	virtual bool MouseMove(int x, int y) = 0;
 	virtual bool LeftButtonDown(int x, int y) = 0; // sends the place as a move first
 	virtual bool LeftButtonUp(int x, int y) = 0;
+	virtual bool RightButtonUp(int x, int y) = 0;             // data-event-rightclick
 	virtual bool MouseWheel(int x, int y, int Direction) = 0; // above 0: down
 	virtual void MouseLeave() = 0;                            // also ends a held button, without a click
+	// The nearest tooltip="..." around that place, at most 255 characters; empty: none.
+	[[nodiscard]] virtual std::string TooltipAt(int x, int y) = 0;
 
 	[[nodiscard]] virtual bool HasTextFocus() const = 0;
 	virtual void KeyPress(TPageKey Key, bool Shift, bool Control) = 0;

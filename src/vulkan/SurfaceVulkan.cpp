@@ -1041,6 +1041,18 @@ void TSurfaceVulkan::DrawPage(std::span<const TPageVertex> PageVertices, std::sp
 	}
 }
 
+void TSurfaceVulkan::SetPartClip(std::optional<patella::platform::TEdgeRect> Clip)
+{
+	if (Renderer == nullptr || Image[SCREEN_SURFACE] < 0)
+		return;
+	try {
+		FlushVertices(); // what was drawn before has another clip
+		Renderer->SetClip(Image[SCREEN_SURFACE], Clip);
+	} catch (const TVulkanError &Error) {
+		patella::log::Warn("a part of the screen: {}", Error.what());
+	}
+}
+
 // Limits from 10 to 200 frames per second; others mean no limit (0xffff).
 void TSurfaceVulkan::SetFramerateLimit(int Limit)
 {

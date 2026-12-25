@@ -18,8 +18,8 @@ namespace patella::ui {
 namespace {
 
 constexpr std::array<std::string_view, 4> Functions{"format", "round", "to_lower", "to_upper"};
-constexpr std::array<std::string_view, 41> Events{"animationend", "blur", "change", "click", "dblclick", "drag", "dragdrop", "dragend", "dragmove", "dragout", "dragover", "dragstart", "focus", "handledrag",
-	"hide", "keydown", "keyup", "load", "mousedown", "mousemove", "mouseout", "mouseover", "mousescroll", "mouseup", "rebuild", "resize", "scroll", "scrollchange", "show", "submit", "tabchange", "textinput",
+constexpr std::array<std::string_view, 42> Events{"animationend", "blur", "change", "click", "dblclick", "drag", "dragdrop", "dragend", "dragmove", "dragout", "dragover", "dragstart", "focus", "handledrag",
+	"hide", "keydown", "keyup", "load", "mousedown", "mousemove", "mouseout", "mouseover", "mousescroll", "mouseup", "rebuild", "resize", "rightclick", "scroll", "scrollchange", "show", "submit", "tabchange", "textinput",
 	"touchcancel", "touchend", "touchmove", "touchstart", "transitionend", "unload", "rowadd", "rowremove", "rowupdate"};
 
 constexpr std::size_t MostNames = 20; // in one message
@@ -89,6 +89,7 @@ public:
 		const std::string Tag = Rml::StringUtilities::ToLower(Its);
 		HasBody = HasBody || Tag == "body";
 		Names.emplace_back();
+		Lists.push_back((!Lists.empty() && Lists.back()) || Attributes.find("data-for") != Attributes.end());
 		if (Found.size() >= Most || Names.size() > MostDeep) return;
 		if (Tag == "script" || Tag == "template") Report(std::format("<{}> isn't allowed in a page", Tag));
 		const auto Text = [&](const char *Name) -> std::string {
@@ -102,12 +103,19 @@ public:
 		}
 		// The names of a list's rows are known in its own other attributes, too.
 		if (const auto List = Attributes.find("data-for"); List != Attributes.end()) CheckList(List->second.Get<Rml::String>());
+		if (Check.IsScreen && Lists.back()) {
+			if (Tag == "part" || Tag == "map") Report(std::format("<{}> inside a list: the client has each of its parts once", Tag));
+			for (const char *Name : {"id", "data-attr-id", "data-attrif-id"})
+				if (Attributes.find(Name) != Attributes.end()) Report("\"id\" inside a list: a list makes and removes its rows itself");
+		}
 		for (const auto &[Name, Value] : Attributes) CheckAttribute(Name, Value.Get<Rml::String>());
 	}
 
 	void HandleElementEnd(const Rml::String &) override
 	{
-		if (!Names.empty()) Names.pop_back();
+		if (Names.empty()) return;
+		Names.pop_back();
+		Lists.pop_back();
 	}
 
 	void HandleData(const Rml::String &Data, Rml::XMLDataType Type) override
@@ -241,6 +249,7 @@ private:
 	const TPageCheck &Check;
 	std::size_t Most;
 	std::vector<std::vector<std::string>> Names; // of the rows around the present place
+	std::vector<bool> Lists;                     // whether the elements around it are inside a list, or one themselves
 	std::optional<int> AtLine;
 };
 

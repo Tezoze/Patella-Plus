@@ -239,6 +239,62 @@ bool StyleSheetParser::Parse(MediaBlockList& style_sheets, Stream* _stream, int 
 	}
 ")
 
+# ---- What the client's own look needs ----
+
+# The arrows of a scroll bar move by 30 pixels: here by the element's scroll-step, if it has one.
+patella_edit(Source/Core/WidgetScroll.cpp 1
+"void WidgetScroll::ScrollLineDown()
+{
+	Scroll(SCROLL_LINE_LENGTH * ElementUtilities::GetDensityIndependentPixelRatio(parent), ScrollBehavior::Auto);
+}
+"
+"static float PatellaLineLength(Element* bar) // Patella
+{
+	const Element* scrolled = bar->GetParentNode();
+	const float step = scrolled ? scrolled->GetAttribute<float>(\"scroll-step\", 0.f) : 0.f;
+	return step > 0.f ? step : SCROLL_LINE_LENGTH * ElementUtilities::GetDensityIndependentPixelRatio(bar);
+}
+
+void WidgetScroll::ScrollLineDown()
+{
+	Scroll(PatellaLineLength(parent), ScrollBehavior::Auto); // Patella
+}
+")
+patella_edit(Source/Core/WidgetScroll.cpp 1
+"	Scroll(-SCROLL_LINE_LENGTH * ElementUtilities::GetDensityIndependentPixelRatio(parent), ScrollBehavior::Auto);
+"
+"	Scroll(-PatellaLineLength(parent), ScrollBehavior::Auto); // Patella
+")
+
+# The screen of the modules has elements from many files, each with its pictures beside it.
+patella_edit(Source/Core/Elements/ElementImage.cpp 1
+"namespace Rml {
+"
+"namespace Rml {
+
+String PatellaFileOf(const Element* element, const String& document); // Patella
+")
+patella_edit(Source/Core/Elements/ElementImage.cpp 1
+"			source_url.SetURL(document->GetSourceURL());
+"
+"			source_url.SetURL(PatellaFileOf(this, document->GetSourceURL())); // Patella
+")
+
+# ---- Without memory ----
+
+# A copy that can't be made left the variant with the type of what it doesn't hold; its end then read whatever was there.
+foreach(patella_type "STRING;String" "TRANSITIONLIST;TransitionList" "ANIMATIONLIST;AnimationList")
+	list(GET patella_type 0 patella_name)
+	list(GET patella_type 1 patella_class)
+	patella_edit(Source/Core/Variant.cpp 1
+"		type = ${patella_name};
+		new (data) ${patella_class}(value);
+"
+"		new (data) ${patella_class}(value); // Patella
+		type = ${patella_name};
+")
+endforeach()
+
 # ---- Texts of other players ----
 
 # A select shows the text of its option as it was when it was chosen: here also as it is later.
