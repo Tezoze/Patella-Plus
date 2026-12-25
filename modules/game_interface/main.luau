@@ -38,7 +38,7 @@ local leftSide: { Side } = {} -- from the edge of the screen to the middle, both
 local rightSide: { Side } = { { name = "right", element = idIn(right, "windows") } } -- the first is below the panel
 
 local layoutHandlers: { (boxes: Boxes) -> () } = {}
-local told = ""
+local told: Boxes? = nil -- as they heard it last, in this game
 
 -- ---- The layout ----
 
@@ -62,24 +62,29 @@ end
 -- and the console gets the rest.
 local function newHeights(itsMap: Part, itsConsole: Part, itsConsoleHeight: number, itsWidth: number)
 	local room = math.clamp(height - itsConsoleHeight - SPLITTER, itsMap.minHeight, mostOfMap(itsMap, itsConsole))
-	local seen = math.min(itsWidth - 2 * MAP_FRAME, (room - 2 * MAP_FRAME) * 15 // 11 + 2)
+	local seen = math.clamp((room - 2 * MAP_FRAME) * 15 // 11 + 2, 0, math.max(itsWidth - 2 * MAP_FRAME, 0))
 	mapHeight = math.min(seen * 11 // 15 + 2 * MAP_FRAME, itsMap.maxHeight)
 	if slack ~= room - mapHeight then
 		slack = room - mapHeight
-		storage.setShared("slack", slack)
+		pcall(storage.setShared, "slack", slack) -- there may be no room for it
 	end
 end
 
+local function isSame(one: Rectangle, other: Rectangle): boolean
+	return one.x == other.x and one.y == other.y and one.width == other.width and one.height == other.height
+end
+
 local function tellLayout(boxes: Boxes)
-	local now = ""
-	for _, box in { boxes.map, boxes.console, boxes.panel } do
-		now ..= `{box.x},{box.y} {box.width}x{box.height} `
+	if told and isSame(told.map, boxes.map) and isSame(told.console, boxes.console) and isSame(told.panel, boxes.panel) then
+		return
 	end
-	if now ~= told then
-		told = now
-		for _, handler in layoutHandlers do
-			modules.call(handler, boxes)
-		end
+	for _, box in boxes :: any do
+		table.freeze(box) -- the handlers get the same ones
+	end
+	table.freeze(boxes :: any)
+	told = boxes
+	for _, handler in layoutHandlers do
+		modules.call(handler, boxes)
 	end
 end
 
@@ -90,12 +95,14 @@ local function layOut(isAnew: boolean)
 		return
 	elseif itsMap == nil or itsConsole == nil then
 		-- Without a box the columns wait for the next game's panel, and their windows with them.
+		told = nil
 		corelib.put(left, 0, 0, 0, 0)
 		corelib.put(right, 0, 0, 0, 0)
 		return
 	end
-	local leftWidth, rightWidth = #leftSide * WIDTH, #rightSide * WIDTH
-	local middleWidth = width - leftWidth - rightWidth
+	-- With more columns than the screen has room for the last ones lie over each other, and the middle has no width.
+	local leftWidth, rightWidth = math.min(#leftSide * WIDTH, width), math.min(#rightSide * WIDTH, width)
+	local middleWidth = math.max(width - leftWidth - rightWidth, 0)
 	if not isLaidOut then
 		isLaidOut = true
 		firstHeights(itsMap, itsConsole)
@@ -105,7 +112,7 @@ local function layOut(isAnew: boolean)
 		newHeights(itsMap, itsConsole, height - SPLITTER - mapHeight, middleWidth)
 	end
 	local below = mapHeight + SPLITTER
-	local now = height - below
+	local now = math.max(height - below, 0)
 	local kept = math.max(now, itsConsole.minHeight)
 	if kept ~= keptHeight then
 		keptHeight = kept
@@ -118,14 +125,14 @@ local function layOut(isAnew: boolean)
 
 	corelib.put(left, 0, 0, leftWidth, height)
 	for index, side in leftSide do
-		corelib.put(side.element, (index - 1) * WIDTH, 0, WIDTH, height)
+		corelib.put(side.element, math.clamp(leftWidth - WIDTH, 0, (index - 1) * WIDTH), 0, WIDTH, height)
 	end
 	corelib.put(right, width - rightWidth, 0, rightWidth, height)
 	local panelHeight = panel.height() + 2 * PANEL_FRAME
 	corelib.put(panelElement, rightWidth - WIDTH, 0, WIDTH, panelHeight)
 	for index, side in rightSide do
 		local top = if index == 1 then panelHeight else 0
-		corelib.put(side.element, rightWidth - index * WIDTH, top, WIDTH, height - top)
+		corelib.put(side.element, math.max(rightWidth - index * WIDTH, 0), top, WIDTH, height - top)
 	end
 	tellLayout({
 		map = { x = leftWidth, y = 0, width = middleWidth, height = mapHeight },
@@ -270,7 +277,8 @@ client.onChange(function(part)
 	if its then
 		change(its, part)
 	elseif part.name == "map" then
-		local isAnew = haveOtherLimits(map, part)
+		-- With "Don't stretch" it can be less high than before. Without it, it may be higher, but only gets so with the next change.
+		local isAnew = map == nil or part.maxHeight < map.maxHeight or part.minHeight ~= map.minHeight
 		map = part
 		layOut(isAnew)
 	elseif part.name == "console" then
@@ -369,11 +377,15 @@ return {
 	-- Over the map and the columns' background, below the windows. See screen.rcss.
 	layer = layer,
 
-	-- Calls handler with the places of the map, the console and the panel on the screen, whenever one is another.
+	-- Calls handler with the places of the map, the console and the panel on the screen: at once if there is a game, and whenever
+	-- one is another.
 	onLayout = function(handler: (boxes: Boxes) -> ())
 		if type(handler) ~= "function" then
 			error("handler must be a function", 2)
 		end
 		table.insert(layoutHandlers, handler)
+		if told then
+			modules.call(handler, told)
+		end
 	end,
 }

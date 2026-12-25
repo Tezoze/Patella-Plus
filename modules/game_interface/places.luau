@@ -6,28 +6,46 @@
 local corelib = modules.require("corelib")
 
 local NAME = "places" -- in storage
-local MOST = 100 -- names of windows that aren't open, in one column
+local MOST = 100 -- windows of mods that aren't open; and names of those in one column
+local MANY = 400 -- more names than that no list has, unless the file is damaged
+local LONGEST = 200 -- of a name
 
 type Kept = {
 	panel: { string },
 	columns: { [string]: { string } }, -- the keys of the windows, from the top; with those that aren't open yet
 	windows: { [string]: Place },
+	closed: { string }, -- the keys of the mods' windows that aren't open, the oldest first: a mod may have new names for ever
 }
 
 -- The client opens these again by itself at a login, in the order in which they were.
 local clients = { skills = true, battle = true, vip = true }
 
+local function isOfMod(key: string): boolean
+	return string.sub(key, 1, 4) == "mod-"
+end
+
 local function staysForNextGame(key: string): boolean
-	return clients[key] == true or string.sub(key, 1, 4) == "mod-"
+	return clients[key] == true or isOfMod(key)
 end
 
 -- ---- What was kept: the file may have been changed by hand ----
 
+local function tableOf(value: any): { [any]: any }
+	return if type(value) == "table" then value else {}
+end
+
+local function isName(value: any): boolean
+	return type(value) == "string" and #value <= LONGEST
+end
+
 local function namesOf(value: any): { string }
 	local names: { string } = {}
-	local all: { [any]: any } = if type(value) == "table" then value else {}
-	for _, name in all do
-		if type(name) == "string" and not table.find(names, name) then
+	local count = 0
+	for _, name in tableOf(value) do
+		count += 1
+		if count > MANY then
+			break
+		elseif isName(name) and not table.find(names, name) then
 			table.insert(names, name)
 		end
 	end
@@ -47,18 +65,62 @@ local function placeOf(value: any): Place
 	return place
 end
 
+local function takeOut(kept: Kept, key: string, but: string?)
+	for name, list in kept.columns do
+		local index = table.find(list, key)
+		if index and name ~= but then
+			table.remove(list, index)
+		end
+	end
+end
+
+-- Those that have been closed for the longest time go.
+local function trim(kept: Kept)
+	while #kept.closed > MOST do
+		local key = table.remove(kept.closed, 1) :: string
+		kept.windows[key] = nil
+		takeOut(kept, key)
+	end
+end
+
 local function read(): Kept
-	local its = storage.getShared(NAME)
-	its = if type(its) == "table" then its else {}
-	local kept: Kept = { panel = namesOf(its.panel), columns = {}, windows = {} }
-	local columns: { [any]: any } = if type(its.columns) == "table" then its.columns else {}
-	for name, list in columns do
-		kept.columns[tostring(name)] = namesOf(list)
+	local its = tableOf(storage.getShared(NAME))
+	local kept: Kept = { panel = namesOf(its.panel), columns = {}, windows = {}, closed = {} }
+	local count = 0
+	for key, place in tableOf(its.windows) do
+		count += 1
+		if count > MANY then
+			break
+		elseif isName(key) then
+			kept.windows[key] = placeOf(place)
+		end
 	end
-	local windows: { [any]: any } = if type(its.windows) == "table" then its.windows else {}
-	for key, place in windows do
-		kept.windows[tostring(key)] = placeOf(place)
+	for _, key in namesOf(its.closed) do
+		if isOfMod(key) and kept.windows[key] then
+			table.insert(kept.closed, key)
+		end
 	end
+	for key in kept.windows do
+		if isOfMod(key) and not table.find(kept.closed, key) then
+			table.insert(kept.closed, key) -- it was open; if it still is, the client tells it soon
+		end
+	end
+	count = 0
+	for name, list in tableOf(its.columns) do
+		count += 1
+		if count > MOST then
+			break
+		elseif isName(name) then
+			local names = {}
+			for _, key in namesOf(list) do
+				if kept.windows[key] or not isOfMod(key) then
+					table.insert(names, key)
+				end
+			end
+			kept.columns[name] = names
+		end
+	end
+	trim(kept)
 	return kept
 end
 
@@ -68,8 +130,20 @@ local isOver = true -- it is gone
 local keys: { [string]: string } = {} -- of the open windows, by name
 local gone: { [string]: boolean } = {} -- mods' windows that the client has closed; the next login finds them where they were
 
+-- There may be no room for it, with all else that is kept. Then the next start doesn't know the places, but nothing fails.
 local function save()
-	storage.setShared(NAME, kept)
+	pcall(storage.setShared, NAME, kept)
+end
+
+local function noteClosed(key: string, isClosed: boolean)
+	local index = table.find(kept.closed, key)
+	if index then
+		table.remove(kept.closed, index)
+	end
+	if isClosed and kept.windows[key] then
+		table.insert(kept.closed, key)
+		trim(kept)
+	end
 end
 
 -- ---- Lists ----
@@ -105,15 +179,6 @@ local function keysIn(column: string): { string }
 		open[index] = keys[name] or name
 	end
 	return open
-end
-
-local function takeOut(key: string, but: string?)
-	for name, list in kept.columns do
-		local index = table.find(list, key)
-		if index and name ~= but then
-			table.remove(list, index)
-		end
-	end
 end
 
 -- Of a window that is closed: where it opens again.
@@ -155,6 +220,7 @@ return {
 
 	of = function(part: Part): Place
 		keys[part.name] = part.key
+		noteClosed(part.key, false)
 		local place: any = table.clone(kept.windows[part.key] or {} :: any)
 		for name, value in part.place or {} :: any do
 			place[name] = value -- the client's word
@@ -186,7 +252,7 @@ return {
 			return
 		end
 		kept.windows[part.key] = place
-		takeOut(part.key, place.column)
+		takeOut(kept, part.key, place.column)
 		if place.column then
 			kept.columns[place.column] = merged(kept.columns[place.column] or {}, keysIn(place.column))
 		end
@@ -195,16 +261,22 @@ return {
 
 	-- It was closed, and opens again as the lowest. The client closes the mods' windows at a logout, too, before all others.
 	forget = function(part: Part, isByClient: boolean)
+		keys[part.name] = nil
 		if isOver then
 			return
 		end
-		if isByClient and string.sub(part.key, 1, 4) == "mod-" then
+		if isByClient and isOfMod(part.key) then
 			gone[part.key] = true
+			noteClosed(part.key, true)
+			save()
 			return
 		end
-		takeOut(part.key)
+		takeOut(kept, part.key)
 		local place = kept.windows[part.key]
 		kept.windows[part.key] = if place and staysForNextGame(part.key) then whereOnly(place) else nil
+		if isOfMod(part.key) then
+			noteClosed(part.key, true)
+		end
 		save()
 	end,
 
