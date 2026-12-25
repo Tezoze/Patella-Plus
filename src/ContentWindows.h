@@ -1,7 +1,7 @@
 // ContentWindows.h: the windows of the side bar and of the dialog column.
 //
-// MainWindow.cpp fills two TDialogWindow columns (DialogWindow.h) with these
-// windows. The side panel holds the side-bar windows, TContentWindows with
+// MainWindow.cpp makes them, and the modules' screen (ScreenWindow.h,
+// Patella-Plus) says where they are. The side panel holds the side-bar windows, TContentWindows with
 // fixed contents: the inventory (identifier 1, a plain TContentWindow with a
 // TInventoryView and a TCombatControls, made by CreateInventoryWindow), the
 // small inventory (2, TSmallInventoryWindow), the automap (3,

@@ -1,104 +1,226 @@
--- The screen of the game: the map and the console at the left, a column of windows at the right.
--- Where the map, the console and the four at the top are is still a makeshift.
+--!strict
+-- The screen of the game: the map and the console in the middle, at the right the panel and below it a column of windows.
+-- Other modules can add columns at both sides, and put something of their own over the map.
+
 local corelib = modules.require("corelib")
+local panel = require("panel")
+local places = require("places")
 
-local COLUMN = 176 -- its width
+local WIDTH = 176 -- of a column
 local SPLITTER = 5
-local BORDER = 2 -- around the four at the top
+local MAP_FRAME = 5 -- around what is seen of the world, which is 15 tiles wide and 11 high
+local PANEL_FRAME = 2
 
-local screen = ui.load("screen.rml"):find("screen")
-local map, console, top = screen:find("map"), screen:find("console"), screen:find("top")
-local splitter, column = screen:find("splitter"), screen:find("column")
+local function idIn(root: Element, id: string): Element
+	return root:find(id) :: Element
+end
 
-local parts = {} -- by name: the map, the console and those at the top, as the client told them last
-local tops = {} -- those at the top, in order
-local windows = {} -- by the name of the part in it
-local width, height = 0, 0
-local consoleHeight = nil -- that the player wants; nil: the client's
+local page = ui.load("screen.rml")
+local screen, layer = idIn(page, "screen"), idIn(page, "layer")
+local left, middle, right = idIn(screen, "left"), idIn(screen, "middle"), idIn(screen, "right")
+local mapElement, splitter, consoleElement = idIn(middle, "map"), idIn(middle, "splitter"), idIn(middle, "console")
+local panelElement, rows = idIn(right, "panel"), idIn(right, "rows")
+
+export type Rectangle = { x: number, y: number, width: number, height: number }
+export type Boxes = { map: Rectangle, console: Rectangle, panel: Rectangle }
+
+local width, height = 0, 0 -- of the screen; 0: not known yet
+local map: Part?, console: Part? = nil, nil -- both, or there is no game
+local isStarting = true -- what is open already is told before any timer runs
+local isSaved = false -- this set of modules came while the game was open: the player has saved a file
 local mapHeight = 0
+local slack = 0 -- what the map had besides: its picture is made for both
+local isLaidOut = false -- this game has had a layout
+local keptHeight: number? = nil -- of the console: the client has it
 
-local function put(element, x, y, w, h)
-	element:setStyle("left", `{x}px`)
-	element:setStyle("top", `{y}px`)
-	element:setStyle("width", `{w}px`)
-	element:setStyle("height", `{h}px`)
+type Side = { name: string, element: Element }
+local leftSide: { Side } = {} -- from the edge of the screen to the middle, both
+local rightSide: { Side } = { { name = "right", element = idIn(right, "windows") } } -- the first is below the panel
+
+local layoutHandlers: { (boxes: Boxes) -> () } = {}
+local told = ""
+
+-- ---- The layout ----
+
+local function mostOfMap(itsMap: Part, itsConsole: Part): number
+	return math.max(height - itsConsole.minHeight - SPLITTER, itsMap.minHeight)
 end
 
-local function mostOfMap()
-	return math.max(math.min(height - parts.console.minHeight - SPLITTER, parts.map.maxHeight), parts.map.minHeight)
+-- The console is as high as it was when the last game ended, if that leaves enough for the map.
+local function firstHeights(itsMap: Part, itsConsole: Part)
+	keptHeight = if itsConsole.place then itsConsole.place.height else nil
+	local wanted = math.max(keptHeight or itsConsole.height, itsConsole.minHeight)
+	if height - wanted - SPLITTER < itsMap.minHeight then
+		wanted = itsConsole.minHeight
+	end
+	mapHeight = math.max(height - wanted - SPLITTER, itsMap.minHeight)
+	local kept = if isSaved then storage.getShared("slack") else nil
+	slack = if type(kept) == "number" and kept % 1 == 0 then math.clamp(kept, -1, math.max(height - mapHeight, 0)) else 0
 end
 
-local function layOut()
-	if width == 0 or parts.map == nil or parts.console == nil then
+-- The map gets what the console leaves. Then it is only as high as what is seen of the world, whose sides are always 15 to 11,
+-- and the console gets the rest.
+local function newHeights(itsMap: Part, itsConsole: Part, itsConsoleHeight: number, itsWidth: number)
+	local room = math.clamp(height - itsConsoleHeight - SPLITTER, itsMap.minHeight, mostOfMap(itsMap, itsConsole))
+	local seen = math.min(itsWidth - 2 * MAP_FRAME, (room - 2 * MAP_FRAME) * 15 // 11 + 2)
+	mapHeight = math.min(seen * 11 // 15 + 2 * MAP_FRAME, itsMap.maxHeight)
+	if slack ~= room - mapHeight then
+		slack = room - mapHeight
+		storage.setShared("slack", slack)
+	end
+end
+
+local function tellLayout(boxes: Boxes)
+	local now = ""
+	for _, box in { boxes.map, boxes.console, boxes.panel } do
+		now ..= `{box.x},{box.y} {box.width}x{box.height} `
+	end
+	if now ~= told then
+		told = now
+		for _, handler in layoutHandlers do
+			modules.call(handler, boxes)
+		end
+	end
+end
+
+-- isAnew: the heights of the map and the console, too. Each time they may come out one pixel different, so else they stay.
+local function layOut(isAnew: boolean)
+	local itsMap, itsConsole = map, console
+	if width == 0 then
+		return
+	elseif itsMap == nil or itsConsole == nil then
+		-- Without a box the columns wait for the next game's panel, and their windows with them.
+		corelib.put(left, 0, 0, 0, 0)
+		corelib.put(right, 0, 0, 0, 0)
 		return
 	end
-	local left = width - COLUMN
-	mapHeight = height - SPLITTER - (consoleHeight or parts.console.height)
-	mapHeight = math.max(math.min(mapHeight, mostOfMap()), parts.map.minHeight)
-	put(map, 0, 0, left, mapHeight)
-	put(splitter, 0, mapHeight, left, SPLITTER)
-	put(console, 0, mapHeight + SPLITTER, left, height - mapHeight - SPLITTER)
-
-	local y = BORDER
-	for _, its in tops do
-		put(its.element, BORDER, y, COLUMN - 2 * BORDER, parts[its.name].height)
-		y += parts[its.name].height
+	local leftWidth, rightWidth = #leftSide * WIDTH, #rightSide * WIDTH
+	local middleWidth = width - leftWidth - rightWidth
+	if not isLaidOut then
+		isLaidOut = true
+		firstHeights(itsMap, itsConsole)
+		isAnew = not isSaved
 	end
-	y += BORDER
-	put(top, left, 0, COLUMN, y)
-	put(column, left, y, COLUMN, math.max(height - y, 0))
-end
+	if isAnew then
+		newHeights(itsMap, itsConsole, height - SPLITTER - mapHeight, middleWidth)
+	end
+	local below = mapHeight + SPLITTER
+	local now = height - below
+	local kept = math.max(now, itsConsole.minHeight)
+	if kept ~= keptHeight then
+		keptHeight = kept
+		client.remember("console", { height = kept })
+	end
+	corelib.put(middle, leftWidth, 0, middleWidth, height)
+	corelib.put(mapElement, 0, 0, middleWidth, mapHeight + slack) -- the splitter is over it
+	corelib.put(splitter, 0, mapHeight, middleWidth, SPLITTER)
+	corelib.put(consoleElement, 0, below, middleWidth, now)
 
-local function addPart(name, parent)
-	local element = ui.create("part", parent)
-	element:setAttribute("name", name)
-	return element
+	corelib.put(left, 0, 0, leftWidth, height)
+	for index, side in leftSide do
+		corelib.put(side.element, (index - 1) * WIDTH, 0, WIDTH, height)
+	end
+	corelib.put(right, width - rightWidth, 0, rightWidth, height)
+	local panelHeight = panel.height() + 2 * PANEL_FRAME
+	corelib.put(panelElement, rightWidth - WIDTH, 0, WIDTH, panelHeight)
+	for index, side in rightSide do
+		local top = if index == 1 then panelHeight else 0
+		corelib.put(side.element, rightWidth - index * WIDTH, top, WIDTH, height - top)
+	end
+	tellLayout({
+		map = { x = leftWidth, y = 0, width = middleWidth, height = mapHeight },
+		console = { x = leftWidth, y = below, width = middleWidth, height = now },
+		panel = { x = width - WIDTH, y = 0, width = WIDTH, height = panelHeight },
+	})
 end
 
 -- ---- The windows ----
 
-local function open(part)
+type Open = { window: any, part: Part } -- window: corelib's
+local windows: { [string]: Open } = {} -- by the name of the part in it
+
+local function hasColumn(name: string): boolean
+	for _, sides in { leftSide, rightSide } do
+		for _, side in sides do
+			if side.name == name then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local open: (part: Part, place: Place, isRefused: boolean?) -> ()
+
+local function onClose(its: Open, last: Place)
+	local part = its.part
+	if windows[part.name] ~= its then
+		return -- the client has closed it
+	end
+	windows[part.name] = nil
+	if pcall(client.close, part.name) then
+		places.forget(part, false)
+	else
+		-- It needs a press for that: the client still has it.
+		local place: any = table.clone(last)
+		place.x, place.y = its.window.x, its.window.y
+		open(part, place, true)
+	end
+end
+
+function open(part: Part, place: Place, isRefused: boolean?)
 	local window = corelib.window({
 		id = part.name,
 		title = part.title,
 		titleTooltip = part.titleTooltip,
 		icon = part.icon,
-		height = part.height,
+		height = place.height or part.height,
 		minHeight = part.minHeight,
 		maxHeight = part.maxHeight,
-		width = part.place and part.place.width,
+		width = place.width,
 		canFloat = part.canFloat,
 		hasUp = part.hasUp,
 	})
 	window.root:setClass("of-mod", string.sub(part.name, 1, 4) == "mod-")
-	addPart(part.name, window.content)
-	windows[part.name] = { window = window, part = part }
+	ui.create("part", window.content):setAttribute("name", part.name)
+	local its: Open = { window = window, part = part }
+	windows[part.name] = its
 
+	local last = place
 	window:onUp(function()
 		client.press(part.name, "up")
 	end)
-	window:onPlace(function(place)
-		client.remember(part.name, place)
+	window:onPlace(function(now)
+		last = now
+		client.remember(part.name, now)
+		places.note(its.part, now)
 	end)
 	window:onClose(function()
-		if windows[part.name] ~= nil then -- else the client has closed it
-			windows[part.name] = nil
-			client.close(part.name)
-		end
+		onClose(its, last)
 	end)
 
-	local place = part.place or {}
 	if place.isMinimized then
 		window:minimize()
 	end
-	if place.isFloating then
+	local column = place.column
+	if column and not hasColumn(column) then
+		column = nil -- the module that added it is gone
+	end
+	-- In a column without room for it a refused one would close another, or at once itself again.
+	if (place.isFloating and part.canFloat) or (isRefused and (place.isFloating or corelib.room(column or "right") < window.least)) then
 		window:float(place.x or 0, place.y or 0)
+	elseif column and (part.isForced or corelib.room(column) >= window.least) then
+		window:dock(column, if isRefused then place.index else places.index(part, column))
 	else
 		window:dock()
 	end
 end
 
-local function change(its, part)
+local function haveOtherLimits(one: Part?, other: Part): boolean
+	return one == nil or one.minHeight ~= other.minHeight or one.maxHeight ~= other.maxHeight
+end
+
+local function change(its: Open, part: Part)
 	local window, before = its.window, its.part
 	its.part = part
 	window:setTitle(part.title, part.titleTooltip)
@@ -106,7 +228,7 @@ local function change(its, part)
 	if part.icon ~= before.icon then
 		window:setIcon(part.icon)
 	end
-	if part.minHeight ~= before.minHeight or part.maxHeight ~= before.maxHeight then
+	if haveOtherLimits(before, part) then
 		window:setLimits(part.minHeight, part.maxHeight)
 	end
 	if part.height ~= before.height then
@@ -116,75 +238,142 @@ end
 
 -- ---- What the client tells ----
 
-client.onOpen(function(part)
-	if part.name == "map" or part.name == "console" then
-		parts[part.name] = part
-	elseif part.maxHeight == part.height and not part.canFloat then
-		parts[part.name] = part
-		table.insert(tops, { name = part.name, element = addPart(part.name, top) })
-	else
-		open(part)
+local PANEL = { minimap = true, status = true, inventory = true, buttons = true }
+
+-- Under these numbers the client has them in Patella.ini, for the next login.
+local function keepPanel()
+	local order = panel.order()
+	for index, name in order do
+		client.remember(name, { index = index })
 	end
-	layOut()
+	places.notePanel(order)
+end
+
+client.onOpen(function(part)
+	if part.name == "map" then
+		map = part
+		isSaved = isStarting
+		places.begin(isSaved)
+	elseif part.name == "console" then
+		console = part
+	elseif PANEL[part.name] then
+		panel.add(rows, part, places.panelIndex(part.name, panel.order()), keepPanel)
+	else
+		open(part, places.of(part))
+		return
+	end
+	layOut(false)
 end)
 
 client.onChange(function(part)
-	if windows[part.name] ~= nil then
-		change(windows[part.name], part)
-	elseif parts[part.name] ~= nil then
-		parts[part.name] = part
-		layOut()
+	local its = windows[part.name]
+	if its then
+		change(its, part)
+	elseif part.name == "map" then
+		local isAnew = haveOtherLimits(map, part)
+		map = part
+		layOut(isAnew)
+	elseif part.name == "console" then
+		local isAnew = haveOtherLimits(console, part)
+		console = part
+		layOut(isAnew)
+	elseif PANEL[part.name] then
+		if panel.change(part) then
+			layOut(true)
+		end
 	end
 end)
 
 client.onClose(function(name)
 	local its = windows[name]
-	if its ~= nil then
+	if its then
 		windows[name] = nil
 		its.window:close()
+		places.forget(its.part, true)
 		return
+	elseif name == "map" then
+		places.finish()
+		map, isLaidOut = nil, false
+	elseif name == "console" then
+		console = nil
+	else
+		panel.remove(name)
 	end
-	parts[name] = nil
-	if name == "console" then
-		consoleHeight = nil
-	end
-	for index, one in tops do
-		if one.name == name then
-			one.element:remove()
-			table.remove(tops, index)
-			break
-		end
-	end
-	layOut()
+	layOut(false)
 end)
 
 -- ---- The screen ----
 
-corelib.column("right", column)
+panel.setWidth(WIDTH - 2 * PANEL_FRAME)
+corelib.column("right", rightSide[1].element)
 
 corelib.splitter(splitter, {
 	get = function()
 		return mapHeight
 	end,
-	set = function(wanted)
-		consoleHeight = height - SPLITTER - wanted
-		client.remember("console", { height = consoleHeight })
-		layOut()
+	set = function(wanted: number)
+		mapHeight = wanted
+		layOut(true)
 	end,
 	least = function()
-		return parts.map.minHeight
+		return if map then map.minHeight else 0
 	end,
-	most = mostOfMap,
+	most = function()
+		return if map and console then mostOfMap(map, console) else 0
+	end,
 })
 
 local function measure()
 	local box = screen:box()
-	if box ~= nil then
+	if box and (box.width ~= width or box.height ~= height) then
+		mapHeight += box.height - height -- the console stays as high as it is
 		width, height = box.width, box.height
-		layOut()
+		layOut(true)
 	end
 end
 screen:on("resize", measure)
+timers.after(50, function()
+	isStarting = false
+end)
 measure()
 
-return {}
+return {
+	-- The names of the columns for corelib, from the left to the right.
+	columns = function(): { string }
+		local names = {}
+		for _, side in leftSide do
+			table.insert(names, side.name)
+		end
+		for index = #rightSide, 1, -1 do
+			table.insert(names, rightSide[index].name)
+		end
+		return names
+	end,
+
+	-- One more column of windows, as high as the screen, between the map and those that are there. side: "left" or "right".
+	addColumn = function(name: string, side: string)
+		if type(name) ~= "string" or name == "" then
+			error("name must be a text", 2)
+		elseif side ~= "left" and side ~= "right" then
+			error(`side must be "left" or "right"`, 2)
+		elseif hasColumn(name) then
+			error(`there is a column "{name}" already`, 2)
+		end
+		local element = ui.create("div", if side == "left" then left else right)
+		element:setClass("column", true)
+		corelib.column(name, element)
+		table.insert(if side == "left" then leftSide else rightSide, { name = name, element = element })
+		layOut(true)
+	end,
+
+	-- Over the map and the columns' background, below the windows. See screen.rcss.
+	layer = layer,
+
+	-- Calls handler with the places of the map, the console and the panel on the screen, whenever one is another.
+	onLayout = function(handler: (boxes: Boxes) -> ())
+		if type(handler) ~= "function" then
+			error("handler must be a function", 2)
+		end
+		table.insert(layoutHandlers, handler)
+	end,
+}

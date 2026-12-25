@@ -21,6 +21,7 @@
 #include "types/Cp1252.h"
 
 #include <algorithm>
+#include <climits>
 #include <cstddef>
 #include <exception>
 #include <format>
@@ -50,7 +51,8 @@ struct TOpenPart {
 	TComponent *Its = nullptr; // of a claimed one: none
 	int Height = 0;            // that it wants
 	std::optional<TModPart> OfMod;
-	TPartView Told; // as the host knows it
+	std::optional<int> Index; // in its column, as the modules said it last
+	TPartView Told;           // as the host knows it
 };
 
 struct TPartName {
@@ -113,12 +115,13 @@ TPartView ViewOf(const TOpenPart &Part)
 {
 	TPartView View;
 	View.Name = Part.Name;
+	View.Key = Part.OfMod ? Part.OfMod->Key : Part.Name;
 	View.Height = Part.Height;
 	View.IsForced = true;
 	View.Place = KeptPlace(Part.Identifier);
 	if (Part.Identifier == MAP_PART) {
 		View.MinHeight = Part.Its->GetMinimumHeight();
-		View.Height = View.MaxHeight = static_cast<const TMapFrame *>(Part.Its)->GetMaximumHeight();
+		View.Height = View.MaxHeight = TMapFrame::GetMaximumHeight();
 		return View;
 	}
 	if (Part.Identifier == CONSOLE_PART) {
@@ -282,7 +285,7 @@ public:
 				return;
 			}
 			const auto *const Its = std::ranges::find(PartNames, Name, &TPartName::Name);
-			if (Part == Parts.end() && Window != nullptr && Its != std::end(PartNames)) Parts.push_back({Its->Identifier, std::string(Name), 0, nullptr, 0, {}, {}});
+			if (Part == Parts.end() && Window != nullptr && Its != std::end(PartNames)) Parts.push_back({Its->Identifier, std::string(Name), 0, nullptr, 0, {}, {}, {}});
 		});
 	}
 
@@ -292,11 +295,16 @@ public:
 	{
 		std::optional<TPartPlace> Now;
 		Try([&] {
-			if (const auto Part = std::ranges::find(Parts, Name, &TOpenPart::Name); Part != Parts.end() && Part->OfMod) {
+			const auto Part = std::ranges::find(Parts, Name, &TOpenPart::Name);
+			if (Part != Parts.end() && Part->OfMod) {
 				TModPart &Its = *Part->OfMod;
 				Its.Place = Its.Owner->RememberPart(Its.Window, Place);
 				Now = Its.Place;
 				return;
+			}
+			if (Part != Parts.end()) {
+				if (Place.Index) Part->Index = Place.Index;
+				if (Place.IsFloating.value_or(false)) Part->Index.reset();
 			}
 			const auto *const Its = std::ranges::find(PartNames, Name, &TPartName::Name);
 			if (Its == std::end(PartNames)) return;
@@ -352,12 +360,15 @@ void ShowScreen()
 	if (Screen().Window != nullptr) Screen().Window->Show();
 }
 
-// Not the bags; nor the mods' windows, which their mods open.
+// From the top to the bottom, the four at the top first. Not the bags; nor the mods' windows, which their mods open.
 void StoreOpenParts()
 {
-	Preferences().ClearOpenDialogs();
+	std::vector<const TOpenPart *> Its;
 	for (const TOpenPart &Part : Screen().Parts)
-		if (Part.Identifier > 0 && Part.Identifier < CONTAINER_WINDOW && Part.Identifier != MOD_WINDOW) Preferences().AddOpenDialog(Part.Identifier);
+		if (Part.Identifier > 0 && Part.Identifier < CONTAINER_WINDOW && Part.Identifier != MOD_WINDOW) Its.push_back(&Part);
+	std::ranges::stable_sort(Its, {}, [](const TOpenPart *Part) { return std::pair(!IsFixed(Part->Identifier), Part->Index.value_or(INT_MAX)); });
+	Preferences().ClearOpenDialogs();
+	for (const TOpenPart *Part : Its) Preferences().AddOpenDialog(Part->Identifier);
 }
 
 void EndParts()
@@ -384,7 +395,7 @@ void OpenPart(int Identifier, TSubWindow *Holder)
 	if (Holder == nullptr) return Screen().Note(TPartEvent::TKind::Opened, NameOf(Identifier), 0);
 	Holder->MakeBare();
 	const TRect &Edges = SkinProperties().SubWindow.Body;
-	Screen().Add({Identifier, NameOf(Identifier), 0, Holder, Holder->Height, {}, {}}, SkinProperties().SideBarWidth - Edges.x + Edges.width, 0);
+	Screen().Add({Identifier, NameOf(Identifier), 0, Holder, Holder->Height, {}, {}, {}}, SkinProperties().SideBarWidth - Edges.x + Edges.width, 0);
 }
 
 // The four at the top are as narrow as the side bar's border leaves them, and always as high as they are.
@@ -393,13 +404,13 @@ void OpenFixedPart(int Identifier, TComponent *Component, int Height)
 	const bool IsAtTop = Identifier != MAP_PART && Identifier != CONSOLE_PART;
 	const int Border = Skins()[SKIN_BORDER_EDGE_LEFT].width + Skins()[SKIN_BORDER_EDGE_RIGHT].width;
 	const int LeastWidth = IsAtTop ? SkinProperties().SideBarWidth - Border : (std::max)(LeastConsoleWidth, Component->GetMinimumWidth());
-	Screen().Add({Identifier, NameOf(Identifier), 0, Component, Height, {}, {}}, LeastWidth, IsAtTop ? Height : 0);
+	Screen().Add({Identifier, NameOf(Identifier), 0, Component, Height, {}, {}, {}}, LeastWidth, IsAtTop ? Height : 0);
 }
 
 void OpenModPart(TModPart Part, TSubWindow *Holder)
 {
 	Holder->MakeBare();
-	TOpenPart Open{MOD_WINDOW, std::format("mod-{}", Part.Window), 0, Holder, Holder->Height, std::move(Part), {}};
+	TOpenPart Open{MOD_WINDOW, std::format("mod-{}", Part.Window), 0, Holder, Holder->Height, std::move(Part), {}, {}};
 	Screen().Add(std::move(Open), 1, 0);
 }
 

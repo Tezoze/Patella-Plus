@@ -207,11 +207,12 @@ constexpr TViewField<TPartPlace> PlaceFields[] = {
 	{"isMinimized", TType::Boolean, true, nullptr, "Whether only its title is shown.", PushMember<&TPartPlace::IsMinimized>},
 	{"isFloating", TType::Boolean, true, nullptr, "Whether it is in no column.", PushMember<&TPartPlace::IsFloating>},
 	{"column", TType::Text, true, nullptr, "The name of its column. Only corelib says it, in window:onPlace: the client doesn't keep it.", PushNothing},
-	{"index", TType::Integer, true, nullptr, "Its place there, 1 is the top. The client doesn't keep it either.", PushNothing},
+	{"index", TType::Integer, true, nullptr, "Its place there, 1 is the top. The client opens its own windows in this order at the next login, and doesn't give it back.", PushNothing},
 };
 
 constexpr TViewField<TPartView> PartFields[] = {
 	{"name", TType::Text, false, nullptr, "The name for <part name=\"...\"/> and for the functions of client, such as \"battle\", \"bag-0\" or \"mod-1\".", PushMember<&TPartView::Name>},
+	{"key", TType::Text, false, nullptr, "The same at each start of the client, for what you keep about it: the number in a mod's name isn't.", PushMember<&TPartView::Key>},
 	{"title", TType::Text, false, nullptr, "The title of its window.", PushMember<&TPartView::Title>},
 	{"titleTooltip", TType::Text, false, nullptr, "What the mouse shows over the title; may be empty.", PushMember<&TPartView::TitleTooltip>},
 	{"icon", TType::TextOrInteger, false, nullptr, "The name of a skin, or an item's number.", PushMember<&TPartView::Icon>},

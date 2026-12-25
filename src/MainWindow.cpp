@@ -1,6 +1,6 @@
 // MainWindow.cpp: the main game window (TMainWindow), the start window shown
-// before the game (TStartWindow) and the splitter above the console
-// (TSplitter); see MainWindow.h.
+// before the game (TStartWindow) and the splitter that was above the console
+// (TSplitter, which nothing uses any more: Patella-Plus); see MainWindow.h.
 //
 // In the game the window has one child, the modules' screen
 // (ScreenWindow.h, Patella-Plus), which says where the map, the console, the

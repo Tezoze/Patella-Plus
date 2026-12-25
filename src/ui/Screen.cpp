@@ -711,7 +711,10 @@ void TScreenCore::TellBoxes()
 		const bool WantsSize = Entry.Listens.contains("resize"), WantsPlace = Entry.Listens.contains("move");
 		if (!Entry.Element || (!WantsSize && !WantsPlace)) continue;
 		const auto Now = AreaOf(*Entry.Element.get(), Rml::BoxArea::Border);
-		if (!Now) continue;
+		if (!Now) {
+			Entry.Box = {}; // told when it is shown again
+			continue;
+		}
 		const TArea Before = std::exchange(Entry.Box, *Now);
 		if (WantsSize && (Now->Width != Before.Width || Now->Height != Before.Height)) AddEvent({Node, "resize", 0, 0, {}});
 		if (WantsPlace && (Now->x != Before.x || Now->y != Before.y)) AddEvent({Node, "move", 0, 0, {}});

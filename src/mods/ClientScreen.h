@@ -56,6 +56,7 @@ protected:
 struct TModPart {
 	int Window; // the owner's number, of the name: mod-1
 	IModPartOwner *Owner;
+	std::string Key;            // the same at each start: the window's number isn't
 	std::string Title, Tooltip; // UTF-8
 	bool IsForced;
 	mods::TPartPlace Place;

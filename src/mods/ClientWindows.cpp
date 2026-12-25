@@ -608,7 +608,7 @@ private:
 		const std::string &Title = Window.Page->Title();
 		Window.Frame = CreateModWindow({*Window.Body, *this, Window.Number, PageHeight});
 		Window.IsOpen = true;
-		OpenModPart({Window.Number, this, Title, std::format("{} - a window of the mod {}", Title, Window.ModName), Force, PartPlaceOf(Window.Place)}, Window.Frame);
+		OpenModPart({Window.Number, this, std::format("mod-{}/{}", Window.ModId, Window.Name), Title, std::format("{} - a window of the mod {}", Title, Window.ModName), Force, PartPlaceOf(Window.Place)}, Window.Frame);
 		return true;
 	}
 

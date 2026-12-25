@@ -23,12 +23,13 @@ namespace patella::mods {
 struct TPartPlace {
 	std::optional<int> Height, Width, x, y;
 	std::optional<bool> IsMinimized, IsFloating;
+	std::optional<int> Index; // in its column, 1 is the top. The client only wants it for the order in which it opens its windows the next time
 	bool operator==(const TPartPlace &) const = default;
 };
 
 struct TPartView {
-	std::string Name, Title, TitleTooltip;
-	std::variant<std::string, int> Icon; // a skin's name, or an item's number
+	std::string Name, Key, Title, TitleTooltip; // Key: the same at each start of the client, for a mod's window, too
+	std::variant<std::string, int> Icon;        // a skin's name, or an item's number
 	int Height = 0, MinHeight = 0, MaxHeight = INT_MAX;
 	bool HasUp = false;    // a bag in another one
 	bool CanFloat = false; // out of the columns

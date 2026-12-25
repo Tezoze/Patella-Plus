@@ -32,7 +32,6 @@ int TDialogWindow::GetMinimumWidth()
 TContentWindow::TContentWindow(int _Identifier, bool _Background)
 {
 	Identifier = _Identifier;
-	BackgroundY = 0;
 	Background = _Background;
 }
 
@@ -477,27 +476,19 @@ int TDialogWindow::GetFreeHeight()
 
 // --- TContentWindow --------------------------------------------------------
 
-// The background is skin 7, tiled from the row that continues the column's
-// pattern (BackgroundY).
+// The background is skin 7. Patella-Plus: its pattern begins anew in each of the side panel's windows, as it did in the original,
+// which only arranged them before they had their place.
 void TContentWindow::Draw(int Surface, int x, int y)
 {
 	if (Background) {
 		PATELLA_ASSERT_VALUES(x>=0, x);
 		PATELLA_ASSERT_VALUES(y>=0, y);
-		DrawSkin(Surface, x, y, Width, Height, SKIN_BACKGROUND, 0, BackgroundY);
+		DrawSkin(Surface, x, y, Width, Height, SKIN_BACKGROUND, 0, 0);
 	}
 	// NOLINTNEXTLINE(bugprone-parent-virtual-call): the original's call of the base's base (the image's)
 	TComponent::Draw(Surface, x, y);
 	for (TComponent *Child = FirstChild; Child != nullptr; Child = Child->GetNext())
 		Child->Draw(Surface, Child->OffsetX + x, Child->OffsetY + y);
-}
-
-// Patella-Plus: as in the side panel, whose border was above the first window.
-void TContentWindow::Arrange()
-{
-	TWindow::Arrange();
-	const int PatternHeight = Skins()[SKIN_BACKGROUND].height;
-	BackgroundY = (OffsetY + PatternHeight - Skins()[SKIN_BORDER_EDGE_TOP].height % PatternHeight) % PatternHeight;
 }
 
 // --- TSubWindow ------------------------------------------------------------
@@ -535,11 +526,10 @@ TSubWindow::TSubWindow(int _Identifier, TSubWindowBody *_Body, bool _Resizable, 
 // shrank (4) or kept its height (32), then fits its children into its height (8).
 void TSubWindow::SetSize(int Width, int Height)
 {
-	if (IsBare) { // Patella-Plus: exactly as large as its place; a body that needs less leaves the rest to the background
+	if (IsBare) { // Patella-Plus: exactly as large as its place; what a body doesn't need of it is the page's
 		TWindow::SetSize(Width, Height);
 		Body->SetPosition(0, 0);
 		Body->SetSize(Width, Height);
-		Background = Body->Height < Height;
 		Arrange();
 		return;
 	}
@@ -664,6 +654,7 @@ void TSubWindow::HandleEvent(int Event)
 void TSubWindow::MakeBare()
 {
 	IsBare = true;
+	Background = false;
 	TComponent *const Buttons[] = {UpButton, CloseButton, MinimizeButton, Resizer1, Resizer2};
 	UpButton = nullptr;
 	CloseButton = nullptr;

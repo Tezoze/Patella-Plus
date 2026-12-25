@@ -53,10 +53,8 @@ class TContentWindow : public TWindow {
 public:
 	TContentWindow(int _Identifier, bool _Background);
 	void Draw(int Surface, int x, int y) override;
-	void Arrange() override;
 
 	int Identifier;
-	int BackgroundY; // the background skin's row at the top edge
 	bool Background; // draw the tiled skin 7 behind the children
 };
 

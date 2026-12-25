@@ -4,12 +4,24 @@
 	<link type="text/rcss" href="screen.rcss"/>
 </head>
 <body>
+	<!-- What the client draws itself stands here as <map/> and <part name="..."/>. main.luau gives all of it its place. -->
 	<div id="screen">
-		<map id="map"/>
-		<part id="console" name="console"/>
-		<div id="splitter"/>
-		<div id="top"/>
-		<div id="column"/>
+		<!-- columns that other modules add -->
+		<div id="left"/>
+		<div id="middle">
+			<map id="map"/>
+			<div id="splitter"/>
+			<part id="console" name="console"/>
+		</div>
+		<div id="right">
+			<!-- the minimap, the bars, the inventory and the buttons: panel.luau -->
+			<div id="panel">
+				<div id="rows"/>
+			</div>
+			<!-- the column of windows; corelib puts them over it -->
+			<div id="windows"/>
+		</div>
 	</div>
+	<div id="layer"/>
 </body>
 </rml>

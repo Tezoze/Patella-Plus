@@ -3,6 +3,7 @@
 -- and a list, and what moves a window is its left, top, width and height.
 
 local arrange = require("column")
+local put = require("put")
 
 local TITLE = 15 -- the height of the frame's upper edge, with the title
 local FRAME = TITLE + 4 -- and with the lower edge; a minimized window is as high
@@ -19,6 +20,7 @@ export type Column = {
 	isMeasured: boolean, -- those are known; until then its windows wait
 	windows: { Window }, -- from the top
 	free: Element, -- what is below the last one
+	freeStart: number, -- of the background's pattern in it
 	gap: Element, -- the black place of one that the mouse holds
 }
 
@@ -77,14 +79,6 @@ local function show(window: Window)
 	setStyle(window, "decorator", `skin(frame), skin(background -{start}px)`)
 end
 
-local function put(element: Element, x: number, y: number, width: number, height: number)
-	element:setStyle("display", if height > 0 then "block" else "none")
-	element:setStyle("left", `{x}px`)
-	element:setStyle("top", `{y}px`)
-	element:setStyle("width", `{width}px`)
-	element:setStyle("height", `{math.max(height, 0)}px`)
-end
-
 local function showColumn(column: Column)
 	if not column.isMeasured then
 		return
@@ -104,7 +98,11 @@ local function showColumn(column: Column)
 	end
 	put(column.gap, column.x, gapY, column.width, gapHeight)
 	put(column.free, column.x, y, column.width, column.y + column.height - y)
-	column.free:setStyle("decorator", `skin(border) border-box, skin(background -{(y - column.y) % PATTERN}px) padding-box`)
+	local start = (y - column.y) % PATTERN
+	if start ~= column.freeStart then
+		column.freeStart = start
+		column.free:setStyle("decorator", `skin(border) border-box, skin(background -{start}px) padding-box`)
+	end
 end
 
 -- No part of it is ever outside of the screen.
@@ -152,10 +150,12 @@ local function deliver()
 	local isFirst = news[1] ~= nil and rest == nil
 	if isFirst then
 		-- One that takes too long ends this call, too. Then the others hear of it here.
-		rest = timers.after(50, function()
+		-- There may be too many timers already: then nobody does.
+		local isSet, its = pcall(timers.after, 50, function()
 			rest = nil
 			deliver()
 		end)
+		rest = if isSet then its else nil
 	end
 	while news[1] do
 		local its = table.remove(news, 1) :: News
@@ -249,6 +249,13 @@ end
 -- index: from 1 at the top; nil: below the others.
 local function dock(window: Window, column: Column, index: number?): { Window }
 	leave(window)
+	if #column.windows == 0 then
+		local box = column.element:box() -- it may have been hidden, and shown again since the last "resize"
+		column.isMeasured = box ~= nil and box.width * box.height > 0
+		if box then
+			column.x, column.y, column.width, column.height = box.x, box.y, box.width, box.height
+		end
+	end
 	window.root:setClass("floating", false)
 	window.root:setStyle("z-index", nil) -- not in front any more
 	window.column = column
@@ -366,6 +373,9 @@ local function measure(column: Column)
 	if box == nil or (not column.isMeasured and box.width * box.height == 0) then
 		return -- it isn't laid out yet
 	end
+	if column.isMeasured and box.x == column.x and box.y == column.y and box.width == column.width and box.height == column.height then
+		return -- "resize" and "move" come both
+	end
 	column.x, column.y, column.width, column.height = box.x, box.y, box.width, box.height
 	local closed = {}
 	if column.isMeasured then
@@ -388,7 +398,7 @@ local function addColumn(name: string, element: Element)
 		name = name, element = element,
 		x = 0, y = 0, width = 0, height = 0, isMeasured = false,
 		windows = {},
-		free = ui.create("div", layer), gap = ui.create("div", layer),
+		free = ui.create("div", layer), freeStart = -1, gap = ui.create("div", layer),
 	}
 	column.free:setClass("corelib-free", true)
 	column.gap:setClass("corelib-gap", true)

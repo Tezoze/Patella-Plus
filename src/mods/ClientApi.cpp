@@ -35,7 +35,7 @@ constexpr TPlaceField PlaceFields[] = {
 	{"isMinimized", nullptr, &TPartPlace::IsMinimized},
 	{"isFloating", nullptr, &TPartPlace::IsFloating},
 	{ColumnField, nullptr, nullptr},
-	{"index", nullptr, nullptr},
+	{"index", &TPartPlace::Index, nullptr},
 };
 
 // Those of Now that are there replace those of Its.
