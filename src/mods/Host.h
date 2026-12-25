@@ -198,7 +198,8 @@ private:
 
 	void PrepareModules();
 	void LookAtModules();
-	void StartModules(TModuleShelf::TWhy Why);
+	[[nodiscard]] bool StartModules(TModuleShelf::TWhy Why, bool IsRetry);
+	void GiveUp(const TModuleFault &Fault, std::vector<TModuleShelf::TLine> &Lines);
 	[[nodiscard]] bool RepairModules(const TModuleFault &Fault, std::vector<TModuleShelf::TLine> &Lines);
 	[[nodiscard]] std::optional<TModuleFault> TryModules(const TModulePlan &Plan);
 	void TakeOver(TModulePlan Plan);
@@ -281,6 +282,9 @@ private:
 	std::optional<TModuleFault> Fault;            // of the one that runs
 	double NextModuleLook = 0, NextStart = 0;
 	std::optional<double> LastRepair; // of a screen that failed without a changed module
+	std::optional<double> NextRepair; // where none runs, for its fault: when to try again
+	std::string LastEnd;              // that fault, which was told
+	bool ToldOfFolder = false;        // that modules/ can't be read
 	int ModulesVersion = 0;           // of the game, when they started
 	bool IsClosed = false;
 	std::deque<TScreenEvent> ScreenEvents;

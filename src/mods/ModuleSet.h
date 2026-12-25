@@ -94,10 +94,13 @@ public:
 	void Open(bool OwnOnly);
 	void SetOff(std::vector<std::string> Ids) { Off = std::set<std::string, std::less<>>(Ids.begin(), Ids.end()); }
 
-	// What has changed since the last look or start.
+	// What has changed since the last look or start. A folder that can't be read now counts as it was.
 	[[nodiscard]] TNews Look();
 
-	void Begin(TWhy InWhy);
+	// False: modules/ can't be read, and what runs from it is better than what could start. Nothing has changed.
+	[[nodiscard]] bool Begin(TWhy InWhy);
+	// After a look or Begin: the modules whose folder can't be read, once each until it can.
+	[[nodiscard]] std::vector<TLine> TakeLocked();
 	// After Begin: files of the modules that run were saved since they started.
 	[[nodiscard]] bool HasNewer() const;
 	[[nodiscard]] TModulePlan Plan() const;
@@ -114,7 +117,9 @@ public:
 	// An own copy that fails can't be replaced. True: nobody needs this one, and it is left out from the next plan on.
 	bool LeaveOut(const std::string &Id, const std::string &Text, std::vector<TLine> &Lines);
 	void SetNote(const std::string &Id, std::string Note) { Accepted.Notes.insert_or_assign(Id, std::move(Note)); }
-	// After the screen has read the styles again: what was wrong with them.
+	// The modules that run and have new styles or pictures.
+	[[nodiscard]] std::vector<std::string> HaveNewStyles() const;
+	// After the pages have read them again: what was wrong with them.
 	void Restyled(const std::vector<std::string> &Problems, std::vector<TLine> &Lines);
 
 	// The player wants it to run again, whatever it did.
@@ -144,8 +149,11 @@ private:
 	[[nodiscard]] std::shared_ptr<IPackageFiles> FilesOf(const std::string &Id, bool IsInFolder) const;
 	[[nodiscard]] TModule MakeModule(const std::string &Id, bool IsInFolder, bool IsChanged) const;
 	[[nodiscard]] std::vector<std::string> Ids() const;
+	[[nodiscard]] bool IsModuleThere(const std::string &Id) const;
 	[[nodiscard]] TModuleState StateNow(const std::string &Id) const;
 	[[nodiscard]] std::optional<TStamps> ReadStamps() const;
+	void NoteFolders(const TStamps &Now, int Times);
+	void Update();
 	[[nodiscard]] bool HasNewFiles(const std::string &Id) const;
 	static const std::vector<TStamp> &FilesIn(const TStamps &Stamps, std::string_view Id);
 	void Refuse(const std::string &Id, const TModuleFault &Fault, bool IsNews, std::vector<TLine> &Lines);
@@ -156,9 +164,12 @@ private:
 	std::set<std::string, std::less<>> Off;
 	std::set<std::string, std::less<>> Unwritable;           // the client could not bring them up to date
 	std::map<std::string, TModuleState, std::less<>> States; // at the last Begin
-	bool HasFolder = false;                                  // at the last Begin
+	bool HasFolder = true;                                   // at the last Begin
 	TStamps Seen;                                            // at the last look or start
 	TStamps Taken;                                           // what runs was made of
+	std::map<std::string, int, std::less<>> Locked;          // folders that can't be read, and how often in a row
+	std::set<std::string, std::less<>> ToldLocked;
+	std::set<std::string, std::less<>> WereThere; // folders that any look has found
 	TRefusals Refused;
 	TRefusals Before; // Refused, as it was when the start began
 	TWhy Why = TWhy::Asked;

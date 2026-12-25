@@ -313,16 +313,19 @@ public:
 		}
 	}
 
-	void Restyle(std::string_view ModId) override
+	std::vector<std::string> Restyle(std::string_view ModId) override
 	{
+		std::vector<std::string> Problems;
 		try {
 			for (TWindow &Window : Windows) {
 				if (Window.ModId != ModId || !Window.IsOpen) continue;
-				for (const std::string &Message : Window.Page->Restyle()) Tell(Window.ModName, Message, true);
+				for (std::string &Message : Window.Page->Restyle())
+					if (std::ranges::find(Problems, Message) == Problems.end()) Problems.push_back(std::move(Message));
 			}
 		} catch (...) {
 			// No memory: they come with the next change.
 		}
+		return Problems;
 	}
 
 	std::vector<TWindowEvent> TakeEvents() override

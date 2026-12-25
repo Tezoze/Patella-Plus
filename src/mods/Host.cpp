@@ -360,6 +360,10 @@ private:
 	lua_error(L);
 }
 
+// Whether the action answers another click or key than those before it. What answers none leaves the last press as it was: more
+// answers to that one may follow.
+bool IsNewPress(const ui::TPageAction &Action) { return Action.IsPress && !Action.IsSame; }
+
 // "one\ntwo": the first is the error, and Others gets the rest.
 std::string FirstLine(const std::string &Problem, const std::function<void(std::string_view)> &Others)
 {
@@ -721,6 +725,11 @@ public:
 	{
 		Set->HasRemoved = true;
 		return Set->Screen->Remove(Node);
+	}
+	std::string SetNodeText(ui::TNode Node, const std::string &Text) override
+	{
+		Set->HasRemoved = true; // what was in it
+		return Set->Screen->SetText(Node, Text);
 	}
 	std::expected<int, std::string> ConnectNode(ui::TNode Node, std::string_view Kind, int Handler) override
 	{
@@ -1530,8 +1539,12 @@ bool THost::IsOtherLogin()
 {
 	if (!Game.Ready()) return true;
 	if (Set == nullptr || CharacterFile.empty()) return false;
-	const TPlayerView Now = Game.Player();
-	return Now.Id != Login.Id || (!Now.Name.empty() && Now.Name != Login.Name) || Game.World() != Login.World;
+	try {
+		const TPlayerView Now = Game.Player();
+		return Now.Id != Login.Id || (!Now.Name.empty() && Now.Name != Login.Name) || Game.World() != Login.World;
+	} catch (...) {
+		return false; // the next pass asks again
+	}
 }
 
 // Of whom the values are that are kept from now on. Early, since at the end the game may have forgotten the names.
@@ -1690,7 +1703,7 @@ void THost::LookForChanges()
 		// One that didn't start may do so now: its style may have been the reason.
 		if (IsStyle && Find(Id) != nullptr) {
 			Print(Mod.Name, "has new styles or pictures", false);
-			Windows.Restyle(Id);
+			for (const std::string &Problem : Windows.Restyle(Id)) Print(Mod.Name, Problem, true);
 		} else {
 			Print(Mod.Name, "starts again: its files changed", false);
 			Fulfil({TRequest::TKind::Reload, Id});
@@ -1959,7 +1972,7 @@ void THost::DeliverWindowEvents()
 			continue;
 		}
 		const bool IsPress = Event.Action.IsPress;
-		if (IsPress && !Event.Action.IsSame) Mod->IsClickUsed = false;
+		if (IsNewPress(Event.Action)) Mod->IsClickUsed = false;
 		if (const auto Action = std::ranges::find(Window->Actions, Event.Action.Name, &std::pair<std::string, int>::first); Action != Window->Actions.end())
 			Call(*Mod, Action->second, [&Event](lua_State *L) { return PushArguments(L, Event.Action); }, IsPress, IsPress ? &Mod->IsClickUsed : nullptr);
 	}
@@ -2068,8 +2081,14 @@ void THost::PrepareModules()
 		} else if (!Wish && Game.Version() != ModulesVersion) {
 			Wish = TModuleShelf::TWhy::Asked;
 		}
+		const bool IsRetry = !Wish && NextRepair && Now >= *NextRepair;
+		if (IsRetry) Wish = TModuleShelf::TWhy::Asked;
 		if (!Wish || Now < NextStart) return;
-		StartModules(*Wish);
+		if (IsRetry) LastRepair = Now; // a screen that fails again at once ends again
+		if (!StartModules(*Wish, IsRetry)) {
+			NextStart = Now + LookMs;
+			return;
+		}
 		if (Abandoned) return;
 		Wish.reset();
 		Fault.reset();
@@ -2088,34 +2107,48 @@ void THost::LookAtModules()
 	const TModuleShelf::TNews News = Shelf->Look();
 	const double Ended = Game.Milliseconds();
 	NextModuleLook = (std::max)(NextModuleLook, Ended + LookShare * (Ended - Now));
+	Tell(Shelf->TakeLocked());
 	if (News == TModuleShelf::TNews::Files) Wish = TModuleShelf::TWhy::Saved;
 	if (News != TModuleShelf::TNews::Styles || Wish || Set == nullptr) return;
+	std::vector<std::string> Problems = Set->Screen->Restyle();
+	for (const std::string &Id : Shelf->HaveNewStyles())
+		for (const std::string &Its : Windows.Restyle("@" + Id))
+			if (std::string Problem = TModuleSet::FileName(Id, Its); std::ranges::find(Problems, Problem) == Problems.end()) Problems.push_back(std::move(Problem));
 	std::vector<TModuleShelf::TLine> Told;
-	Shelf->Restyled(Set->Screen->Restyle(), Told);
+	Shelf->Restyled(Problems, Told);
 	Tell(Told);
 }
 
-void THost::StartModules(TModuleShelf::TWhy Why)
+// False: it must wait. IsRetry: of what has failed before, without telling the same again.
+bool THost::StartModules(TModuleShelf::TWhy Why, bool IsRetry)
 {
+	const bool IsSoonAfter = Why == TModuleShelf::TWhy::Failed && LastRepair && Game.Milliseconds() - *LastRepair < RepairMs;
+	if (!IsRetry && !IsSoonAfter) LastEnd.clear();
 	Shelf->SetOff(Settings.ModulesOff());
 	if (Session == TSession::Inside) NoteLogin();
 	ModulesVersion = Game.Version();
 	const bool HasRunning = Set != nullptr && Why != TModuleShelf::TWhy::Failed;
-	Shelf->Begin(Why);
-	if (Why == TModuleShelf::TWhy::Failed && Shelf->HasNewer()) { // the player may have mended it already
-		Why = TModuleShelf::TWhy::Saved;
-		Shelf->Begin(Why);
+	if (!Shelf->Begin(Why)) {
+		if (!std::exchange(ToldOfFolder, true)) Print("modules", "the folder modules can't be read: those that run go on until it can", true);
+		return false;
 	}
+	ToldOfFolder = false;
+	if (Why == TModuleShelf::TWhy::Failed && Shelf->HasNewer() && Shelf->Begin(TModuleShelf::TWhy::Saved)) Why = TModuleShelf::TWhy::Saved; // the player may have mended it already
+	Tell(Shelf->TakeLocked());
 	std::vector<TModuleShelf::TLine> Told;
 	try {
-		if (Why == TModuleShelf::TWhy::Failed && !RepairModules(*Fault, Told)) return Tell(Told);
+		if (Why == TModuleShelf::TWhy::Failed && !RepairModules(*Fault, Told)) {
+			Tell(Told);
+			return true;
+		}
 		while (true) {
 			TModulePlan Plan = Shelf->Plan();
 			const std::optional<TModuleFault> Wrong = Plan.Fault ? Plan.Fault : TryModules(Plan);
-			if (Abandoned) return;
+			if (Abandoned) return true;
 			if (!Wrong) {
 				TakeOver(std::move(Plan));
-				return Tell(Told);
+				Tell(Told);
+				return true;
 			}
 			if (Wrong->IsNoMemory) throw std::bad_alloc();
 			const TModuleShelf::TAnswer Answer = Shelf->Blame(*Wrong, Plan, HasRunning, Told);
@@ -2127,18 +2160,27 @@ void THost::StartModules(TModuleShelf::TWhy Why)
 			std::vector<THeldLine> Its = std::move(Held);
 			DropNewcomers();
 			Held = std::move(Its);
+			if (IsRetry && Answer == TModuleShelf::TAnswer::Nothing && LastEnd == Wrong->Text) Held.clear();
 			ShowHeld();
-			if (Answer == TModuleShelf::TAnswer::Nothing) {
-				EndModules();
-				Told.push_back({"modules", std::format("no module runs: {}", Wrong->Text), Wrong->Stack});
-				Shelf->End(Told.back().Text);
-			}
-			return Tell(Told);
+			if (Answer == TModuleShelf::TAnswer::Nothing) GiveUp(*Wrong, Told);
+			Tell(Told);
+			return true;
 		}
 	} catch (...) {
 		Shelf->Cancel();
 		throw;
 	}
+}
+
+// No module runs, until something changes or a later try does better.
+void THost::GiveUp(const TModuleFault &Its, std::vector<TModuleShelf::TLine> &Told)
+{
+	EndModules();
+	std::string Text = std::format("no module runs: {}", Its.Text);
+	if (LastEnd != Its.Text) Told.push_back({"modules", Text, Its.Stack});
+	Shelf->End(std::move(Text));
+	LastEnd = Its.Text;
+	NextRepair = Game.Milliseconds() + RepairMs;
 }
 
 // False: no new set is needed, or none is of use.
@@ -2163,9 +2205,7 @@ bool THost::RepairModules(const TModuleFault &Its, std::vector<TModuleShelf::TLi
 		Told.push_back({"modules", std::format("start again: {}", Its.Text), {}});
 		return true;
 	}
-	EndModules();
-	Told.push_back({"modules", std::format("no module runs: {}", Its.Text), {}});
-	Shelf->End(Told.back().Text);
+	GiveUp(Its, Told);
 	return false;
 }
 
@@ -2258,6 +2298,7 @@ void THost::TakeOver(TModulePlan Plan)
 		Mod->PassSpent = 0;
 	}
 	EndModules();
+	NextRepair.reset();
 	Set = std::move(NewSet);
 	Mods.insert(Mods.begin(), std::make_move_iterator(Newcomers.begin()), std::make_move_iterator(Newcomers.end()));
 	Newcomers.clear();
@@ -2374,7 +2415,7 @@ void THost::TakeScreenEvents()
 	if (Set == nullptr) return;
 	for (ui::TNodeEvent &Its : Set->Screen->TakeNodeEvents()) {
 		const auto Event = std::make_shared<const ui::TNodeEvent>(std::move(Its));
-		if (!Event->Action.IsPress || !Event->Action.IsSame || LastClick == nullptr) LastClick = std::make_shared<bool>(false);
+		if (IsNewPress(Event->Action) || LastClick == nullptr) LastClick = std::make_shared<bool>(false);
 		const auto Add = [&](TMod &Mod, int Handler) {
 			if (ScreenEvents.size() < MaxScreenEvents) ScreenEvents.push_back({&Mod, Handler, Event, LastClick});
 		};

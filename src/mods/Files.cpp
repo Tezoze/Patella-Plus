@@ -120,9 +120,12 @@ std::optional<std::vector<TStamp>> StampsOf(const fs::path &Folder)
 	std::vector<TStamp> Stamps;
 	std::size_t Entries = 0;
 	std::error_code Error;
+	// An editor's temporary file, for example.
+	const auto IsGone = [](const std::error_code &Its) { return Its == std::errc::no_such_file_or_directory; };
 	for (fs::recursive_directory_iterator Entry(Folder, Error), End; !Error && Entry != End; Entry.increment(Error)) {
 		if (++Entries > MaxWatchedEntries) return std::nullopt;
 		const fs::file_status Status = Entry->symlink_status(Error);
+		if (IsGone(Error)) continue;
 		if (Error) break;
 		// A link that a package may use leads to a file in the same folder.
 		if (IsLink(Entry->path(), Status)) {
@@ -132,8 +135,8 @@ std::optional<std::vector<TStamp>> StampsOf(const fs::path &Folder)
 		const bool Counts = Entry->path().extension() == ".luau" || Entry->path().extension() == ".rml" || IsStyleFile(Entry->path()) || Entry->path().filename() == "mod.json" || Entry->path().filename() == "module.json";
 		if (!Counts || !fs::is_regular_file(Status)) continue;
 		TStamp Stamp{Entry->path(), Entry->file_size(Error), {}};
-		if (Error) break;
-		Stamp.Changed = Entry->last_write_time(Error);
+		if (!Error) Stamp.Changed = Entry->last_write_time(Error);
+		if (IsGone(Error)) continue;
 		if (Error) break;
 		Stamps.push_back(std::move(Stamp));
 	}

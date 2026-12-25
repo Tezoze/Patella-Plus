@@ -164,6 +164,7 @@ public:
 	// With a number the references are the host's.
 	virtual std::expected<ui::TNode, std::string> LoadFile(TLoadWish) { return std::unexpected(std::string()); }
 	virtual std::string RemoveNode(ui::TNode) { return {}; }
+	virtual std::string SetNodeText(ui::TNode, const std::string & /*Text*/) { return {}; }
 	// As Connect.
 	virtual std::expected<int, std::string> ConnectNode(ui::TNode, std::string_view /*Kind*/, int /*Handler*/) { return std::unexpected(std::string()); }
 	// Pushes what the module's main.luau returned. Not empty: why not, and nothing is pushed.

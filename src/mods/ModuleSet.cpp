@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <format>
 #include <iterator>
+#include <limits>
 #include <system_error>
 
 namespace patella::mods {
@@ -114,6 +115,13 @@ std::string Within(const std::string &Id, std::string_view Text)
 	return std::string(Text);
 }
 
+// In the place of the files of a folder that can't be read: unlike any that can.
+constexpr std::uintmax_t LockedSize = (std::numeric_limits<std::uintmax_t>::max)();
+std::vector<TStamp> LockedFiles(const fs::path &Folder) { return {{Folder, LockedSize, {}}}; }
+bool IsLocked(const std::vector<TStamp> &Files) { return Files.size() == 1 && Files.front().Size == LockedSize; }
+std::string LockedText(std::string_view Id) { return std::format("modules/{} can't be read, or has too many files", Id); }
+constexpr int LooksBeforeTelling = 2; // it may be over at the next
+
 // Saved as empty: the editor isn't done. What was there counts on, and a new one isn't there yet.
 std::vector<TStamp> WithoutEmpty(std::vector<TStamp> Files, const std::vector<TStamp> &Before)
 {
@@ -152,9 +160,15 @@ bool TModuleShelf::HasOwn(std::string_view Id) const { return std::ranges::conta
 void TModuleShelf::Open(bool InOwnOnly)
 {
 	OwnOnly = InOwnOnly;
-	if (std::exchange(IsOpen, true) || OwnOnly) return;
+	if (!std::exchange(IsOpen, true) && !OwnOnly) Update();
+}
+
+void TModuleShelf::Update()
+{
+	std::set<std::string, std::less<>> Now;
 	for (const auto &[Id, State] : UpdateModules(Folder, Own))
-		if (State == TModuleState::Unwritable) Unwritable.insert(Id);
+		if (State == TModuleState::Unwritable) Now.insert(Id);
+	Unwritable = std::move(Now);
 }
 
 // The client's and the player's, by name.
@@ -169,8 +183,8 @@ std::vector<std::string> TModuleShelf::Ids() const
 TModuleState TModuleShelf::StateNow(const std::string &Id) const
 {
 	const TModuleState State = ModuleState(Folder, Id, Own);
-	// Own is what ModuleState says of one that is older, too.
-	const bool IsOld = Unwritable.contains(Id) && (State == TModuleState::Own || State == TModuleState::Removed);
+	// Own is what ModuleState says of one that is older, too, and Removed of one that the client could not write.
+	const bool IsOld = Unwritable.contains(Id) && (State == TModuleState::Own || (State == TModuleState::Removed && !WereThere.contains(Id)));
 	return IsOld ? TModuleState::Unwritable : State;
 }
 
@@ -199,7 +213,14 @@ const std::vector<TStamp> &TModuleShelf::FilesIn(const TStamps &Stamps, std::str
 	return Found == Stamps.end() ? None : Found->second;
 }
 
-// Nothing where the folder can't be read, for example while it is away.
+// Whether the folder is a module's, also where nobody can tell.
+bool TModuleShelf::IsModuleThere(const std::string &Id) const
+{
+	std::error_code Error;
+	return HasOwn(Id) || fs::exists(Folder / FromUtf8(Id) / "module.json", Error) || Error;
+}
+
+// Nothing where the folder modules/ itself can't be read, for example while it is away.
 std::optional<TModuleShelf::TStamps> TModuleShelf::ReadStamps() const
 {
 	TStamps Result;
@@ -212,15 +233,23 @@ std::optional<TModuleShelf::TStamps> TModuleShelf::ReadStamps() const
 			continue; // no module has such a name
 		}
 		if (Name.starts_with('.') || IsSetAside(Name)) continue;
-		const fs::file_status Status = Entry->symlink_status(Error);
-		if (Error) break;
+		std::error_code Wrong; // of this one alone
+		const fs::file_status Status = Entry->symlink_status(Wrong);
+		if (Wrong == std::errc::no_such_file_or_directory) continue;
+		if (Wrong) {
+			Result.emplace(std::move(Name), LockedFiles(Entry->path()));
+			continue;
+		}
 		if (IsLink(Entry->path(), Status)) {
 			Result.emplace(std::move(Name), std::vector<TStamp>()); // it isn't followed
 			continue;
 		}
 		if (!fs::is_directory(Status)) continue;
 		std::optional<std::vector<TStamp>> Files = StampsOf(Entry->path());
-		if (!Files) return std::nullopt;
+		if (!Files) {
+			Result.emplace(std::move(Name), LockedFiles(Entry->path()));
+			continue;
+		}
 		std::vector<TStamp> Its = WithoutEmpty(std::move(*Files), FilesIn(Seen, Name));
 		Result.emplace(std::move(Name), std::move(Its));
 	}
@@ -228,11 +257,35 @@ std::optional<TModuleShelf::TStamps> TModuleShelf::ReadStamps() const
 	return Result;
 }
 
+// Times: as so many looks.
+void TModuleShelf::NoteFolders(const TStamps &Now, int Times)
+{
+	for (const auto &[Id, Files] : Now) {
+		WereThere.insert(Id);
+		if (IsLocked(Files)) Locked[Id] += Times;
+	}
+	const auto IsOver = [&Now](const std::string &Id) { return !IsLocked(FilesIn(Now, Id)); };
+	std::erase_if(Locked, [&](const auto &Entry) { return IsOver(Entry.first); });
+	std::erase_if(ToldLocked, IsOver);
+}
+
+std::vector<TModuleShelf::TLine> TModuleShelf::TakeLocked()
+{
+	std::vector<TLine> Lines;
+	for (const auto &[Id, Times] : Locked)
+		if (Times >= LooksBeforeTelling && !Off.contains(Id) && !ToldLocked.contains(Id) && IsModuleThere(Id)) Lines.push_back({Id, LockedText(Id), {}});
+	for (const TLine &Line : Lines) ToldLocked.insert(Line.Module);
+	return Lines;
+}
+
 TModuleShelf::TNews TModuleShelf::Look()
 {
 	if (OwnOnly) return TNews::None;
 	std::optional<TStamps> Now = ReadStamps();
 	if (!Now) return TNews::None;
+	NoteFolders(*Now, 1);
+	for (auto &[Id, Files] : *Now)
+		if (IsLocked(Files) && Seen.contains(Id)) Files = FilesIn(Seen, Id);
 	const auto HasInfo = [](const std::vector<TStamp> &Files) { return std::ranges::any_of(Files, [](const TStamp &File) { return File.File.filename() == "module.json"; }); };
 	std::set<std::string> All;
 	for (const TStamps *Stamps : {&std::as_const(Seen), &std::as_const(*Now)})
@@ -243,7 +296,7 @@ TModuleShelf::TNews TModuleShelf::Look()
 		if (News == TNews::Files || Off.contains(Id) || (Seen.contains(Id) == Now->contains(Id) && Old == New)) continue;
 		if (!HasOwn(Id) && !HasInfo(Old) && !HasInfo(New)) continue; // some folder of the player's
 		const TModule *Module = Accepted.Find(Id);
-		const bool IsStyle = IsRunning && Module != nullptr && Module->IsInFolder && IsStyleChange(Old, New);
+		const bool IsStyle = IsRunning && Module != nullptr && Module->IsInFolder && IsStyleChange(Old, New) && IsStyleChange(FilesIn(Taken, Id), New);
 		News = IsStyle ? TNews::Styles : TNews::Files;
 	}
 	Seen = std::move(*Now);
@@ -253,28 +306,50 @@ TModuleShelf::TNews TModuleShelf::Look()
 bool TModuleShelf::HasNewFiles(const std::string &Id) const { return FilesIn(Seen, Id) != FilesIn(Taken, Id); }
 bool TModuleShelf::HasNewer() const
 {
-	return std::ranges::any_of(Accepted.Modules, [this](const TModule &Module) { return Module.IsInFolder && HasNewFiles(Module.Id); });
+	return HasFolder && std::ranges::any_of(Accepted.Modules, [this](const TModule &Module) { return Module.IsInFolder && HasNewFiles(Module.Id); });
 }
 
 // ---- A start ----
 
-void TModuleShelf::Begin(TWhy InWhy)
+bool TModuleShelf::Begin(TWhy InWhy)
 {
 	// What can fail comes first, and nothing is lost when it does.
 	std::map<std::string, TModuleState, std::less<>> Now;
 	std::optional<TStamps> Files;
 	if (!OwnOnly) Files = ReadStamps(); // before the files are read: what is saved while the modules start is seen at the next look
 	const bool IsThere = Files.has_value();
-	if (IsThere)
-		for (const TOwnFile &File : Own)
-			if (const std::string Id(File.Module); !Now.contains(Id)) Now.emplace(Id, StateNow(Id));
+	// Of a set that failed no one knows whether it can go on; any other waits for the folder.
+	if (!IsThere && IsRunning && InWhy != TWhy::Failed && std::ranges::any_of(Accepted.Modules, &TModule::IsInFolder)) return false;
+	if (IsThere) {
+		const auto IsNewlyLocked = [this](const auto &Entry) { return IsLocked(Entry.second) && Seen.contains(Entry.first) && !IsLocked(FilesIn(Seen, Entry.first)); };
+		// It may have been but for a moment.
+		if (std::ranges::any_of(*Files, IsNewlyLocked))
+			if (std::optional<TStamps> Again = ReadStamps()) Files = std::move(Again);
+		const auto IsBack = [&](const std::string &Id) { return IsLocked(FilesIn(Taken, Id)) && !IsLocked(FilesIn(*Files, Id)); };
+		if (!HasFolder || std::ranges::any_of(Unwritable, IsBack)) {
+			Update(); // as at the start of the client, when it could not
+			if (std::optional<TStamps> Again = ReadStamps()) Files = std::move(Again);
+		}
+		NoteFolders(*Files, LooksBeforeTelling);
+		for (const TOwnFile &File : Own) {
+			const std::string Id(File.Module);
+			if (Now.contains(Id)) continue;
+			TModuleState State = StateNow(Id);
+			// It went since it was listed. The next look knows whether it stays away.
+			const auto Its = Files->find(Id);
+			if (State == TModuleState::Removed && Its != Files->end()) Its->second = LockedFiles(Folder / FromUtf8(Id));
+			if (Its != Files->end() && IsLocked(Its->second)) State = TModuleState::Unwritable;
+			Now.emplace(Id, State);
+		}
+	}
 	TRefusals Old = Refused;
 	Before = std::move(Old);
 	Why = InWhy;
 	if (Why == TWhy::Saved) Refused.clear();
 	HasFolder = IsThere;
 	States = std::move(Now);
-	if (Files) Seen = std::move(*Files);
+	Seen = Files ? std::move(*Files) : TStamps(); // so that a look finds all of them new when the folder is back
+	return true;
 }
 
 TModulePlan TModuleShelf::Plan() const
@@ -305,9 +380,11 @@ TModulePlan TModuleShelf::Plan() const
 			Result.Notes.emplace(Id, "removed by you");
 		} else if (Its == TModuleState::Unwritable) {
 			Found.emplace(Id, MakeModule(Id, false, false));
-			if (!OwnOnly) Result.Notes.emplace(Id, std::format("the client's own runs: modules/{} can't be read or written", Id));
+			if (!OwnOnly) Result.Notes.emplace(Id, std::format("the client's own runs: {}", IsLocked(FilesIn(Seen, Id)) ? LockedText(Id) : std::format("modules/{} can't be read or written", Id)));
 		} else if (!IsOwn && !IsModuleId(Id)) {
 			Result.Notes.emplace(Id, "the folder's name must be 1 to 40 of a-z, 0-9, - and _");
+		} else if (IsLocked(FilesIn(Seen, Id)) && IsModuleThere(Id)) {
+			Result.Notes.emplace(Id, "did not start: " + LockedText(Id));
 		} else {
 			std::error_code Error;
 			const fs::path Place = Folder / FromUtf8(Id);
@@ -466,6 +543,14 @@ bool TModuleShelf::LeaveOut(const std::string &Id, const std::string &Text, std:
 	Lines.push_back({Id, Note, {}});
 	Refused.insert_or_assign(Id, TRefusal{true, std::move(Note), FilesIn(Seen, Id)});
 	return true;
+}
+
+std::vector<std::string> TModuleShelf::HaveNewStyles() const
+{
+	std::vector<std::string> Result;
+	for (const TModule &Module : Accepted.Modules)
+		if (Module.IsInFolder && HasNewFiles(Module.Id)) Result.push_back(Module.Id);
+	return Result;
 }
 
 void TModuleShelf::Restyled(const std::vector<std::string> &Problems, std::vector<TLine> &Lines)

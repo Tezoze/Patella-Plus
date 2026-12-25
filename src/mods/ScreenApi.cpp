@@ -187,7 +187,7 @@ int WriteElement(lua_State *L)
 		if (Node == 0) Raise(L, "this is no element");
 		TModContext &Context = ContextOf(L);
 		const TElementCall Call{L, "text", Context, ScreenOf(L, Context), Node};
-		Call.Check(Call.Screen.SetText(Node, Call.Value(3)));
+		Call.Check(Context.SetNodeText(Node, Call.Value(3)));
 		return 0;
 	}
 	lua_pushvalue(L, 2);
