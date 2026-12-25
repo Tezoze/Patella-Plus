@@ -1,0 +1,107 @@
+body {
+	display: block; box-sizing: border-box; width: 100%; height: 100%; padding: 4px; overflow: hidden auto;
+	font-family: smooth; font-size: 12px; line-height: 14px; color: #b0b0b0;
+}
+div, p, h1, h2, h3, h4, h5, h6, ul, ol, li, form, tabset, tabs, panels, panel { display: block; }
+h1, h2, h3, h4, h5, h6 { color: #ffffff; margin: 2px 0; }
+strong, b { color: #ffffff; }
+ul, ol { margin: 2px 0; }
+li { margin-left: 8px; }
+hr { display: block; height: 1px; margin: 4px 0; background-color: #707070; }
+table { box-sizing: border-box; display: table; width: 100%; }
+tr { box-sizing: border-box; display: table-row; }
+td, th { box-sizing: border-box; display: table-cell; padding: 0 2px; }
+th { color: #ffffff; }
+col { box-sizing: border-box; display: table-column; }
+colgroup { display: table-column-group; }
+thead, tbody, tfoot { display: table-row-group; }
+img, item, outfit { display: inline-block; vertical-align: middle; }
+
+button, input.button, input.submit, input.reset, tab {
+	display: inline-block; box-sizing: border-box; height: 20px; padding: 3px 8px; vertical-align: middle; white-space: nowrap;
+	decorator: skin(button); font-family: small; line-height: 14px; color: #ffffff; text-align: center;
+}
+button:active, input.button:active, input.submit:active, input.reset:active, tab:selected { decorator: skin(button-down); padding: 4px 7px 2px 9px; }
+button:disabled, input:disabled, textarea:disabled, select:disabled { color: #707070; }
+
+input.text, textarea, select {
+	display: inline-block; box-sizing: border-box; width: 100px; height: 20px; padding: 3px; vertical-align: middle;
+	decorator: skin(field); color: #e0e0e0; caret-color: #ffffff; text-align: left;
+}
+textarea { width: 100%; height: 62px; }
+selection { background-color: #808080; color: #ffffff; }
+input.checkbox, input.radio { display: inline-block; width: 12px; height: 12px; vertical-align: middle; decorator: skin(check-off); }
+input.checkbox:checked, input.radio:checked { decorator: skin(check-on); }
+input.range { display: inline-block; width: 100px; height: 12px; vertical-align: middle; }
+input.range slidertrack { height: 12px; decorator: skin(field); }
+input.range sliderbar { width: 12px; height: 12px; decorator: skin(button); }
+input.range sliderarrowdec, input.range sliderarrowinc { width: 0; height: 0; }
+
+select selectvalue { height: 14px; margin-right: 14px; }
+select selectarrow { width: 12px; height: 12px; margin-top: 1px; decorator: skin(scroll-down); }
+select selectbox { box-sizing: border-box; max-height: 142px; padding: 1px; background-color: #363636; border: 1px #707070; }
+select selectbox option { display: block; padding: 0 3px; white-space: nowrap; }
+select selectbox option:hover, select selectbox option:checked { background-color: #585858; color: #ffffff; }
+
+progress { display: inline-block; box-sizing: border-box; width: 100px; height: 8px; vertical-align: middle; border: 1px #000000; background-color: #282828; }
+progress fill { background-color: #b0b0b0; }
+
+scrollbarvertical { width: 12px; }
+scrollbarhorizontal { height: 12px; }
+scrollbarvertical slidertrack { width: 12px; decorator: skin(scroll-back); }
+scrollbarhorizontal slidertrack { height: 12px; decorator: skin(scroll-back); }
+scrollbarvertical sliderbar { width: 12px; min-height: 12px; decorator: skin(scroll-bar); }
+scrollbarhorizontal sliderbar { height: 12px; min-width: 12px; decorator: skin(scroll-bar); }
+scrollbarvertical sliderarrowdec { width: 12px; height: 12px; decorator: skin(scroll-up); }
+scrollbarvertical sliderarrowinc { width: 12px; height: 12px; decorator: skin(scroll-down); }
+
+/* ---- The windows of corelib: window.rml, window.luau ---- */
+
+.corelib-windows { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 1; }
+.corelib-window { position: absolute; drag: drag; }
+/* What takes the mouse itself doesn't move the window. */
+.corelib-window button, .corelib-window [data-event-click] { drag: block; }
+
+.corelib-window > .content { position: absolute; left: 4px; top: 15px; right: 4px; bottom: 4px; overflow: hidden; clip: always; }
+.corelib-window > .content > part { width: 100%; height: 100%; }
+
+.corelib-window > .bar { position: absolute; left: 0; top: 0; right: 0; height: 15px; }
+.corelib-window > .bar > .icon { position: absolute; left: 4px; top: 2px; width: 12px; height: 12px; }
+.corelib-window > .bar > .icon > item { display: block; width: 12px; height: 12px; }
+.corelib-window > .bar > .title {
+	position: absolute; left: 20px; top: 2px; right: 41px; height: 14px; overflow: hidden; clip: always;
+	white-space: nowrap; text-overflow: "..."; color: #909090;
+}
+
+.corelib-window > .up, .corelib-window > .minimize, .corelib-window > .close {
+	position: absolute; top: 2px; width: 12px; height: 12px; drag: block;
+}
+.corelib-window > .up { right: 27px; decorator: skin(up); }
+.corelib-window > .up:active:hover { decorator: skin(up-down); }
+.corelib-window > .minimize { right: 16px; decorator: skin(minimize); }
+.corelib-window > .minimize:active:hover { decorator: skin(minimize-down); }
+.corelib-window > .close { right: 3px; decorator: skin(close); }
+.corelib-window > .close:active:hover { decorator: skin(close-down); }
+
+/* Where the mouse changes the height, and in the corner of a floating window the width, too. */
+.corelib-window > .height, .corelib-window > .corner { position: absolute; right: 0; bottom: 0; height: 0; }
+.corelib-window > .height { left: 0; }
+.corelib-window > .height > .picture { position: absolute; left: 3px; bottom: 3px; width: 13px; height: 13px; decorator: skin(resizer); }
+.corelib-window > .height > .edge { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; }
+.corelib-window > .corner { display: none; width: 0; drag: drag; }
+.corelib-window > .corner > .right { position: absolute; right: 0; bottom: 0; width: 4px; height: 12px; }
+.corelib-window > .corner > .bottom { position: absolute; right: 0; bottom: 0; width: 12px; height: 4px; cursor: ns-resize; }
+
+.corelib-window.floating > .corner { display: block; }
+.corelib-window.fixed > .height, .corelib-window.fixed > .corner { display: none; }
+.corelib-window.minimized > .content, .corelib-window.minimized > .height, .corelib-window.minimized > .corner { display: none; }
+.corelib-window.minimized > .minimize { decorator: skin(restore); }
+.corelib-window.minimized > .minimize:active:hover { decorator: skin(restore-down); }
+
+/* The column below its last window, and the place that a dragged window has left. */
+.corelib-free { box-sizing: border-box; position: absolute; border: 2px transparent; }
+.corelib-gap { position: absolute; background-color: black; }
+
+/* ---- What the mouse moves up and down: splitter.luau ---- */
+
+.corelib-splitter { drag: drag; cursor: ns-resize; }

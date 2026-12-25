@@ -634,17 +634,32 @@ TModuleSet::TModuleSet(TDeepStack DeepStack, std::unique_ptr<ui::IScreen> InScre
 
 std::string TModuleSet::FileName(std::string_view Id, std::string_view Name) { return std::format("{}/{}", Id, Name); }
 
-TModuleSet::TMember *TModuleSet::Asking(lua_State *L)
+TModuleSet::TMember *TModuleSet::MemberOf(std::string_view Source)
 {
+	const auto Found = std::ranges::find(Members, Source.substr(1, Source.find('/') - 1), &TMember::Id);
+	return Found == Members.end() ? nullptr : &*Found;
+}
+
+TModuleSet::TMember *TModuleSet::Asking(lua_State *L, bool IsForCaller)
+{
+	const TMember *Asker = nullptr;
 	lua_Debug Info;
 	for (int Level = 0; lua_getinfo(L, Level, "s", &Info) != 0; ++Level) {
-		const std::string_view Source = Info.source;
-		if (Source == "=[C]") continue;
-		const std::string_view Id = Source.substr(1, Source.find('/') - 1);
-		const auto Found = std::ranges::find(Members, Id, &TMember::Id);
-		return Found == Members.end() ? nullptr : &*Found;
+		if (Info.source == std::string_view("=[C]")) continue;
+		TMember *const Its = MemberOf(Info.source);
+		if (Its == nullptr || !IsForCaller || (Asker != nullptr && Its != Asker)) return Its;
+		Asker = Its;
 	}
 	return nullptr;
+}
+
+TModuleSet::TMember *TModuleSet::OwnerOf(lua_State *L, int Index)
+{
+	lua_Debug Info;
+	lua_pushvalue(L, Index);
+	const bool IsThere = lua_getinfo(L, -1, "s", &Info) != 0;
+	lua_pop(L, 1);
+	return IsThere ? MemberOf(Info.source) : nullptr;
 }
 
 std::string TModuleSet::Push(lua_State *L, std::string_view Id)

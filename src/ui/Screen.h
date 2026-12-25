@@ -38,7 +38,7 @@ public:
 
 struct TNodeEvent {
 	TNode Node = 0;   // the one that listens; of an action that a file names: the number that Load gave for the file
-	std::string Kind; // click, rightclick, doubleclick, mousedown, mouseup, mouseover, mouseout, dragstart, drag, dragend, resize, change
+	std::string Kind; // one of Screen.cpp's Kinds
 	int MouseX = 0, MouseY = 0;
 	TPageAction Action; // Name is empty unless data-event-... named one. Of a change that is listened to: the new value as argument
 };
@@ -66,9 +66,14 @@ public:
 	// As the last layout, which Update makes, has it.
 	[[nodiscard]] virtual std::optional<TArea> Box(TNode Node) = 0; // on the screen; none: not shown
 	[[nodiscard]] virtual std::string PartAt(int x, int y) = 0;     // empty: an element of the modules, or nothing
+	// The same for the right button and the wheel, which an element with the attribute "grip" leaves to what is below it.
+	[[nodiscard]] virtual std::string PartBelowGrip(int x, int y) = 0;
+	[[nodiscard]] virtual std::string Cursor() = 0; // the style of the element that had the last MouseMove: "ns-resize"
 
-	// Key: "corelib/style.rcss"; replaces one there. Not empty: what is wrong, and all looks as before.
-	virtual std::string SetStyleSheet(std::string_view Key, std::string_view Text) = 0;
+	// The left button was pressed there on a part, which has the mouse now. The page only hears of it: the event "partpress" goes to
+	// the part's element and those around it, and is no press.
+	virtual void PartPressed(int x, int y) = 0;
+
 	virtual std::vector<TNodeEvent> TakeNodeEvents() = 0; // in order. The actions, too: TakeActions has none
 };
 

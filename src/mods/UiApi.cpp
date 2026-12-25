@@ -539,6 +539,7 @@ std::string OptionsProblem(lua_State *L, int Index, std::string_view Name, std::
 		const int Value = lua_gettop(L);
 		if (Option == "parent") return ElementProblem(L, Value, std::format("{}.parent", Name));
 		if (Option == "data") return DataProblem(L, Value, std::format("{}.data", Name));
+		if (Option == "caller") return lua_isboolean(L, Value) ? "" : std::format("{}.caller must be true or false, not {}", Name, TypeAt(L, Value));
 		if (Option == "actions") return ActionsProblem(L, Value, std::format("{}.actions", Name));
 		if (lua_type(L, -1) != LUA_TSTRING) return std::format("{}.{} must be a string, not {}", Name, Option, TypeAt(L, -1));
 		const std::string_view Text = TextAt(L, -1);

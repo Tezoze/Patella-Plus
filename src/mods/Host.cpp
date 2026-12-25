@@ -66,13 +66,14 @@ constexpr double LookMs = 1000;  // between two looks at the files, in developer
 constexpr double LookShare = 20; // and so many times as long as the look took
 constexpr const char *MainFile = "main.luau";
 // Of the modules.
-constexpr double RetryMs = 5000;              // after a start for which the client had no memory
-constexpr double LoginMs = 500;               // from the client's window to onEnter, before which the modules don't hear of the parts
-constexpr double RepairMs = 60000;            // a screen that fails again so soon after a new one was made ends
-constexpr std::size_t MaxHeld = 1000;         // lines
-constexpr std::size_t MaxScreenEvents = 1000; // that wait
-constexpr int MaxRounds = 4;                  // of telling the modules and laying out in one settling: what they make change after it waits
-constexpr int FirstUpdates = 3;               // of a new screen, before it is shown: so many in a row may be too slow
+constexpr double RetryMs = 5000;                    // after a start for which the client had no memory
+constexpr double LoginMs = 500;                     // from the client's window to onEnter, before which the modules don't hear of the parts
+constexpr double RepairMs = 60000;                  // a screen that fails again so soon after a new one was made ends
+constexpr std::size_t MaxHeld = 1000;               // lines
+constexpr std::size_t MaxScreenEvents = 1000;       // that wait
+constexpr int MaxRounds = 4;                        // of telling the modules and laying out in one settling: what they make change after it waits
+constexpr std::string_view StyleModule = "corelib"; // whose BaseStyleFile all pages begin with
+constexpr int FirstUpdates = 3;                     // of a new screen, before it is shown: so many in a row may be too slow
 
 // ---- The player's choice: "id permission permission" ----
 
@@ -367,7 +368,7 @@ private:
 // answers to that one may follow.
 bool IsNewPress(const ui::TPageAction &Action) { return Action.IsPress && !Action.IsSame; }
 
-bool IsOfSize(const ui::TNodeEvent &Event) { return Event.Kind == "resize"; }
+bool IsOfSize(const ui::TNodeEvent &Event) { return Event.Kind == "resize" || Event.Kind == "move"; }
 
 // "one\ntwo": the first is the error, and Others gets the rest.
 std::string FirstLine(const std::string &Problem, const std::function<void(std::string_view)> &Others)
@@ -709,8 +710,8 @@ public:
 
 	std::expected<ui::TNode, std::string> LoadFile(TLoadWish Wish) override
 	{
-		const TMod *Asker = Asking(Wish.Caller);
-		if (Asker == nullptr) return std::unexpected(std::string(NoAsker));
+		const TMod *Asker = Asking(Wish.Caller, Wish.IsCallers);
+		if (Asker == nullptr) return std::unexpected(std::string(Wish.IsCallers ? NoCaller : NoAsker));
 		if (std::expected<std::string, std::string> Key = Asker->Reader->Key(Wish.File); !Key) return std::unexpected(std::move(Key.error()));
 		if (Loads.size() >= MaxNodeHandlers) SweepNodes();
 		if (std::string Problem = Loads.size() < MaxNodeHandlers ? NumberProblem() : std::format("at most {} files", MaxNodeHandlers); !Problem.empty()) return std::unexpected(std::move(Problem));
@@ -757,6 +758,41 @@ public:
 		return ++LastNumber;
 	}
 	std::string PushModule(lua_State *L, std::string_view Id) override { return Set->Push(L, Id); }
+	std::string CallOther(lua_State *L) override
+	{
+		const TModuleSet::TMember *Its = Set->OwnerOf(L, 1);
+		if (Its == nullptr) return "modules.call: handler must be a function that stands in a module's file";
+		TMod &Other = static_cast<TMod &>(*Its->Context);
+		std::optional<TError> Error;
+		{
+			// The press goes with the call, and comes back as it is then.
+			struct TTurn {
+				TTurn(TMod &It, TMod &TheOther) : Mod(It), Other(TheOther)
+				{
+					Mod.Set->Running = &Other;
+					Other.Press = Mod.Press;
+				}
+				~TTurn()
+				{
+					Mod.Set->Running = &Mod;
+					Mod.Press = Other.Press;
+					if (&Mod != &Other) Other.Press = TPressState::None;
+				}
+				TTurn(const TTurn &) = delete;
+				TTurn &operator=(const TTurn &) = delete;
+				TMod &Mod, &Other;
+			};
+			const TTurn Turn(*this, Other);
+			Other.Refresh();
+			Other.GameRefusal.clear();
+			Error = Machine.CallWithin(L, 1);
+		}
+		if (Host.Abandoned) return {};
+		if (IsStarting()) return Error ? Error->Text : std::string();
+		Host.Judge(Other, Error);
+		if (Error) Host.Judged = std::move(Error->Text);
+		return {};
+	}
 	// What belonged to elements that are gone.
 	void SweepNodes()
 	{
@@ -898,15 +934,16 @@ private:
 
 	[[nodiscard]] TKept Values(std::string FileName) const { return {ModName, {Host.Folders.Data, Package.Id, std::move(FileName)}}; }
 	// The module whose file asks for one of its files; nullptr: the call comes from none.
-	[[nodiscard]] TMod *Asking(lua_State *L) const
+	[[nodiscard]] TMod *Asking(lua_State *L, bool IsForCaller = false) const
 	{
-		const TModuleSet::TMember *Its = Set->Asking(L);
+		const TModuleSet::TMember *Its = Set->Asking(L, IsForCaller);
 		return Its == nullptr ? nullptr : static_cast<TMod *>(Its->Context);
 	}
 	// As the machine knows it: errors name it so.
 	[[nodiscard]] std::string FileName(std::string_view Name) const { return Set == nullptr ? std::string(Name) : TModuleSet::FileName(PlainId(), Name); }
 
 	static constexpr std::string_view NoAsker = "only a file's own code can ask for another one";
+	static constexpr std::string_view NoCaller = "no other module's code has called this one";
 	static constexpr std::string_view NoPress = "only in answer to a key press or a click";
 	static constexpr std::string_view OneAction = "only one action per key press or click";
 	static constexpr std::string_view Replaced = "a newer dialog has taken this one's name";
@@ -1900,6 +1937,19 @@ std::optional<TError> THost::Invoke(TMod &Mod, int Handler, const TPush &Push)
 	return Error;
 }
 
+// What one call has come to. Too many errors end the mod.
+void THost::Judge(TMod &Mod, const std::optional<TError> &Error)
+{
+	if (!Error) {
+		Mod.ErrorsInARow = 0;
+	} else if (!Mod.GameRefusal.empty() && Error->Text.ends_with(Mod.GameRefusal)) {
+		Print(Mod.ModName, Error->Text, false);
+	} else if (!Mod.IsTolerated) {
+		PrintError(Mod.ModName, Error->Text, Error->Stack);
+		if (++Mod.ErrorsInARow >= MaxErrorsInARow) SwitchOff(Mod, Mod.IsModule() ? std::string_view(Error->Text) : "ten errors in a row");
+	}
+}
+
 // The caller finds its place again afterwards: the call may have changed the mod's handlers, or ended all mods. Shared: the
 // press, where several calls answer one.
 void THost::Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress, TPressState *Shared)
@@ -1907,27 +1957,18 @@ void THost::Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress, TPress
 	const TPressState Its = Shared == nullptr ? TPressState::Fresh : *Shared;
 	Mod.Press = IsPress ? Its : TPressState::None;
 	const double Before = Mod.PassSpent;
+	Judged.clear();
 	const std::optional<TError> Error = Invoke(Mod, Handler, Push);
 	if (Abandoned) return;
 	if (Shared != nullptr) *Shared = Mod.Press;
 	Mod.Press = TPressState::None;
-	if (!Error) {
-		Mod.ErrorsInARow = 0;
-	} else if (!Mod.GameRefusal.empty() && Error->Text.ends_with(Mod.GameRefusal)) {
-		Print(Mod.ModName, Error->Text, false);
-	} else if (!Mod.IsTolerated) {
-		++Mod.ErrorsInARow;
-		PrintError(Mod.ModName, Error->Text, Error->Stack);
-	}
+	if (!Error || Error->Text != Judged) Judge(Mod, Error); // else the module that it called took too long
 	const double Now = Game.Milliseconds();
 	// What a mod's window makes the modules do is the mod's work, unless one of them is itself too slow.
 	const double Spent = Mod.PassSpent - Before;
 	if (Calling == nullptr || Spent >= TLimits{}.CallMs) Mod.Workload.Add(Now, Spent);
 	++Calls;
-	if (Mod.ErrorsInARow >= MaxErrorsInARow)
-		SwitchOff(Mod, Mod.IsModule() && Error ? std::string_view(Error->Text) : "ten errors in a row");
-	else if (Calling == nullptr)
-		Limit(Mod, Now);
+	if (Mod.ErrorsInARow < MaxErrorsInARow && Calling == nullptr) Limit(Mod, Now);
 	if (Calling == nullptr) FulfilRequests(); // else a mod waits for its window, and can't end now
 }
 
@@ -2137,6 +2178,7 @@ void THost::PrepareModules()
 			auto Made = std::make_unique<TModuleShelf>(Folders.Modules, Parts.Own);
 			Made->Open(Settings.OwnModulesOnly());
 			Shelf = std::move(Made);
+			if (const auto Own = StyleOf({}); Own && UseStyle(*Own).empty()) Style = *Own;
 			Wish = TModuleShelf::TWhy::Asked;
 		} else if (Now >= NextModuleLook) {
 			LookAtModules();
@@ -2179,10 +2221,20 @@ void THost::LookAtModules()
 	Tell(Shelf->TakeLocked());
 	if (News == TModuleShelf::TNews::Files) Wish = TModuleShelf::TWhy::Saved;
 	if (News != TModuleShelf::TNews::Styles || Wish || Set == nullptr) return;
-	std::vector<std::string> Problems = Set->Screen->Restyle();
+	std::vector<std::string> Problems;
+	const std::expected<std::string, std::string> Its = StyleOf(Shelf->Running());
+	std::string Wrong = Its ? UseStyle(*Its) : Its.error();
+	if (!Wrong.empty()) {
+		Problems.push_back(std::move(Wrong));
+	} else if (Problems = Set->Screen->Restyle(); !Problems.empty()) {
+		(void)UseStyle(Style);
+	} else if (Style != *Its) {
+		Style = *Its;
+		RestyleWindows();
+	}
 	for (const std::string &Id : Shelf->HaveNewStyles())
-		for (const std::string &Its : Windows.Restyle("@" + Id))
-			if (std::string Problem = TModuleSet::FileName(Id, Its); std::ranges::find(Problems, Problem) == Problems.end()) Problems.push_back(std::move(Problem));
+		for (const std::string &One : Windows.Restyle("@" + Id))
+			if (std::string Problem = TModuleSet::FileName(Id, One); std::ranges::find(Problems, Problem) == Problems.end()) Problems.push_back(std::move(Problem));
 	std::vector<TModuleShelf::TLine> Told;
 	Shelf->Restyled(Problems, Told);
 	Tell(Told);
@@ -2292,11 +2344,18 @@ TModuleFault THost::FaultOf(const std::string &Owner, std::string Text, std::vec
 // Starts the plan's modules beside those that run. Nothing: they are in Newcomers and may take over. Else what went wrong.
 std::optional<TModuleFault> THost::TryModules(const TModulePlan &Plan)
 {
-	if (Plan.Modules.empty()) return std::nullopt; // the player has removed all
 	std::string Owner;
 	const auto Failure = [&](std::string Text, std::vector<std::string> Stack = {}) { return FaultOf(Owner, std::move(Text), std::move(Stack)); };
 
 	try {
+		std::expected<std::string, std::string> Styles = StyleOf(Plan);
+		std::string Wrong = Styles ? UseStyle(*Styles) : Styles.error();
+		if (!Wrong.empty()) {
+			Owner = StyleModule;
+			return Failure(std::move(Wrong));
+		}
+		NewStyle = std::move(*Styles);
+		if (Plan.Modules.empty()) return std::nullopt; // the player has removed all
 		std::expected<std::unique_ptr<ui::IScreen>, std::string> Screen = Parts.MakeScreen();
 		if (!Screen) return Failure(Screen.error());
 		if (Book.Size) (*Screen)->SetSize(Book.Size->Width, Book.Size->Height);
@@ -2353,6 +2412,39 @@ void THost::DropNewcomers() noexcept
 	Newcomers.clear();
 	NewSet.reset();
 	Held.clear();
+	(void)UseStyle(Style);
+}
+
+// corelib's, or the client's copy of it where no corelib is to run. The error names the file.
+std::expected<std::string, std::string> THost::StyleOf(const TModulePlan &Plan) const
+{
+	const TModule *const Its = Plan.Find(StyleModule);
+	const std::shared_ptr<IPackageFiles> Files = Its != nullptr ? Its->Files : OwnPackageFiles(StyleModule, Parts.Own);
+	std::expected<std::string, std::string> Text = Files->Read(ui::BaseStyleFile.substr(StyleModule.size() + 1), 1);
+	if (!Text && Its != nullptr && Parts.SetBaseStyle) return std::unexpected(std::format("{}: {}", ui::BaseStyleFile, Text.error()));
+	return Text.value_or("");
+}
+
+// Not empty: what is wrong with it, and what was there stays.
+std::string THost::UseStyle(const std::string &Text)
+{
+	if (!Parts.SetBaseStyle || Text == UsedStyle) return {};
+	std::string Problem = Parts.SetBaseStyle(Text);
+	if (Problem.empty()) UsedStyle = Text;
+	return Problem;
+}
+
+// After a change of Style.
+void THost::RestyleWindows() noexcept
+{
+	try {
+		for (const std::unique_ptr<TMod> &Mod : Mods) {
+			if (Mod->IsOver) continue;
+			for (const std::string &Problem : Windows.Restyle(Mod->Package.Id)) Print(Mod->ModName, Problem, true);
+		}
+	} catch (...) {
+		// No memory: the open windows keep their look.
+	}
 }
 
 void THost::ShowHeld()
@@ -2382,6 +2474,10 @@ void THost::TakeOver(TModulePlan Plan)
 	Mods.insert(Mods.begin(), std::make_move_iterator(Newcomers.begin()), std::make_move_iterator(Newcomers.end()));
 	Newcomers.clear();
 	if (Set != nullptr) Set->IsStarting = false;
+	if (Style != NewStyle) {
+		Style.swap(NewStyle);
+		RestyleWindows();
+	}
 	GiveParts();
 	ShowHeld();
 	for (const std::unique_ptr<TMod> &Mod : Mods)

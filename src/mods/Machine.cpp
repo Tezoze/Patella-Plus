@@ -822,4 +822,26 @@ std::optional<TError> TMachine::Call(int Reference, const std::function<int(lua_
 	return Resume(Thread.Get(), nullptr, Push(Thread.Get()), {});
 }
 
+std::optional<TError> TMachine::CallWithin(lua_State *T, int Arguments)
+{
+	if (Depth == 0) return TError{"a call within none", {}};
+	const TInnerTurn Turn(*this);
+	ForgetPassing();
+	const int At = lua_gettop(T) - Arguments; // the function's place, and the result's
+	if (Depth > MaxDepth || lua_checkstack(Lua, 4) == 0) {
+		lua_settop(T, At - 1);
+		lua_pushnil(T);
+		return TError{"too many calls inside each other", {}};
+	}
+	const TThread Thread(Lua);
+	lua_xmove(T, Thread.Get(), Arguments + 1);
+	std::optional<TError> Error = Resume(Thread.Get(), T, Arguments, {});
+	if (!Error && lua_gettop(Thread.Get()) > 0) {
+		lua_settop(Thread.Get(), 1);
+		lua_xmove(Thread.Get(), T, 1);
+	}
+	lua_settop(T, At); // nil where there is none
+	return Error;
+}
+
 } // namespace patella::mods

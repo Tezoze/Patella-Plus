@@ -745,7 +745,7 @@ private:
 		try {
 			const std::filesystem::path Folder = platform::SystemFileSystem().SettingsFolder();
 			Windows = MakeClientWindows(Game, Folder / "mod-data");
-			TModuleParts Parts{OwnFiles(), [this] { return Windows->MakeScreen(); }, &ClientParts()};
+			TModuleParts Parts{OwnFiles(), [this] { return Windows->MakeScreen(); }, [this](std::string_view Text) { return Windows->SetBaseStyle(Text); }, &ClientParts()};
 			Host = std::make_unique<THost>(Game, *Windows, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data", Folder / "modules"}, Settings, std::move(Parts));
 		} catch (...) {
 			return nullptr; // no memory: the next pass tries again

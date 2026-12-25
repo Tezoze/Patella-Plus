@@ -141,12 +141,15 @@ void TSprites::Draw(const TThing &Thing, float x, float y, float Size, float Opa
 	// As TGraphics::DrawObject, in whole pixels.
 	const int Whole = static_cast<int>(Size);
 	const int Scale = Whole * 32 / Thing.ExactSize;
+	// Where a pixel's middle falls between two of the sprite, always the left and the lower one, so that nothing changes where it
+	// is moved. In the client's own windows the graphics card's rounding decides; this is what comes nearest to them.
+	const float Between = Image.IsSmooth ? 0 : 1.F / 256;
 	TQuads Quads(Image);
 	for (const TThing::TPart &Part : Thing.Parts) {
 		if (Part.Sprite <= 0) continue;
 		const std::size_t Place = Find({Part.Sprite, Part.Mask, Part.Mask != 0 ? Thing.Colors : std::array<std::uint32_t, 4>{}});
 		if (Place == Cells) continue;
-		const auto u = static_cast<float>(static_cast<int>(Place) % PerLine * Cell + 1), v = static_cast<float>(static_cast<int>(Place) / PerLine * Cell + 1);
+		const auto u = static_cast<float>(static_cast<int>(Place) % PerLine * Cell + 1) - Between, v = static_cast<float>(static_cast<int>(Place) / PerLine * Cell + 1) + Between;
 		Quads.Add(x + static_cast<float>(Whole - Part.Column * Scale), y + static_cast<float>(Whole - Part.Row * Scale), static_cast<float>(Scale), static_cast<float>(Scale), u, v, 32, 32,
 			Rml::ColourbPremultiplied(Alpha, Alpha));
 	}

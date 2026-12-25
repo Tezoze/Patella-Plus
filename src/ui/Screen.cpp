@@ -54,8 +54,8 @@ constexpr std::size_t MaxWrongs = 100;  // problems of what had waited; not take
 struct TKind {
 	std::string_view Name, Its;
 };
-constexpr std::array<TKind, 12> Kinds{{{"click", "click"}, {"rightclick", "rightclick"}, {"doubleclick", "dblclick"}, {"mousedown", "mousedown"}, {"mouseup", "mouseup"}, {"mouseover", "mouseover"},
-	{"mouseout", "mouseout"}, {"dragstart", "dragstart"}, {"drag", "drag"}, {"dragend", "dragend"}, {"resize", ""}, {"change", "change"}}}; // RmlUi tells a new size to documents only
+constexpr std::array<TKind, 14> Kinds{{{"click", "click"}, {"rightclick", "rightclick"}, {"doubleclick", "dblclick"}, {"mousedown", "mousedown"}, {"mouseup", "mouseup"}, {"mouseover", "mouseover"},
+	{"mouseout", "mouseout"}, {"dragstart", "dragstart"}, {"drag", "drag"}, {"dragend", "dragend"}, {"partpress", "partpress"}, {"resize", ""}, {"move", ""}, {"change", "change"}}}; // RmlUi tells a new box to documents only
 
 std::string KindOf(const Rml::Event &Event)
 {
@@ -102,7 +102,7 @@ class TScreenCore final : public TRmlPage, private Rml::EventListener {
 public:
 	using TLater = std::function<std::vector<std::string>(TScreenCore &)>; // answers with the problems
 
-	explicit TScreenCore(IParts &Its) : TRmlPage("", "the screen", ScreenStyles(), true), Parts(&Its) {}
+	explicit TScreenCore(IParts &Its) : TRmlPage("", "the screen", TPageKind::Screen), Parts(&Its) {}
 	~TScreenCore() override { Close(); } // RmlUi knows this as a listener
 	[[nodiscard]] std::string Start();
 
@@ -133,8 +133,9 @@ public:
 	[[nodiscard]] TNode Find(TNode Inside, std::string_view Id);
 	[[nodiscard]] bool IsThere(TNode Node) const { return ElementOf(Node) != nullptr; }
 	[[nodiscard]] std::optional<TArea> Box(TNode Node) const;
-	[[nodiscard]] std::string PartAt(int x, int y);
-	std::string SetStyleSheet(const std::string &Key, const std::string &Text);
+	[[nodiscard]] std::string PartAt(int x, int y, bool IsBelowGrip);
+	[[nodiscard]] std::string Cursor() const { return CursorName; }
+	void PartPressed(int x, int y);
 	std::vector<TNodeEvent> TakeNodeEvents() { return std::exchange(Events, {}); }
 	std::vector<std::string> TakeMessages() override;
 
@@ -142,7 +143,7 @@ private:
 	struct TNodeEntry {
 		Rml::ObserverPtr<Rml::Element> Element;
 		std::set<std::string, std::less<>> Listens;
-		TArea Size; // where it listens to "resize"
+		TArea Box; // where it listens to "resize" or "move"
 	};
 	// While one lives, what RmlUi says is heard for one call alone.
 	class TAlone {
@@ -211,7 +212,7 @@ private:
 	void TakeOut(const TPageFile &File, Rml::Element &Parent);
 	void Sweep();
 	void PlaceParts();
-	void TellSizes();
+	void TellBoxes();
 	void RunWaiting();
 	void Report(std::string Wrong);
 	void AddEvent(TNodeEvent Its);
@@ -309,10 +310,19 @@ std::optional<TArea> TScreenCore::Box(TNode Node) const
 	return Its != nullptr && Problem.empty() ? AreaOf(*Its, Rml::BoxArea::Border) : std::nullopt;
 }
 
-std::string TScreenCore::PartAt(int x, int y)
+std::string TScreenCore::PartAt(int x, int y, bool IsBelowGrip)
 {
-	const Rml::Element *const Its = ElementAt(x, y);
+	Rml::Element *const Top = ElementAt(x, y);
+	const Rml::Element *const Its = IsBelowGrip ? BelowGrip(Top, x, y) : Top;
 	return Its != nullptr ? PartName(*Its) : std::string();
+}
+
+void TScreenCore::PartPressed(int x, int y)
+{
+	Do([&] {
+		Rml::Element *const Its = Context->GetElementAtPoint({static_cast<float>(x), static_cast<float>(y)});
+		if (Its != nullptr && IsPart(*Its)) (void)Its->DispatchEvent("partpress", {{"mouse_x", Rml::Variant(x)}, {"mouse_y", Rml::Variant(y)}});
+	});
 }
 
 // ---- Files ----
@@ -369,7 +379,7 @@ void TScreenCore::AddSheet(const std::shared_ptr<TPageFile> &File, std::string H
 	if (Rules == nullptr) return;
 	const auto IsAsHere = [&File, &Head](const TSheet &Sheet) {
 		const TPageFile &Other = *Sheet.File;
-		if (Sheet.IsGiven || Other.Source.FileName != File->Source.FileName || Sheet.Text != Head) return false;
+		if (Other.Source.FileName != File->Source.FileName || Sheet.Text != Head) return false;
 		const auto HasSame = [&](const std::string &Path) {
 			const std::string There = Other.Prefix + std::string(File->Inside(Path));
 			if (const auto Style = File->Opened.find(Path); Style != File->Opened.end()) {
@@ -381,7 +391,7 @@ void TScreenCore::AddSheet(const std::shared_ptr<TPageFile> &File, std::string H
 		return std::ranges::all_of(File->Joined, HasSame);
 	};
 	if (std::ranges::any_of(Sheets, IsAsHere)) return;
-	Sheets.push_back({File, std::move(Head), false, std::move(Rules), Number});
+	Sheets.push_back({File, std::move(Head), std::move(Rules), Number});
 	Count.Rules += Number;
 	Document->SetStyleSheetContainer(AllStyles());
 }
@@ -516,59 +526,6 @@ void TScreenCore::Sweep()
 	}
 }
 
-std::string TScreenCore::SetStyleSheet(const std::string &Key, const std::string &Text)
-{
-	if (std::string Wrong = CatchUp(); !Wrong.empty()) return Wrong;
-	std::vector<TSheet> Old = Sheets;
-	const int Rules = Count.Rules, LateBefore = Late;
-	std::vector<std::string> Found;
-	bool HasMemory = true;
-	try {
-		const TPageSource Source{Key, [](std::string_view Path) -> std::expected<std::string, std::string> { return std::unexpected(std::format("there is no file \"{}\"", Path)); }, nullptr, {}, false};
-		const auto File = AddFile(Source);
-		const TAlone Alone(*this, Key);
-		const auto Place = std::ranges::find_if(Sheets, [&Key](const TSheet &Sheet) { return Sheet.IsGiven && Sheet.File->Source.FileName == Key; });
-		if (Place != Sheets.end()) Count.Rules -= Place->Number;
-		TSheet New{File, Text, true, nullptr, 0};
-		bool IsInTime = true;
-		Do([&] {
-			const int Others = Count.Rules;
-			Rml::StreamMemory Stream(reinterpret_cast<const Rml::byte *>(Text.data()), Text.size());
-			Stream.SetSourceURL(File->Whole());
-			New.Rules = Rml::Factory::InstanceStyleSheetStream(&Stream);
-			New.Number = Count.Rules - Others;
-			IsInTime = !Deadline->Passed();
-		});
-		Found = Messages.Take();
-		if (IsInTime && Found.empty()) {
-			if (Place != Sheets.end()) *Place = std::move(New);
-			else Sheets.push_back(std::move(New));
-			Do([&] {
-				Document->SetStyleSheetContainer(AllStyles());
-				(void)Context->Update();
-				IsInTime = !Deadline->Passed();
-			});
-			Found = Messages.Take();
-			FindPictures(*File, Found);
-		}
-		if (!IsInTime && Found.empty()) Found.push_back(std::format("{} takes too long", Key));
-	} catch (const std::exception &) {
-		HasMemory = false;
-	}
-	const bool IsFine = HasMemory && Found.empty();
-	if (!IsFine) {
-		Sheets = std::move(Old);
-		Count.Rules = Rules;
-		Late = LateBefore;
-	}
-	Do([&] {
-		if (!IsFine) Document->SetStyleSheetContainer(AllStyles());
-		Sweep();
-	});
-	if (!Problem.empty()) return Problem;
-	return HasMemory ? FirstOf(Found) : NoMemory;
-}
-
 // ---- One element ----
 
 std::expected<TNode, std::string> TScreenCore::Create(const std::string &Tag, TNode Parent, TNode Number)
@@ -685,7 +642,7 @@ std::string TScreenCore::Listen(TNode Node, std::string_view Kind)
 		}
 		TNodeEntry &Entry = Nodes.at(Node);
 		if (!Entry.Listens.emplace(Kind).second) return {};
-		if (Found->Its.empty()) Entry.Size = AreaOf(Its, Rml::BoxArea::Border).value_or(TArea{});
+		if (Found->Its.empty()) Entry.Box = AreaOf(Its, Rml::BoxArea::Border).value_or(TArea{});
 		else Its.AddEventListener(Rml::String(Found->Its), this);
 		return {};
 	});
@@ -736,8 +693,9 @@ void TScreenCore::ProcessEvent(Rml::Event &Event)
 		const TNode Node = Known(Event.GetCurrentElement());
 		if (IsRemoving || Node == 0) return;
 		const Rml::EventId Id = Event.GetId();
-		// The mouse is still over it when it goes to another element inside.
-		if ((Id == Rml::EventId::Mouseover || Id == Rml::EventId::Mouseout) && Event.GetTargetElement() != Event.GetCurrentElement()) return;
+		// The mouse is still over it when it goes to another element inside; and what is dragged inside, such as a scroll bar, isn't it.
+		constexpr std::array OfOneAlone{Rml::EventId::Mouseover, Rml::EventId::Mouseout, Rml::EventId::Dragstart, Rml::EventId::Drag, Rml::EventId::Dragend};
+		if (std::ranges::contains(OfOneAlone, Id) && Event.GetTargetElement() != Event.GetCurrentElement()) return;
 		TNodeEvent Its{Node, KindOf(Event), Event.GetParameter<int>("mouse_x", 0), Event.GetParameter<int>("mouse_y", 0), {}};
 		if (const auto Value = Event.GetParameters().find("value"); Id == Rml::EventId::Change && Value != Event.GetParameters().end()) Its.Action.Arguments.push_back(FromVariant(Value->second));
 		MarkPress(Its.Action, Event);
@@ -747,14 +705,16 @@ void TScreenCore::ProcessEvent(Rml::Event &Event)
 	}
 }
 
-void TScreenCore::TellSizes()
+void TScreenCore::TellBoxes()
 {
 	for (auto &[Node, Entry] : Nodes) {
-		if (!Entry.Element || !Entry.Listens.contains("resize")) continue;
+		const bool WantsSize = Entry.Listens.contains("resize"), WantsPlace = Entry.Listens.contains("move");
+		if (!Entry.Element || (!WantsSize && !WantsPlace)) continue;
 		const auto Now = AreaOf(*Entry.Element.get(), Rml::BoxArea::Border);
-		if (!Now || (Now->Width == Entry.Size.Width && Now->Height == Entry.Size.Height)) continue;
-		AddEvent({Node, "resize", 0, 0, {}});
-		Entry.Size = *Now;
+		if (!Now) continue;
+		const TArea Before = std::exchange(Entry.Box, *Now);
+		if (WantsSize && (Now->Width != Before.Width || Now->Height != Before.Height)) AddEvent({Node, "resize", 0, 0, {}});
+		if (WantsPlace && (Now->x != Before.x || Now->y != Before.y)) AddEvent({Node, "move", 0, 0, {}});
 	}
 }
 
@@ -830,7 +790,7 @@ void TScreenCore::Settled()
 {
 	if (IsQuiet) return;
 	try {
-		TellSizes();
+		TellBoxes();
 		PlaceParts();
 	} catch (...) {
 		Pending = 2; // no memory: once more
@@ -1026,11 +986,19 @@ public:
 	}
 	std::string PartAt(int x, int y) override
 	{
-		return Look<std::string>([=](TScreenCore &Its) { return Its.PartAt(x, y); });
+		return Look<std::string>([=](TScreenCore &Its) { return Its.PartAt(x, y, false); });
 	}
-	std::string SetStyleSheet(std::string_view Key, std::string_view Text) override
+	std::string PartBelowGrip(int x, int y) override
 	{
-		return Ask<std::string>([](TScreenCore &Its, TText Name, TText What) { return Its.SetStyleSheet(Name, What); }, Key, Text);
+		return Look<std::string>([=](TScreenCore &Its) { return Its.PartAt(x, y, true); });
+	}
+	std::string Cursor() override
+	{
+		return Look<std::string>([](TScreenCore &Its) { return Its.Cursor(); });
+	}
+	void PartPressed(int x, int y) override
+	{
+		(void)Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.PartPressed(x, y), true; });
 	}
 	std::vector<TNodeEvent> TakeNodeEvents() override { return Core->TakeNodeEvents(); }
 

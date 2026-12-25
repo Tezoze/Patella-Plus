@@ -659,6 +659,17 @@ int ModulesRequire(TCallContext &Call)
 	return 1;
 }
 
+int ModulesCall(TCallContext &Call)
+{
+	if (!lua_isfunction(Call.L, 1)) Call.Fail("handler must be a function");
+	lua_settop(Call.L, 2);
+	const std::string Problem = Call.Context.CallOther(Call.L);
+	if (Problem.empty()) return 1;
+	// Without the place of this call: the mistake is elsewhere, and the text begins with where.
+	lua_pushlstring(Call.L, Problem.data(), Problem.size());
+	lua_error(Call.L);
+}
+
 int GameIsInside(TCallContext &Call)
 {
 	PushValue(Call.L, Call.Context.IsInside());
@@ -827,8 +838,8 @@ std::vector<TApiEntry> MakeTable()
 			"Shows a page over the map, without a frame. Clicks go through it, except on its buttons.", UiWindow<TWindowRequest::TKind::Overlay>)),
 		AtAnyTime(MakeFunction("ui", "dialog", {{"file", Text}, {"data", Data, Optional}, {"actions", Actions, Optional}, {"options", Options, Optional, "name width height"}}, Window,
 			"Opens a page in front of everything, only in answer to a key press or a click. An error while another dialog is open.", UiWindow<TWindowRequest::TKind::Dialog>)),
-		ForModules(MakeFunction("ui", "load", {{"file", Text}, {"options", Options, Optional, "parent data actions"}}, Element,
-			"Puts the elements of an RML file at the end of parent, or of the screen; gives the first of them.", UiLoad)),
+		ForModules(MakeFunction("ui", "load", {{"file", Text}, {"options", Options, Optional, "parent data actions caller"}}, Element,
+			"Puts the elements of an RML file at the end of parent, or of the screen; gives the first. caller = true: the file is one of the module that called yours.", UiLoad)),
 		ForModules(MakeFunction("ui", "create", {{"tag", Text}, {"parent", Element, Optional}}, Element, "Makes one element at the end of parent, or of the screen.", UiCreate)),
 
 		AtAnyTime(MakeValue("game", "version", Integer, "The game's version, such as 772. To find out what it can do, use game.has.", GameVersion)),
@@ -852,6 +863,9 @@ std::vector<TApiEntry> MakeTable()
 			"Presses \"up\" of a bag, which uses up a press, or \"small\" or \"large\" of the inventory. While the modules start it does nothing.", ClientPress)),
 
 		ForModules(MakeFunction("modules", "require", {{"id", Text}}, Any, "What another module's main.luau returned; module.json must have its id in \"needs\".", ModulesRequire, MayBeNil)),
+		ForModules(MakeFunction("modules", "call", {{"handler", Any}, {"value", Any, Optional}}, Any,
+			"Calls a function of another module as that module's: a mistake in it is told as its own and gives nil. While the modules start it is an error.",
+			ModulesCall)),
 	};
 }
 
@@ -1134,6 +1148,7 @@ std::string TypeText(TType Type, const char *Words)
 				: Option == "place"                       ? "(\"side\" | \"float\")?"
 				: Option == "parent"                      ? "Element?"
 				: Option == "data"                        ? "any"
+				: Option == "caller"                      ? "boolean?"
 				: Option == "actions"                     ? "{ [string]: (...any) -> () }?"
 														  : "number?";
 			Result += std::format("{}{}: {}", Index > 0 ? ", " : "", Option, Its);
@@ -1209,7 +1224,7 @@ std::vector<TFieldText> ElementFields()
 		{"find", "(self: Element, id: string) -> Element?", "The element inside it with this id, or nil."},
 		{"remove", "(self: Element) -> ()", "Takes it off the screen, with all that is in it."},
 		{"on", "(self: Element, kind: string, handler: (event: { read x: number, read y: number, read value: any }) -> ()) -> Connection",
-			"Calls handler when this happens to it: click, rightclick, doubleclick, mousedown, mouseup, mouseover, mouseout, dragstart, drag, dragend, resize or change."},
+			"Calls handler when this happens to it: click, rightclick, doubleclick, mousedown, mouseup, mouseover, mouseout, dragstart, drag, dragend, partpress, resize, move or change. Of partpress it hears when the client's part in it takes the left button: that is no press."},
 		{"setClass", "(self: Element, name: string, on: boolean) -> ()", "Gives it a class of the style sheet, or takes it away."},
 		{"setStyle", "(self: Element, name: string, value: (string | number)?) -> ()", "Sets one property of its style; nil gives it back to the style sheet."},
 		{"setAttribute", "(self: Element, name: string, value: string | number) -> ()", "Sets one of its attributes."},

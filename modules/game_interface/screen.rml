@@ -7,7 +7,9 @@
 	<div id="screen">
 		<map id="map"/>
 		<part id="console" name="console"/>
+		<div id="splitter"/>
 		<div id="top"/>
+		<div id="column"/>
 	</div>
 </body>
 </rml>

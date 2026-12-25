@@ -236,6 +236,12 @@ public:
 // After the last page.
 void EndPages() noexcept;
 
+inline constexpr std::string_view BaseStyleFile = "corelib/style.rcss";
+// The style sheet that comes before a page's own, which may change all of it; none before the first call. Pages and screens have it
+// from their making or their next Restyle on. It has the limits of a page's own styles. Not empty: what is wrong, and all stays as
+// it was.
+[[nodiscard]] std::string SetBaseStyle(std::string_view Text);
+
 [[nodiscard]] std::expected<std::unique_ptr<IPage>, std::string> LoadPage(const TPageSource &Source, std::string_view ModName);
 
 } // namespace patella::ui

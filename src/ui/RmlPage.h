@@ -75,11 +75,10 @@ struct TPageFile {
 	std::map<std::string, std::string> Opened; // its style files, as they were read
 };
 
-// Some styles of a page: those of a file, or a text that was given.
+// The styles of a page's file.
 struct TSheet {
-	std::shared_ptr<TPageFile> File; // whose paths they have
-	std::string Text;                // the head of the file, or what was given
-	bool IsGiven = false;
+	std::shared_ptr<TPageFile> File;
+	std::string Text;                               // the file's head
 	Rml::SharedPtr<Rml::StyleSheetContainer> Rules; // null: none
 	int Number = 0;                                 // of its rules
 };
@@ -120,17 +119,21 @@ public:
 	// A <part> or <map> is drawn; one in a mod's page is nothing.
 	virtual void DrawPart(TPartElement &) {}
 	void Hear(std::string_view Message, bool IsAssertion);
+	void SetCursor(const std::string &Its) { CursorName = Its; }
 	void Join(Rml::String &Joined, const Rml::String &From, const Rml::String &Path);
 	bool ReadFile(std::string_view Path, std::string &Out);
 	bool ReadPicture(const std::string &Path, TPixels &Out);
 
 protected:
+	enum class TPageKind : std::uint8_t { Window,
+		Overlay,
+		Screen };
 	enum class TPress : std::uint8_t { None,
 		Fresh,
 		Answered }; // by an action
 
 	// What: what its problems name, "tracker.rml" or "the screen".
-	TRmlPage(std::string TheName, std::string TheWhat, Rml::SharedPtr<Rml::StyleSheetContainer> TheBase, bool IsScreen);
+	TRmlPage(std::string TheName, std::string TheWhat, TPageKind TheKind);
 
 	// Ends all of it. What is derived from this must call it, if RmlUi knows one of its members.
 	void Close() noexcept;
@@ -153,7 +156,11 @@ protected:
 	// Every call into RmlUi goes through here.
 	template <typename TJob> void Do(TJob Job)
 	{
-		if (Context == nullptr || !Problem.empty()) return;
+		if (Context != nullptr && Problem.empty()) Run(Job);
+	}
+	// For what needs no context. RmlUi's isn't safe where memory ends while it is made.
+	template <typename TJob> void Run(TJob Job)
+	{
 		TPlace Its(*this);
 		try {
 			Job();
@@ -161,9 +168,12 @@ protected:
 			Break(Error); // RmlUi may be left half way: the page is closed.
 		}
 	}
+	[[nodiscard]] static Rml::SharedPtr<Rml::StyleSheetContainer> BaseOf(TPageKind Kind);
 	bool ReadData();
 	// Null: there is none. RmlUi may put its elements in order for it.
 	[[nodiscard]] Rml::Element *ElementAt(int x, int y);
+	// Its, or where it is one with "grip" or inside of one, what is below that: a grip takes only the left button.
+	[[nodiscard]] Rml::Element *BelowGrip(Rml::Element *Its, int x, int y) const;
 	// A page's update has ended, in time.
 	virtual void Settled() {}
 	virtual void Answer(const TPageFile &File, const std::string &Action, Rml::Event &Event, const Rml::VariantList &Arguments);
@@ -173,10 +183,11 @@ protected:
 	[[nodiscard]] TPageFile *FileOf(std::string_view Path) const;
 
 	std::string Name, What;
+	TPageKind PageKind;
 	double MostMs;
 	TMessages Messages;
 	TPageCount Count;
-	Rml::SharedPtr<Rml::StyleSheetContainer> Base;
+	Rml::SharedPtr<Rml::StyleSheetContainer> Base; // the client's styles for such a page
 	TPageFiles Files;
 	std::vector<TSheet> Sheets; // a later one wins
 	Rml::Context *Context = nullptr;
@@ -189,6 +200,7 @@ protected:
 	int Pending = 0;     // updates that must follow
 	unsigned Calls = 0;  // of Do
 	std::vector<TPageAction> Actions;
+	std::string CursorName; // of the element under the mouse
 	double SpentMs = 0;
 
 private:
@@ -225,7 +237,6 @@ private:
 [[nodiscard]] int NextFileNumber();
 [[nodiscard]] TDrawing &PageDrawing();
 void RefreshPictures(); // where the client read its files again
-[[nodiscard]] Rml::SharedPtr<Rml::StyleSheetContainer> ScreenStyles();
 
 // Makes <part> and <map>. It lives until the library has ended.
 [[nodiscard]] Rml::ElementInstancer &PartInstancer();

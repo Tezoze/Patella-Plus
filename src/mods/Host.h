@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -210,6 +211,9 @@ private:
 	[[nodiscard]] bool RepairModules(const TModuleFault &Fault, std::vector<TModuleShelf::TLine> &Lines);
 	[[nodiscard]] std::optional<TModuleFault> TryModules(const TModulePlan &Plan);
 	void TakeOver(TModulePlan Plan);
+	[[nodiscard]] std::expected<std::string, std::string> StyleOf(const TModulePlan &Plan) const;
+	[[nodiscard]] std::string UseStyle(const std::string &Text);
+	void RestyleWindows() noexcept;
 	void DropNewcomers() noexcept;
 	void ShowHeld();
 	void EndModules();
@@ -258,6 +262,7 @@ private:
 
 	[[nodiscard]] bool MayCall(const TMod &Mod) const;
 	std::optional<TError> Invoke(TMod &Mod, int Handler, const TPush &Push);
+	void Judge(TMod &Mod, const std::optional<TError> &Error);
 	void Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress, TPressState *Shared = nullptr);
 	void Limit(TMod &Mod, double Now);
 	void LimitAll(double Now);
@@ -302,6 +307,7 @@ private:
 	std::vector<std::unique_ptr<TMod>> Newcomers; // its modules,
 	std::vector<THeldLine> Held;                  // what they showed,
 	std::deque<TScreenEvent> NewScreenEvents;     // and what they haven't heard yet
+	std::string Style, NewStyle, UsedStyle;       // what all pages begin with: of the set that runs, of that which starts, and now
 	std::optional<TModuleShelf::TWhy> Wish;       // a new set is wanted
 	std::optional<TModuleFault> Fault;            // of the one that runs
 	double NextModuleLook = 0, NextStart = 0;
@@ -322,6 +328,7 @@ private:
 	unsigned Calls = 0;        // into the modules, while it settles
 
 	TMod *Calling = nullptr; // whose code runs now
+	std::string Judged;      // the last error of modules.call in the running call
 	bool Busy = false;       // inside Run
 	bool Fulfilling = false;
 	bool Abandoned = false;

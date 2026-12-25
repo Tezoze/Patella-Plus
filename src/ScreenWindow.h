@@ -71,8 +71,12 @@ private:
 
 	[[nodiscard]] bool IsSeen() const { return Screen != nullptr && IsReady; }
 	void PlacePart(TPart &Part);
-	[[nodiscard]] TComponent *PartAt(int x, int y); // nullptr: an element of the page
+	[[nodiscard]] TComponent *PartNamed(std::string_view Name);
+	// Each nullptr: an element of the page.
+	[[nodiscard]] TComponent *PartAt(int x, int y) { return PartNamed(Screen->PartAt(x, y)); }
+	[[nodiscard]] TComponent *PartBelowGrip(int x, int y) { return PartNamed(Screen->PartBelowGrip(x, y)); } // for the right button and the wheel
 	bool PressPage(int x, int y);
+	void TellPress(int x, int y);
 	static void LetGoOfMouse();
 };
 

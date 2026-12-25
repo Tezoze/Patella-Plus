@@ -108,6 +108,7 @@ struct TLoadWish {
 	std::shared_ptr<ui::TPageData> Data;
 	std::vector<std::pair<std::string, int>> Actions;
 	lua_State *Caller = nullptr;
+	bool IsCallers = false; // the file is one of the module that called the caller's
 };
 
 // An empty text: none. IsNoMistake: such as a dialog of another mod that is open; it is no error of the mod.
@@ -179,6 +180,10 @@ public:
 	virtual std::expected<int, std::string> ConnectNode(ui::TNode, std::string_view /*Kind*/, int /*Handler*/) { return std::unexpected(std::string()); }
 	// Pushes what the module's main.luau returned. Not empty: why not, and nothing is pushed.
 	virtual std::string PushModule(lua_State *, std::string_view /*Id*/) { return {}; }
+
+	// Calls the function at 1 with the value at 2 as the module in whose file it stands; its result is at 1. Not empty: an error for
+	// the caller.
+	virtual std::string CallOther(lua_State *) { return {}; }
 
 	IModGame &Game;
 	const std::string ModName;

@@ -1,0 +1,27 @@
+<rml>
+<head>
+	<title>Window</title>
+</head>
+<body>
+	<!-- The frame of every window. Its styles are at the end of style.rcss; window.luau gives it its place and size. -->
+	<div class="corelib-window">
+		<div class="content" id="content"/>
+		<div class="bar" id="bar">
+			<div class="icon" id="icon"/>
+			<div class="title" id="title"/>
+		</div>
+		<div class="up" id="up" tooltip="Show higher container"/>
+		<div class="minimize" id="minimize" tooltip="Maximise or minimise window"/>
+		<div class="close" id="close" tooltip="Close this window"/>
+		<!-- "grip": only the left button is for it, the right one and the wheel are for what lies below. -->
+		<div class="height" id="height" grip="">
+			<div class="picture"/>
+			<div class="edge"/>
+		</div>
+		<div class="corner" id="corner" grip="">
+			<div class="right"/>
+			<div class="bottom"/>
+		</div>
+	</div>
+</body>
+</rml>

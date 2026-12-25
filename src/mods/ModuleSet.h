@@ -32,8 +32,9 @@ namespace patella::mods {
 // What the client gives for its modules, and a test instead of it. Without MakeScreen there are no modules.
 struct TModuleParts {
 	std::span<const TOwnFile> Own; // OwnFiles(); outlives the host
-	std::function<std::expected<std::unique_ptr<ui::IScreen>, std::string>()> MakeScreen;
-	IClientParts *Client = nullptr; // outlives the host; nullptr: no part is open, and nobody hears of the modules' wishes
+	std::function<std::expected<std::unique_ptr<ui::IScreen>, std::string>()> MakeScreen = {};
+	std::function<std::string(std::string_view)> SetBaseStyle = {}; // ui::SetBaseStyle; none: all pages do without
+	IClientParts *Client = nullptr;                                 // outlives the host; nullptr: no part is open, and nobody hears of the modules' wishes
 };
 
 // The ids in the order in which the modules start: what one needs comes before it, else they go by name. The error is a text for
@@ -196,10 +197,15 @@ public:
 
 	TModuleSet(TDeepStack DeepStack, std::unique_ptr<ui::IScreen> InScreen, const TModulePlan &Plan);
 
+	// Of a chunk's name: "=corelib/window.luau".
+	[[nodiscard]] TMember *MemberOf(std::string_view Source);
 	// "corelib/window.luau"
 	[[nodiscard]] static std::string FileName(std::string_view Id, std::string_view Name);
-	// The module in whose file the code stands that called the running C function, or nullptr.
-	[[nodiscard]] TMember *Asking(lua_State *L);
+	// The module in whose file the code stands that called the running C function, or nullptr. IsForCaller: the one that called that
+	// module's code. So a module gets at another's files only while that one calls it.
+	[[nodiscard]] TMember *Asking(lua_State *L, bool IsForCaller = false);
+	// The module in whose file the function at Index stands, or nullptr.
+	[[nodiscard]] TMember *OwnerOf(lua_State *L, int Index);
 	// For modules.require.
 	[[nodiscard]] std::string Push(lua_State *L, std::string_view Id);
 

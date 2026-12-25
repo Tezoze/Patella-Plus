@@ -55,6 +55,9 @@ public:
 	std::optional<TError> Require(lua_State *T, const std::string &FileName, std::string_view Source);
 	// Calls the referenced function; Push puts the arguments on T and returns their number.
 	std::optional<TError> Call(int Reference, const std::function<int(lua_State *T)> &Push);
+	// During a call: runs the function that is on T below its Arguments, and puts its first result in their place, or nil. T goes on
+	// after an error. The running call's time and memory limits stay in force, during it and after it.
+	std::optional<TError> CallWithin(lua_State *T, int Arguments);
 
 	// Whether errors get their Stack from now on, for the people who write mods. Runs none of the mod's code.
 	void TellStack(bool Tells) { TellsStack = Tells; }

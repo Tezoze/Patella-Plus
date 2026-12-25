@@ -248,15 +248,17 @@ std::string PushLoaded(lua_State *L, TModContext &Context)
 	Wish.File = TextAt(L, 1);
 	Wish.Caller = L;
 	TReferences Actions(L);
-	luaL_checkstack(L, 5, "too many values");
+	luaL_checkstack(L, 6, "too many values");
 	if (lua_istable(L, 2)) {
 		lua_rawgetfield(L, 2, "parent");
 		Wish.Parent = NodeAt(L, -1);
 		lua_rawgetfield(L, 2, "data");
 		Wish.Data = SharedData(L, -1);
+		lua_rawgetfield(L, 2, "caller");
+		Wish.IsCallers = lua_toboolean(L, -1) != 0;
 		lua_rawgetfield(L, 2, "actions");
 		Actions.AddAll(lua_gettop(L));
-		lua_pop(L, 3);
+		lua_pop(L, 4);
 	}
 	Wish.Actions = Actions.All();
 	TElement &Its = PushElement(L, 0);

@@ -150,9 +150,8 @@ void TScreenWindow::Draw(int Surface, int x, int y)
 
 // ---- The mouse ----
 
-TComponent *TScreenWindow::PartAt(int x, int y)
+TComponent *TScreenWindow::PartNamed(std::string_view Name)
 {
-	const std::string Name = Screen->PartAt(x, y);
 	if (Name.empty()) return nullptr;
 	const auto Part = std::ranges::find(Parts, Name, &TPart::Name);
 	return Part == Parts.end() || !Part->IsShown ? nullptr : Part->Its;
@@ -165,6 +164,7 @@ bool TScreenWindow::MouseMove(int x, int y)
 	if (!IsSeen()) return false;
 	const bool IsHeld = Page->IsHeld();
 	Page->MouseMove(x, y);
+	if (Screen->Cursor() == "ns-resize") Interaction().SetMouseCursor(CURSOR_SIZENS);
 	if (IsHeld) return true;
 	TComponent *Part = PartAt(x, y);
 	return Part == nullptr || Part->MouseMove(x - Part->OffsetX, y - Part->OffsetY);
@@ -184,7 +184,15 @@ bool TScreenWindow::LeftButtonDown(int x, int y, int Flags)
 	if (Capture != nullptr) return TWindow::LeftButtonDown(x, y, Flags);
 	if (!IsSeen() || Page->IsHeld()) return IsSeen();
 	TComponent *Part = PartAt(x, y);
-	return (Part != nullptr && Part->LeftButtonDown(x - Part->OffsetX, y - Part->OffsetY, Flags)) || PressPage(x, y);
+	if (Part == nullptr || !Part->LeftButtonDown(x - Part->OffsetX, y - Part->OffsetY, Flags)) return PressPage(x, y);
+	TellPress(x, y);
+	return true;
+}
+
+// The part has it, and the modules hear of it: they put the window around it in front of the others.
+void TScreenWindow::TellPress(int x, int y)
+{
+	if (Screen != nullptr) Screen->PartPressed(x, y);
 }
 
 // The second press of a fast pair. Most parts have nothing of their own for it, but the release is theirs even so: a click.
@@ -193,7 +201,10 @@ bool TScreenWindow::LeftButtonDoubleClick(int x, int y, int Flags)
 	if (Capture != nullptr) return TWindow::LeftButtonDoubleClick(x, y, Flags);
 	if (!IsSeen() || Page->IsHeld()) return IsSeen();
 	TComponent *Part = PartAt(x, y);
-	return Part != nullptr ? Part->LeftButtonDoubleClick(x - Part->OffsetX, y - Part->OffsetY, Flags) : PressPage(x, y);
+	if (Part == nullptr) return PressPage(x, y);
+	const bool Takes = Part->LeftButtonDoubleClick(x - Part->OffsetX, y - Part->OffsetY, Flags);
+	TellPress(x, y);
+	return Takes;
 }
 
 bool TScreenWindow::LeftButtonUp(int x, int y, int Flags)
@@ -214,7 +225,7 @@ bool TScreenWindow::RightButtonUp(int x, int y, int Flags)
 {
 	if (Capture != nullptr) return TWindow::RightButtonUp(x, y, Flags);
 	if (!IsSeen()) return false;
-	TComponent *Part = PartAt(x, y);
+	TComponent *Part = PartBelowGrip(x, y);
 	return (Part != nullptr && Part->RightButtonUp(x - Part->OffsetX, y - Part->OffsetY, Flags)) || Page->RightButtonUp(x, y);
 }
 
@@ -222,7 +233,7 @@ bool TScreenWindow::MouseWheel(int x, int y, int Direction)
 {
 	if (Capture != nullptr) return TWindow::MouseWheel(x, y, Direction);
 	if (!IsSeen()) return false;
-	TComponent *Part = Page->IsHeld() ? nullptr : PartAt(x, y);
+	TComponent *Part = Page->IsHeld() ? nullptr : PartBelowGrip(x, y);
 	return (Part != nullptr && Part->MouseWheel(x - Part->OffsetX, y - Part->OffsetY, Direction)) || Page->MouseWheel(x, y, Direction);
 }
 

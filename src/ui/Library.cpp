@@ -99,7 +99,8 @@ bool SkinsExist(std::string_view Value)
 	constexpr std::string_view Call = "skin(";
 	for (std::size_t Pos = Value.find(Call); Pos != std::string_view::npos; Pos = Value.find(Call, Pos + 1)) {
 		if (Pos > 0 && IsNameLetter(Value[Pos - 1])) continue; // the end of another name
-		const std::string Name = Rml::StringUtilities::StripWhitespace(Rml::String(Value.substr(Pos + Call.size(), Value.find(')', Pos) - Pos - Call.size())));
+		std::string Name = Rml::StringUtilities::StripWhitespace(Rml::String(Value.substr(Pos + Call.size(), Value.find(')', Pos) - Pos - Call.size())));
+		Name.resize((std::min)(Name.find(' '), Name.size())); // behind it, where the pattern begins
 		if (!Name.starts_with("var(") && !HasSkin(Name)) return false;
 	}
 	return true;
@@ -242,7 +243,14 @@ bool PatellaAllows(const String &Property, const String &Value)
 {
 	using namespace patella::ui;
 	if (Running.OwnStyles > 0) return true;
-	if (Property == "font-size" || Property == "font") {
+	const TPageCount *const Page = Running.Page();
+	const bool IsBase = Page != nullptr && Page->IsBase;
+	// The mouse goes through the overlays of the mods because of the first, and a picture is found from the file of its page.
+	if (IsBase && (Property == "pointer-events" || (Property == "decorator" && (Value.contains("image(") || Value.contains("tiled-"))))) {
+		Tell(std::format("{}: only a page's own styles can say this", Property == "decorator" ? std::string_view("a picture") : std::string_view(Property)));
+		return false;
+	}
+	if ((Property == "font-size" && !IsBase) || Property == "font") {
 		Tell(std::format("{}: {}", Property, NoSizes));
 		return false;
 	}

@@ -1,28 +1,7 @@
-/* A makeshift until corelib has windows. */
 #screen {
 	position: absolute;
 	left: 0; top: 0; width: 100%; height: 100%;
 	decorator: skin(background);
 }
-#screen part, #screen map, #top, .window {
-	position: absolute;
-}
-.window {
-	decorator: skin(panel);
-	width: 176px;
-}
-.window .title {
-	position: absolute;
-	left: 6px; top: 1px; width: 126px; height: 13px;
-	overflow: hidden;
-	clip: always;
-	white-space: nowrap;
-}
-.window button {
-	position: absolute;
-	top: 1px; height: 13px; width: 13px;
-	padding: 0; margin: 0;
-	text-align: center;
-}
-.window .up { left: 137px; }
-.window .close { left: 160px; }
+#map, #console, #splitter, #top, #top part, #column { position: absolute; }
+#splitter { decorator: skin(splitter); }

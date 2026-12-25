@@ -206,6 +206,24 @@ public:
 					SKIN_PANEL_CORNER_BOTTOMLEFT, SKIN_PANEL_EDGE_BOTTOM, SKIN_PANEL_CORNER_BOTTOMRIGHT);
 			else if (Name == "background")
 				Out = Alone(SKIN_BACKGROUND);
+			else if (Name == "border") // around the free space of a column
+				Out = SkinFrame(SKIN_BORDER_CORNER_TOPLEFT, SKIN_BORDER_EDGE_TOP, SKIN_BORDER_CORNER_TOPRIGHT, SKIN_BORDER_EDGE_LEFT, SKIN_NONE, SKIN_BORDER_EDGE_RIGHT, SKIN_BORDER_CORNER_BOTTOMLEFT,
+					SKIN_BORDER_EDGE_BOTTOM, SKIN_BORDER_CORNER_BOTTOMRIGHT);
+			else if (Name == "frame") // around a window
+				Out = SkinFrame(SKIN_SUBWINDOW_CORNER_TOPLEFT, SKIN_SUBWINDOW_EDGE_TOP, SKIN_SUBWINDOW_CORNER_TOPRIGHT, SKIN_SUBWINDOW_EDGE_LEFT, SKIN_NONE, SKIN_SUBWINDOW_EDGE_RIGHT,
+					SKIN_SUBWINDOW_CORNER_BOTTOMLEFT, SKIN_SUBWINDOW_EDGE_BOTTOM, SKIN_SUBWINDOW_CORNER_BOTTOMRIGHT);
+			else if (Name == "splitter") // the lower edge of what is above it, and the upper one of what is below
+				Out = SkinFrame(SKIN_NONE, SKIN_FRAME_EDGE_BOTTOM, SKIN_NONE, SKIN_NONE, SKIN_BACKGROUND, SKIN_NONE, SKIN_NONE, SKIN_FRAME_EDGE_TOP, SKIN_NONE);
+			else if (Name == "resizer")
+				Out = Alone(SKIN_RESIZER);
+			else if (Name == "close" || Name == "close-down")
+				Out = Alone(Name == "close" ? SKIN_CLOSE_BUTTON_UP : SKIN_CLOSE_BUTTON_DOWN);
+			else if (Name == "minimize" || Name == "minimize-down")
+				Out = Alone(Name == "minimize" ? SKIN_MINIMISE_BUTTON_UP : SKIN_MINIMISE_BUTTON_DOWN);
+			else if (Name == "restore" || Name == "restore-down")
+				Out = Alone(Name == "restore" ? SKIN_MAXIMISE_BUTTON_UP : SKIN_MAXIMISE_BUTTON_DOWN);
+			else if (Name == "up" || Name == "up-down")
+				Out = Alone(Name == "up" ? SKIN_HIGHER_CONTAINER_BUTTON_UP : SKIN_HIGHER_CONTAINER_BUTTON_DOWN);
 			else if (Name == "button" || Name == "button-down")
 				Out = Cut(AreaOf(Name == "button" ? SKIN_BUTTON_UP : SKIN_BUTTON_DOWN), 3);
 			else if (Name == "field") {
@@ -374,6 +392,12 @@ public:
 	{
 		if (IsOver || !ui::StartPages(Pictures)) return std::unexpected("the client can't show windows of modules");
 		return ui::MakeScreen(NoParts());
+	}
+
+	std::string SetBaseStyle(std::string_view Text) override
+	{
+		if (IsOver || !ui::StartPages(Pictures)) return "the client can't show windows of modules";
+		return ui::SetBaseStyle(Text);
 	}
 
 	void End() noexcept override

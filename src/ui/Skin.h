@@ -1,4 +1,5 @@
 // Skin.h: decorator: skin(name). The client's frames and buttons; corners once, edges and the middle repeated, never stretched.
+// skin(background -30px) begins the pattern of the middle 30 pixels above the box, so that two boxes can show one pattern.
 
 #pragma once
 
@@ -13,8 +14,9 @@
 
 namespace patella::ui {
 
-inline constexpr std::array<std::string_view, 12> SkinNames{
-	"background", "button", "button-down", "check-off", "check-on", "field", "panel", "scroll-back", "scroll-bar", "scroll-down", "scroll-up", "window"};
+inline constexpr std::array<std::string_view, 29> SkinNames{
+	"background", "border", "button", "button-down", "check-off", "check-on", "close", "close-down", "field", "frame", "icon-battle", "icon-mod", "icon-skills", "icon-trade", "icon-vip", "minimize", "minimize-down",
+	"panel", "resizer", "restore", "restore-down", "scroll-back", "scroll-bar", "scroll-down", "scroll-up", "splitter", "up", "up-down", "window"};
 
 // False: there is none, and it is told.
 bool HasSkin(std::string_view Name);
@@ -25,15 +27,15 @@ public:
 	Rml::SharedPtr<Rml::Decorator> InstanceDecorator(const Rml::String &Name, const Rml::PropertyDictionary &Properties, const Rml::DecoratorInstancerInterface &Interface) override;
 
 	void Refresh();
-	// Skin is an index of SkinNames. x, y: the place in the page.
-	void Draw(std::size_t Skin, float x, float y, float Width, float Height, float Opacity);
+	// Skin is an index of SkinNames. x, y: the place in the page. Start: where the middle's pattern begins, from the box's upper edge.
+	void Draw(std::size_t Skin, float Start, float x, float y, float Width, float Height, float Opacity);
 
 	[[nodiscard]] TDrawing &Target() { return Drawing; }
 
 private:
 	IPictures &Pictures;
 	TDrawing &Drawing;
-	Rml::PropertyId NameId;
+	Rml::PropertyId NameId, StartId;
 	TImage Image; // all of them; read with the first that is drawn
 	std::array<std::optional<TSkinParts>, SkinNames.size()> Skins;
 	unsigned Generation = 0;

@@ -40,7 +40,7 @@ constexpr std::size_t MaxMessages = 20; // of one page
 constexpr std::size_t MaxActions = 100; // not taken yet
 constexpr int MaxLate = 3;              // times in a row
 constexpr int MaxPageSize = 8192;
-constexpr float WheelStep = 42.F / 80; // three lines; RmlUi's unit is 80 pixels
+constexpr float WheelPixels = 42, RmlWheelPixels = 80; // three lines, and RmlUi's unit
 constexpr const char *ModelName = "m";
 constexpr std::size_t MaxTooltip = 255; // characters
 
@@ -84,7 +84,10 @@ public:
 	double GetElapsedTime() override { return Now(); }
 	void JoinPath(Rml::String &Joined, const Rml::String &Document, const Rml::String &Path) override;
 	bool LogMessage(Rml::Log::Type Type, const Rml::String &Message) override;
-	void SetMouseCursor(const Rml::String &) override {}
+	void SetMouseCursor(const Rml::String &Name) override
+	{
+		if (RunningPage() != nullptr) RunningPage()->SetCursor(Name);
+	}
 	void SetClipboardText(const Rml::String &Text) override;
 	void GetClipboardText(Rml::String &Text) override;
 };
@@ -130,6 +133,14 @@ public:
 // All that the pages share.
 struct TShared {
 	explicit TShared(IPictures &From);
+	void SetStyle(const Rml::StyleSheetContainer &Its)
+	{
+		auto Whole = FirstRules->CombineStyleSheetContainer(Its);
+		auto Over = Whole->CombineStyleSheetContainer(*OverlayRules), All = Whole->CombineStyleSheetContainer(*ScreenRules);
+		Style = std::move(Whole);
+		Overlay = std::move(Over);
+		Screen = std::move(All);
+	}
 
 	IPictures &Pictures;
 	TSystem System;
@@ -139,8 +150,9 @@ struct TShared {
 	TSprites Sprites;
 	TThingInstancer Things;
 	TLoadPlugin Plugin;
-	std::unique_ptr<TSkinInstancer> Skins; // made when RmlUi runs
-	Rml::SharedPtr<Rml::StyleSheetContainer> Style, Overlay, Screen;
+	std::unique_ptr<TSkinInstancer> Skins;                                          // made when RmlUi runs
+	Rml::SharedPtr<Rml::StyleSheetContainer> FirstRules, OverlayRules, ScreenRules; // BaseStyle.h's
+	Rml::SharedPtr<Rml::StyleSheetContainer> Style, Overlay, Screen;                // SetBaseStyle's, with those
 	int LastNumber = 0;
 	TRmlPage *Current = nullptr; // whose call is running
 };
@@ -212,7 +224,7 @@ TShared::TShared(IPictures &From) : Pictures(From),
 
 class TPage final : public TRmlPage {
 public:
-	TPage(const TPageSource &Its, std::string_view ModName) : TRmlPage(std::string(ModName), Its.FileName, Its.IsOverlay ? Shared->Overlay : Shared->Style, false), File(AddFile(Its)) {}
+	TPage(const TPageSource &Its, std::string_view ModName) : TRmlPage(std::string(ModName), Its.FileName, Its.IsOverlay ? TPageKind::Overlay : TPageKind::Window), File(AddFile(Its)) {}
 
 	// Empty: it is there.
 	std::string Load();
@@ -256,11 +268,56 @@ void TPage::Loaded(Rml::ElementDocument *Its)
 	Document = Its;
 	WasLoaded = !Deadline->Passed();
 	if (!WasLoaded) return;
-	Sheets.push_back({File, {}, false, StylesOf(*Its), Count.Rules});
+	Sheets.push_back({File, {}, StylesOf(*Its), Count.Rules});
 	Its->SetStyleSheetContainer(AllStyles());
 }
 
+// ---- The client's own styles ----
+
+// Nothing of a page but its limits.
+class TStyleReader final : public TRmlPage {
+public:
+	TStyleReader() : TRmlPage("", std::string(BaseStyleFile), TPageKind::Window) { Count.IsBase = true; }
+	std::expected<Rml::SharedPtr<Rml::StyleSheetContainer>, std::string> Read(std::string_view Text);
+};
+
+std::expected<Rml::SharedPtr<Rml::StyleSheetContainer>, std::string> TStyleReader::Read(std::string_view Text)
+{
+	const auto Refuse = [this](std::string_view Reason) { return std::unexpected(std::format("{}: {}", What, Reason)); };
+	if (Text.size() > MaxFile) return Refuse("a file may have at most 256 KB");
+	if (!mods::IsValidUtf8(Text)) return Refuse("it is not UTF-8");
+	const TPageSource Source{What, [](std::string_view Path) -> std::expected<std::string, std::string> { return std::unexpected(std::format("there is no file \"{}\"", Path)); }, nullptr, {}, false};
+	const auto File = AddFile(Source);
+	Rml::SharedPtr<Rml::StyleSheetContainer> Rules;
+	bool IsInTime = true;
+	Run([&] {
+		Rml::StreamMemory Stream(reinterpret_cast<const Rml::byte *>(Text.data()), Text.size());
+		Stream.SetSourceURL(File->Whole());
+		Rules = Rml::Factory::InstanceStyleSheetStream(&Stream);
+		IsInTime = !Deadline->Passed();
+	});
+	if (!Problem.empty()) return std::unexpected(Problem);
+	const std::vector<std::string> Found = Messages.Take();
+	if (!Found.empty()) return std::unexpected(FirstOf(Found));
+	if (!IsInTime) return Refuse("it takes too long");
+	if (Rules == nullptr) return Refuse("it can't be read");
+	return Rules;
+}
+
 } // namespace
+
+std::string SetBaseStyle(std::string_view Text)
+{
+	try {
+		if (Shared == nullptr) return "there are no windows";
+		auto Its = TStyleReader().Read(Text);
+		if (!Its) return Its.error();
+		Shared->SetStyle(**Its);
+		return {};
+	} catch (const std::exception &Error) {
+		return std::format("{}: {}", BaseStyleFile, Error.what());
+	}
+}
 
 // ---- What RmlUi says ----
 
@@ -370,7 +427,6 @@ bool PagesRun() { return Shared != nullptr; }
 TRmlPage *RunningPage() { return Shared != nullptr ? Shared->Current : nullptr; }
 int NextFileNumber() { return ++Shared->LastNumber; }
 TDrawing &PageDrawing() { return Shared->Drawing; }
-Rml::SharedPtr<Rml::StyleSheetContainer> ScreenStyles() { return Shared->Screen; }
 
 void RefreshPictures()
 {
@@ -387,10 +443,16 @@ std::string TPageFile::PictureProblem(std::string_view Path) const
 	return ui::PictureProblem(File, Source.Read(File));
 }
 
-TRmlPage::TRmlPage(std::string TheName, std::string TheWhat, Rml::SharedPtr<Rml::StyleSheetContainer> TheBase, bool IsScreen)
-	: Name(std::move(TheName)), What(std::move(TheWhat)), MostMs(IsScreen ? MaxScreenMs : MaxPageMs), Messages(What, Files), Base(std::move(TheBase))
+TRmlPage::TRmlPage(std::string TheName, std::string TheWhat, TPageKind TheKind)
+	: Name(std::move(TheName)), What(std::move(TheWhat)), PageKind(TheKind), MostMs(TheKind == TPageKind::Screen ? MaxScreenMs : MaxPageMs), Messages(What, Files), Base(BaseOf(TheKind))
 {
-	Count.IsScreen = IsScreen;
+	Count.IsScreen = TheKind == TPageKind::Screen;
+}
+
+Rml::SharedPtr<Rml::StyleSheetContainer> TRmlPage::BaseOf(TPageKind Its)
+{
+	return Its == TPageKind::Screen ? Shared->Screen : Its == TPageKind::Overlay ? Shared->Overlay
+																				 : Shared->Style;
 }
 
 TRmlPage::~TRmlPage() { Close(); }
@@ -399,6 +461,11 @@ void TRmlPage::Close() noexcept
 {
 	Problem.clear();
 	Do([this] {
+		try {
+			Context->UnloadAllDocuments();
+		} catch (const std::exception &) {
+			// No memory. The context's destructor goes on with it; an exception that begins there would end the client.
+		}
 		Rml::RemoveContext(Context->GetName());
 		Context = nullptr;
 		for (const auto &[Number, File] : Files)
@@ -569,12 +636,12 @@ std::vector<std::string> TRmlPage::Restyle()
 {
 	if (Context == nullptr || !Problem.empty()) return {};
 	std::vector<TSheet> Old;
+	const auto OldBase = Base;
 	std::optional<TMessages> Before; // what was told before is told again
 	const int Rules = Count.Rules;
 	bool IsBegun = false;
 	try {
 		std::vector<TSheet> New = Sheets;
-		std::erase_if(New, [](const TSheet &Sheet) { return Sheet.IsGiven; });
 		for (TSheet &Sheet : New) {
 			auto Text = Sheet.File->Source.Read(Sheet.File->Source.FileName);
 			if (!Text) return {Text.error()};
@@ -584,6 +651,7 @@ std::vector<std::string> TRmlPage::Restyle()
 		Old = Sheets;
 		Before = std::exchange(Messages, TMessages(What, Files));
 		IsBegun = true;
+		Base = BaseOf(PageKind);
 		for (TSheet &Sheet : New) {
 			const std::string &FileName = Sheet.File->Source.FileName;
 			Messages = TMessages(FileName, Files);
@@ -607,7 +675,7 @@ std::vector<std::string> TRmlPage::Restyle()
 			if (!IsInTime) Its.insert(Its.begin(), std::format("{} takes too long", FileName));
 			if (!IsRead && Its.empty()) Its.push_back(std::format("{} can't be read", FileName));
 			Found.insert(Found.end(), Its.begin(), Its.end());
-			std::ranges::replace_if(Sheets, [&Sheet](const TSheet &One) { return !One.IsGiven && One.File == Sheet.File; }, Sheet);
+			std::ranges::replace_if(Sheets, [&Sheet](const TSheet &One) { return One.File == Sheet.File; }, Sheet);
 		}
 		Rml::Factory::ClearStyleSheetCache();
 		const bool IsTried = Found.empty();
@@ -642,6 +710,7 @@ std::vector<std::string> TRmlPage::Restyle()
 				if (!File->Joined.contains(Path)) Look(*File, Path, false);
 		if (!IsFine) {
 			Sheets = std::move(Old);
+			Base = OldBase;
 			Count.Rules = Rules;
 		}
 		IsBegun = false;
@@ -656,6 +725,7 @@ std::vector<std::string> TRmlPage::Restyle()
 		if (Before) Messages = std::move(*Before);
 		if (IsBegun) {
 			Sheets = std::move(Old);
+			Base = OldBase;
 			Count.Rules = Rules;
 			Do([&] { Document->SetStyleSheetContainer(AllStyles()); });
 			IsLate = true;
@@ -794,7 +864,7 @@ bool TRmlPage::RightButtonUp(int x, int y)
 	bool Takes = false;
 	Do([&] {
 		Takes = !Context->ProcessMouseMove(x, y, 0);
-		Rml::Element *const Its = Context->GetHoverElement();
+		Rml::Element *const Its = BelowGrip(Context->GetHoverElement(), x, y);
 		if (Its == nullptr) return;
 		Press = TPress::Fresh;
 		(void)Its->DispatchEvent("rightclick", {{"mouse_x", Rml::Variant(x)}, {"mouse_y", Rml::Variant(y)}, {"button", Rml::Variant(1)}});
@@ -807,7 +877,13 @@ bool TRmlPage::MouseWheel(int x, int y, int Direction)
 	bool Takes = false;
 	Do([&] {
 		Takes = !Context->ProcessMouseMove(x, y, 0);
-		(void)Context->ProcessMouseWheel(static_cast<float>(Direction) * WheelStep, 0);
+		Rml::Element *const Its = BelowGrip(Context->GetHoverElement(), x, y);
+		if (Its == Context->GetHoverElement()) {
+			(void)Context->ProcessMouseWheel(static_cast<float>(Direction) * WheelPixels / RmlWheelPixels, 0);
+			return;
+		}
+		Rml::Element *const Scrolls = Its != nullptr ? Its->GetClosestScrollableContainer({0, static_cast<float>(Direction)}) : nullptr;
+		if (Scrolls != nullptr) Scrolls->SetScrollTop(Scrolls->GetScrollTop() + static_cast<float>(Direction) * WheelPixels);
 	});
 	return Takes;
 }
@@ -833,6 +909,13 @@ Rml::Element *TRmlPage::ElementAt(int x, int y)
 		Break(Error);
 		return nullptr;
 	}
+}
+
+Rml::Element *TRmlPage::BelowGrip(Rml::Element *Its, int x, int y) const
+{
+	for (Rml::Element *Above = Its; Above != nullptr; Above = Above->GetParentNode())
+		if (Above->HasAttribute("grip")) return Context->GetElementAtPoint({static_cast<float>(x), static_cast<float>(y)}, Above);
+	return Its;
 }
 
 std::string TRmlPage::TooltipAt(int x, int y)
@@ -988,13 +1071,13 @@ bool StartPages(IPictures &Pictures)
 			Rml::Factory::RegisterElementInstancer("item", &Shared->Things);
 			Rml::Factory::RegisterElementInstancer("outfit", &Shared->Things);
 			for (const char *Tag : {"part", "map"}) Rml::Factory::RegisterElementInstancer(Tag, &PartInstancer());
-			(void)Rml::RegisterEventType("rightclick", true, true);
+			for (const char *Event : {"rightclick", "partpress"}) (void)Rml::RegisterEventType(Event, true, true);
 			const TOwnStyles Own;
-			Shared->Style = Rml::Factory::InstanceStyleSheetString(BaseStyle);
-			const auto Over = Rml::Factory::InstanceStyleSheetString(OverlayStyle), Whole = Rml::Factory::InstanceStyleSheetString(ScreenStyle);
-			if (Shared->Style != nullptr && Over != nullptr && Whole != nullptr) {
-				Shared->Overlay = Shared->Style->CombineStyleSheetContainer(*Over);
-				Shared->Screen = Shared->Style->CombineStyleSheetContainer(*Whole);
+			Shared->OverlayRules = Rml::Factory::InstanceStyleSheetString(OverlayStyle);
+			Shared->ScreenRules = Rml::Factory::InstanceStyleSheetString(ScreenStyle);
+			Shared->FirstRules = Rml::Factory::InstanceStyleSheetString(FirstStyle);
+			if (Shared->FirstRules != nullptr && Shared->OverlayRules != nullptr && Shared->ScreenRules != nullptr) {
+				Shared->SetStyle(Rml::StyleSheetContainer());
 				return true;
 			}
 		}
@@ -1008,9 +1091,7 @@ bool StartPages(IPictures &Pictures)
 void EndPages() noexcept
 {
 	if (Shared == nullptr) return;
-	Shared->Style.reset();
-	Shared->Overlay.reset();
-	Shared->Screen.reset();
+	for (auto *const Its : {&Shared->FirstRules, &Shared->OverlayRules, &Shared->ScreenRules, &Shared->Style, &Shared->Overlay, &Shared->Screen}) Its->reset();
 	EndLibrary();
 	Shared.reset();
 }
