@@ -162,6 +162,8 @@ private:
 	std::span<const TOwnFile> Own;
 	bool OwnOnly = false, IsOpen = false;
 	std::set<std::string, std::less<>> Off;
+	std::set<std::string, std::less<>> OffThen;              // at the last Begin that was true
+	std::set<std::string, std::less<>> Waiting;              // the player's choice for them, until modules/ can be read
 	std::set<std::string, std::less<>> Unwritable;           // the client could not bring them up to date
 	std::map<std::string, TModuleState, std::less<>> States; // at the last Begin
 	bool HasFolder = true;                                   // at the last Begin

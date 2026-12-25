@@ -199,7 +199,7 @@ private:
 	void PrepareModules();
 	void LookAtModules();
 	[[nodiscard]] bool StartModules(TModuleShelf::TWhy Why, bool IsRetry);
-	void GiveUp(const TModuleFault &Fault, std::vector<TModuleShelf::TLine> &Lines);
+	void GiveUp(TModuleFault Fault, std::vector<TModuleShelf::TLine> &Lines);
 	[[nodiscard]] bool RepairModules(const TModuleFault &Fault, std::vector<TModuleShelf::TLine> &Lines);
 	[[nodiscard]] std::optional<TModuleFault> TryModules(const TModulePlan &Plan);
 	void TakeOver(TModulePlan Plan);

@@ -319,7 +319,12 @@ bool TModuleShelf::Begin(TWhy InWhy)
 	if (!OwnOnly) Files = ReadStamps(); // before the files are read: what is saved while the modules start is seen at the next look
 	const bool IsThere = Files.has_value();
 	// Of a set that failed no one knows whether it can go on; any other waits for the folder.
-	if (!IsThere && IsRunning && InWhy != TWhy::Failed && std::ranges::any_of(Accepted.Modules, &TModule::IsInFolder)) return false;
+	if (!IsThere && IsRunning && InWhy != TWhy::Failed && std::ranges::any_of(Accepted.Modules, &TModule::IsInFolder)) {
+		std::set<std::string, std::less<>> Changed;
+		std::ranges::set_symmetric_difference(Off, OffThen, std::inserter(Changed, Changed.end()));
+		Waiting = std::move(Changed);
+		return false;
+	}
 	if (IsThere) {
 		const auto IsNewlyLocked = [this](const auto &Entry) { return IsLocked(Entry.second) && Seen.contains(Entry.first) && !IsLocked(FilesIn(Seen, Entry.first)); };
 		// It may have been but for a moment.
@@ -343,7 +348,10 @@ bool TModuleShelf::Begin(TWhy InWhy)
 		}
 	}
 	TRefusals Old = Refused;
+	std::set<std::string, std::less<>> OffNow = Off;
 	Before = std::move(Old);
+	OffThen = std::move(OffNow);
+	Waiting.clear();
 	Why = InWhy;
 	if (Why == TWhy::Saved) Refused.clear();
 	HasFolder = IsThere;
@@ -597,7 +605,9 @@ std::vector<TModuleShelf::TShown> TModuleShelf::List() const
 		Shown.IsOn = !Off.contains(Id);
 		Shown.Package = Running != nullptr ? Running->Package : MakeModule(Id, !OwnOnly && (!IsOwn || State == TModuleState::Own || State == TModuleState::Changed || State == TModuleState::Outdated), false).Package;
 		const auto Note = Accepted.Notes.find(Id);
-		if (const auto Wrong = NotTaken.find(Id); Wrong != NotTaken.end()) {
+		if (Waiting.contains(Id)) {
+			Shown.State = std::format("{}: your choice waits until the folder modules can be read", Running != nullptr ? "still runs" : "still off");
+		} else if (const auto Wrong = NotTaken.find(Id); Wrong != NotTaken.end()) {
 			const std::string_view What = Running == nullptr ? "did not start" : Running->IsInFolder ? "runs, but not as saved last"
 																									 : "the client's own runs";
 			Shown.State = std::format("{}: {}", What, Wrong->second);

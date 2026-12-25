@@ -2078,7 +2078,7 @@ void THost::PrepareModules()
 		}
 		if (Fault) {
 			Wish = TModuleShelf::TWhy::Failed;
-		} else if (!Wish && Game.Version() != ModulesVersion) {
+		} else if (Wish == TModuleShelf::TWhy::Failed || (!Wish && Game.Version() != ModulesVersion)) { // the set that failed is gone, but its start was not finished
 			Wish = TModuleShelf::TWhy::Asked;
 		}
 		const bool IsRetry = !Wish && NextRepair && Now >= *NextRepair;
@@ -2172,15 +2172,16 @@ bool THost::StartModules(TModuleShelf::TWhy Why, bool IsRetry)
 	}
 }
 
-// No module runs, until something changes or a later try does better.
-void THost::GiveUp(const TModuleFault &Its, std::vector<TModuleShelf::TLine> &Told)
+// No module runs, until something changes or a later try does better. By value: EndModules ends Fault. What can fail comes first.
+void THost::GiveUp(TModuleFault Its, std::vector<TModuleShelf::TLine> &Told)
 {
-	EndModules();
+	const double Next = Game.Milliseconds() + RepairMs;
 	std::string Text = std::format("no module runs: {}", Its.Text);
-	if (LastEnd != Its.Text) Told.push_back({"modules", Text, Its.Stack});
+	if (LastEnd != Its.Text) Told.push_back({"modules", Text, std::move(Its.Stack)});
+	EndModules();
 	Shelf->End(std::move(Text));
-	LastEnd = Its.Text;
-	NextRepair = Game.Milliseconds() + RepairMs;
+	LastEnd = std::move(Its.Text);
+	NextRepair = Next;
 }
 
 // False: no new set is needed, or none is of use.
