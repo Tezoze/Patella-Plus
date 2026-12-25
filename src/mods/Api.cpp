@@ -1,5 +1,6 @@
 #include "mods/Api.h"
 
+#include "mods/ClientApi.h"
 #include "mods/Json.h"
 #include "mods/KeyName.h"
 #include "mods/Machine.h"
@@ -23,6 +24,7 @@
 #include <stdexcept>
 #include <system_error>
 #include <type_traits>
+#include <variant>
 
 namespace patella::mods {
 
@@ -107,6 +109,7 @@ template <typename TValue>
 void PushValue(lua_State *L, const std::optional<TValue> &Value);
 template <typename TValue>
 void PushValue(lua_State *L, const std::vector<TValue> &Values);
+void PushView(lua_State *L, const TPartPlace &View);
 
 template <typename TValue>
 void PushValue(lua_State *L, const TValue &Value)
@@ -117,6 +120,8 @@ void PushValue(lua_State *L, const TValue &Value)
 		lua_pushnumber(L, static_cast<double>(Value));
 	else if constexpr (std::is_same_v<TValue, std::string>)
 		lua_pushlstring(L, Value.data(), Value.size());
+	else if constexpr (std::is_same_v<TValue, std::variant<std::string, int>>)
+		std::visit([L](const auto &Its) { PushValue(L, Its); }, Value);
 	else
 		PushView(L, Value);
 }
@@ -189,6 +194,29 @@ constexpr TViewField<TMessageView> MessageFields[] = {
 	{"level", TType::Integer, true, nullptr, "The speaker's level; nil where the server doesn't tell.", PushMember<&TMessageView::Level>},
 };
 
+constexpr TViewField<TPartPlace> PlaceFields[] = {
+	{"height", TType::Integer, true, nullptr, "The height of what is in the window's frame, while it isn't minimized.", PushMember<&TPartPlace::Height>},
+	{"width", TType::Integer, true, nullptr, "The window's width while it floats.", PushMember<&TPartPlace::Width>},
+	{"x", TType::Integer, true, nullptr, "Where it floats.", PushMember<&TPartPlace::x>},
+	{"y", TType::Integer, true, nullptr, "Where it floats.", PushMember<&TPartPlace::y>},
+	{"isMinimized", TType::Boolean, true, nullptr, "Whether only its title is shown.", PushMember<&TPartPlace::IsMinimized>},
+	{"isFloating", TType::Boolean, true, nullptr, "Whether it is in no column.", PushMember<&TPartPlace::IsFloating>},
+};
+
+constexpr TViewField<TPartView> PartFields[] = {
+	{"name", TType::Text, false, nullptr, "The name for <part name=\"...\"/> and for the functions of client, such as \"battle\", \"bag-0\" or \"mod-1\".", PushMember<&TPartView::Name>},
+	{"title", TType::Text, false, nullptr, "The title of its window.", PushMember<&TPartView::Title>},
+	{"titleTooltip", TType::Text, false, nullptr, "What the mouse shows over the title; may be empty.", PushMember<&TPartView::TitleTooltip>},
+	{"icon", TType::TextOrInteger, false, nullptr, "The name of a skin, or an item's number.", PushMember<&TPartView::Icon>},
+	{"height", TType::Integer, false, nullptr, "The height that it wants inside a window's frame.", PushMember<&TPartView::Height>},
+	{"minHeight", TType::Integer, false, nullptr, "The least height that it can be drawn with.", PushMember<&TPartView::MinHeight>},
+	{"maxHeight", TType::Integer, false, nullptr, "It needs no more than this.", PushMember<&TPartView::MaxHeight>},
+	{"hasUp", TType::Boolean, false, nullptr, "Whether client.press has \"up\" for it: a bag that lies in another one.", PushMember<&TPartView::HasUp>},
+	{"canFloat", TType::Boolean, false, nullptr, "Whether it may be outside of the columns.", PushMember<&TPartView::CanFloat>},
+	{"isForced", TType::Boolean, false, nullptr, "Whether the player asked for it: others make room for it.", PushMember<&TPartView::IsForced>},
+	{"place", TType::Place, true, nullptr, "What client.remember kept of it, or nil.", PushMember<&TPartView::Place>},
+};
+
 // The kinds of views are also the names of their types and, in the registry, of their metatables.
 template <typename TView, std::size_t Count>
 void PushFields(lua_State *L, const TView &View, const TViewField<TView> (&Fields)[Count], const char *Kind)
@@ -203,6 +231,8 @@ void PushFields(lua_State *L, const TView &View, const TViewField<TView> (&Field
 	lua_setmetatable(L, -2);
 	lua_setreadonly(L, -1, 1);
 }
+
+void PushView(lua_State *L, const TPartPlace &View) { PushFields(L, View, PlaceFields, "Place"); }
 
 // ---- Texts ----
 
@@ -315,11 +345,14 @@ std::string ArgumentProblem(lua_State *L, int Index, const TArgument &Argument)
 		if (lua_type(L, Index) == LUA_TNUMBER) return NumberProblem(L, Index, Argument.Name, TType::Integer);
 		if (lua_type(L, Index) == LUA_TSTRING) return TextProblem(L, Index, Argument.Name);
 		return WrongType(L, Index, Argument.Name, "a string or a number");
-	case TType::Handler: return lua_isfunction(L, Index) ? std::string() : WrongType(L, Index, Argument.Name, "a function");
+	case TType::Boolean: return lua_isboolean(L, Index) ? std::string() : WrongType(L, Index, Argument.Name, "true or false");
+	case TType::Handler:
+	case TType::OpenHandler: return lua_isfunction(L, Index) ? std::string() : WrongType(L, Index, Argument.Name, "a function");
 	case TType::Position: return FieldsProblem(L, Index, Argument.Name, "a position", {"x", "y", "z"}, TType::Integer);
 	case TType::Creature: return FieldsProblem(L, Index, Argument.Name, "a creature", {"id"}, TType::Id);
 	case TType::Data: return DataProblem(L, Index, Argument.Name);
 	case TType::Element: return ElementProblem(L, Index, Argument.Name);
+	case TType::Place: return PlaceProblem(L, Index, Argument.Name);
 	case TType::Fields: return lua_istable(L, Index) ? std::string() : WrongType(L, Index, Argument.Name, "a table");
 	case TType::Actions: return ActionsProblem(L, Index, Argument.Name);
 	case TType::Options: return OptionsProblem(L, Index, Argument.Name, Argument.Words);
@@ -591,6 +624,37 @@ int UiCreate(TCallContext &Call)
 	return 1;
 }
 
+// What client.* answers: nothing, or why not.
+int Checked(const TCallContext &Call, const std::string &Problem)
+{
+	if (!Problem.empty()) Call.Fail(Problem);
+	return 0;
+}
+
+int ClientClose(TCallContext &Call) { return Checked(Call, Call.Context.Parts()->Close(Call.Context, Call.Text(1))); }
+int ClientPress(TCallContext &Call) { return Checked(Call, Call.Context.Parts()->Press(Call.Context, Call.Text(1), Call.Text(2))); }
+int ClientSetOpen(TCallContext &Call) { return Checked(Call, Call.Context.Parts()->SetOpen(Call.Text(1), lua_toboolean(Call.L, 2) != 0)); }
+int ClientRemember(TCallContext &Call) { return Checked(Call, Call.Context.Parts()->Remember(Call.Text(1), PlaceAt(Call.L, 2))); }
+
+int ClientClaim(TCallContext &Call)
+{
+	THandler Handler(Call.L, 2);
+	const std::string Problem = Call.Context.Parts()->Claim(Call.Context, Call.Text(1), Handler.Get());
+	if (Problem.empty()) Handler.Take();
+	return Checked(Call, Problem);
+}
+
+std::string RoomProblem(const TCallContext &Call)
+{
+	return Call.Number(1) >= 0 && Call.Number(1) <= MaxPartSide ? std::string() : std::format("pixels must be 0 to {}", MaxPartSide);
+}
+
+int ClientSetRoom(TCallContext &Call)
+{
+	Call.Context.Parts()->SetRoom(Call.Integer(1));
+	return 0;
+}
+
 int ModulesRequire(TCallContext &Call)
 {
 	const std::string Problem = Call.Context.PushModule(Call.L, Call.Text(1));
@@ -668,11 +732,13 @@ TApiEntry AtAnyTime(TApiEntry Entry)
 	return Entry;
 }
 
-TApiEntry ForModules(TApiEntry Entry)
+TApiEntry ForModulesInGame(TApiEntry Entry)
 {
 	Entry.ModulesOnly = true;
-	return AtAnyTime(std::move(Entry));
+	return Entry;
 }
+
+TApiEntry ForModules(TApiEntry Entry) { return AtAnyTime(ForModulesInGame(std::move(Entry))); }
 
 std::vector<TApiEntry> MakeTable()
 {
@@ -775,6 +841,20 @@ std::vector<TApiEntry> MakeTable()
 		AtAnyTime(MakeValue("game", "isInside", Boolean, "Whether you are in the game. Always true for a mod, which runs only there.", GameIsInside)),
 		MakeEvent("game", "onEnter", {}, "Calls handler when you have entered the game and its values are there. Never in a mod: it starts only then."),
 		MakeEvent("game", "onLeave", {}, "Calls handler when you leave the game, just before a mod ends."),
+
+		ForModules(MakeEvent("client", "onOpen", {{"part", Part}}, "Calls handler when the client wants a window shown; after game.onEnter for each that is open already.")),
+		ForModules(MakeEvent("client", "onChange", {{"part", Part}}, "Calls handler when the title, icon, heights or buttons of an open window have changed.")),
+		ForModules(MakeEvent("client", "onClose", {{"name", Text}}, "Calls handler when a window is gone, and for each after game.onLeave.")),
+		ForModulesInGame(MakeFunction("client", "close", {{"name", Text}}, Nothing,
+			"Closes a window as its close button does. For a bag or a trade it uses up a press, unless there is no room for what was opened.", ClientClose)),
+		ForModules(MakeFunction("client", "claim", {{"name", Text}, {"handler", OpenHandler}}, Nothing,
+			"This module makes that window from now on. The client calls handler where it would open or close it. Only \"skills\" yet.", ClientClaim)),
+		ForModulesInGame(MakeFunction("client", "setOpen", {{"name", Text}, {"isOpen", Boolean}}, Nothing, "Whether a claimed window is open, for its button and the next login.", ClientSetOpen)),
+		ForModulesInGame(MakeFunction("client", "remember", {{"name", Text}, {"place", Place}}, Nothing,
+			"Keeps the place of a window for the next time; fields that are missing stay. The client keeps only the height of its own.", ClientRemember)),
+		ForModules(MakeFunction("client", "setRoom", {{"pixels", Integer}}, Nothing, "The free height for one more window, its frame included. ui.window of mods asks for it.", ClientSetRoom, false, RoomProblem)),
+		ForModulesInGame(MakeFunction("client", "press", {{"name", Text}, {"button", Text, false, "up small large"}}, Nothing,
+			"Presses a button: \"up\" of a bag, which uses up a press, \"small\" and \"large\" of the inventory.", ClientPress)),
 
 		ForModules(MakeFunction("modules", "require", {{"id", Text}}, Any, "What another module's main.luau returned; module.json must have its id in \"needs\".", ModulesRequire, MayBeNil)),
 	};
@@ -1036,6 +1116,7 @@ std::string TypeText(TType Type, const char *Words)
 	case TType::TextOrInteger: return "string | number";
 	case TType::Boolean: return "boolean";
 	case TType::Handler: return "() -> ()";
+	case TType::OpenHandler: return "(isOpen: boolean) -> ()";
 	case TType::Position: return "Position";
 	case TType::Creature: return "Creature";
 	case TType::Creatures: return "{ Creature }";
@@ -1066,6 +1147,8 @@ std::string TypeText(TType Type, const char *Words)
 	}
 	case TType::Window: return "Window";
 	case TType::Element: return "Element";
+	case TType::Part: return "Part";
+	case TType::Place: return "Place";
 	case TType::Nothing: break;
 	}
 	return "()";
@@ -1151,6 +1234,8 @@ std::vector<TViewText> ViewTexts()
 		DescribeView("Creature", "The creature as it was when you asked: a copy that never changes. == tells whether it is the same creature, whatever else has changed; as a key of a table use its id.", CreatureFields),
 		DescribeView("Container", "The container as it was when you asked: a copy that never changes. == compares the numbers alone.", ContainerFields),
 		DescribeView("Message", "Something that somebody said.", MessageFields),
+		DescribeView("Place", "Where the player left a window. Given to client.remember, it is a table with any of these.", PlaceFields),
+		DescribeView("Part", "A window that is the client's inside, as it was when you were told: a copy that never changes.", PartFields),
 		{"Connection", "What keeps a handler connected.", {{"stop", "(self: Connection) -> ()", "Ends it: the handler isn't called again."}}},
 		{"Window", "A window, overlay or dialog of the mod.", {
 																  {"open", "(self: Window) -> ()", "Opens it again. One that the player closed only opens in answer to a key press or a click."},
@@ -1269,6 +1354,8 @@ void RegisterApi(TMachine &Machine, TModContext *const *Running)
 	MakeView<CreatureFields, 1>(L, "Creature");
 	MakeView<ContainerFields, 1>(L, "Container");
 	MakeView<MessageFields, 0>(L, "Message");
+	MakeView<PlaceFields, 0>(L, "Place");
+	MakeView<PartFields, 0>(L, "Part");
 	RegisterUi(L);
 	RegisterScreen(L, Running);
 	const char *Area = "";
@@ -1289,6 +1376,7 @@ void PushView(lua_State *L, const TSkill &View) { PushFields(L, View, SkillField
 void PushView(lua_State *L, const TCreatureView &View) { PushFields(L, View, CreatureFields, "Creature"); }
 void PushView(lua_State *L, const TContainerView &View) { PushFields(L, View, ContainerFields, "Container"); }
 void PushView(lua_State *L, const TMessageView &View) { PushFields(L, View, MessageFields, "Message"); }
+void PushView(lua_State *L, const TPartView &View) { PushFields(L, View, PartFields, "Part"); }
 
 std::string TypeFile()
 {

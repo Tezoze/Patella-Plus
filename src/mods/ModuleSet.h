@@ -5,6 +5,8 @@
 #pragma once
 
 #include "mods/Api.h"
+#include "mods/ClientApi.h"
+#include "mods/ClientParts.h"
 #include "mods/Files.h"
 #include "mods/Machine.h"
 #include "mods/ModuleFolder.h"
@@ -31,6 +33,7 @@ namespace patella::mods {
 struct TModuleParts {
 	std::span<const TOwnFile> Own; // OwnFiles(); outlives the host
 	std::function<std::expected<std::unique_ptr<ui::IScreen>, std::string>()> MakeScreen;
+	IClientParts *Client = nullptr; // outlives the host; nullptr: no part is open, and nobody hears of the modules' wishes
 };
 
 // The ids in the order in which the modules start: what one needs comes before it, else they go by name. The error is a text for
@@ -204,6 +207,7 @@ public:
 	std::vector<TMember> Members;   // in their order; doesn't change
 	std::map<std::string, std::string, std::less<>> Replaced;
 	std::unique_ptr<ui::IScreen> Screen;
+	TSetParts Parts;
 	bool IsStarting = true; // nothing of it may be seen outside
 	bool IsInside = false;  // the game: its onEnter handlers were or are being called
 	bool IsLeaving = false;

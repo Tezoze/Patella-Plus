@@ -1,0 +1,407 @@
+#include "mods/ClientApi.h"
+
+#include "mods/Api.h"
+#include "mods/UiApi.h"
+
+#include "lua.h"
+
+#include <algorithm>
+#include <format>
+#include <utility>
+
+namespace patella::mods {
+
+using namespace script;
+
+namespace {
+
+using TDoing = TPartEvent::TKind;
+
+constexpr std::size_t MaxQuoted = 40;
+
+struct TPlaceField {
+	std::string_view Name;
+	std::optional<int> TPartPlace::*Side;
+	std::optional<bool> TPartPlace::*Is;
+};
+constexpr TPlaceField PlaceFields[] = {
+	{"height", &TPartPlace::Height, nullptr},
+	{"width", &TPartPlace::Width, nullptr},
+	{"x", &TPartPlace::x, nullptr},
+	{"y", &TPartPlace::y, nullptr},
+	{"isMinimized", nullptr, &TPartPlace::IsMinimized},
+	{"isFloating", nullptr, &TPartPlace::IsFloating},
+};
+
+// Those of Now that are there replace those of Its.
+void Merge(TPartPlace &Its, const TPartPlace &Now)
+{
+	for (const TPlaceField &Field : PlaceFields) {
+		if (Field.Side != nullptr && Now.*Field.Side) Its.*Field.Side = Now.*Field.Side;
+		if (Field.Is != nullptr && Now.*Field.Is) Its.*Field.Is = Now.*Field.Is;
+	}
+}
+
+// bag-0, mod-12
+bool IsNumbered(std::string_view Name, std::string_view Kind)
+{
+	if (!Name.starts_with(Kind)) return false;
+	const std::string_view Number = Name.substr(Kind.size());
+	return !Number.empty() && Number.size() <= 9 && std::ranges::all_of(Number, [](char Letter) { return Letter >= '0' && Letter <= '9'; });
+}
+bool IsBag(std::string_view Name) { return IsNumbered(Name, "bag-"); }
+bool IsOfMod(std::string_view Name) { return IsNumbered(Name, "mod-"); }
+
+bool IsAlwaysOpen(std::string_view Name)
+{
+	constexpr std::string_view Names[] = {"map", "console", "minimap", "status", "inventory", "buttons"};
+	return std::ranges::contains(Names, Name);
+}
+// The server hears of its closing.
+bool IsServers(std::string_view Name) { return Name == "trade" || Name == "npc-trade" || IsBag(Name); }
+bool IsPart(std::string_view Name) { return IsAlwaysOpen(Name) || Name == "battle" || Name == "vip" || Name == "skills" || IsServers(Name) || IsOfMod(Name); }
+
+std::string NoPart(std::string_view Name) { return std::format("there is no \"{}\"", Name.substr(0, MaxQuoted)); }
+std::string NotOpen(std::string_view Name) { return IsPart(Name) ? std::format("\"{}\" is not open", Name) : NoPart(Name); }
+
+TPartsBook::TView WithPlace(const TPartView &View, const TPartPlace &Place)
+{
+	TPartView Its = View;
+	Its.Place = Place;
+	return std::make_shared<const TPartView>(std::move(Its));
+}
+
+} // namespace
+
+std::string PlaceProblem(lua_State *L, int Index, std::string_view Name)
+{
+	if (lua_isnone(L, Index)) return std::format("{} is missing", Name);
+	if (!lua_istable(L, Index)) return std::format("{} must be a table, not {}", Name, TypeAt(L, Index));
+	const auto OneProblem = [&]() -> std::string {
+		if (lua_type(L, -2) != LUA_TSTRING) return std::format("{} must have names, not {}s", Name, lua_typename(L, lua_type(L, -2)));
+		const std::string_view Its = TextAt(L, -2);
+		const auto *const Field = std::ranges::find(PlaceFields, Its, &TPlaceField::Name);
+		if (Field == std::end(PlaceFields)) {
+			std::string All;
+			for (const TPlaceField &Other : PlaceFields) All += std::format("{}{}", All.empty() ? "" : ", ", Other.Name);
+			return std::format("{} has no \"{}\"; it has: {}", Name, Its.substr(0, MaxQuoted), All);
+		}
+		if (Field->Is != nullptr) return lua_isboolean(L, -1) ? std::string() : std::format("{}.{} must be true or false, not {}", Name, Its, TypeAt(L, -1));
+		if (lua_type(L, -1) != LUA_TNUMBER) return std::format("{}.{} must be a number, not {}", Name, Its, TypeAt(L, -1));
+		const double Side = lua_tonumber(L, -1);
+		const bool IsGood = Side >= 0 && Side <= MaxPartSide && Side == static_cast<int>(Side); // NaN isn't
+		return IsGood ? std::string() : std::format("{}.{} must be a whole number from 0 to {}", Name, Its, MaxPartSide);
+	};
+	std::string Problem;
+	for (int Place = 0; Problem.empty() && (Place = lua_rawiter(L, Index, Place)) >= 0;) {
+		CheckTime(L);
+		Problem = OneProblem();
+		lua_pop(L, 2);
+	}
+	return Problem;
+}
+
+TPartPlace PlaceAt(lua_State *L, int Index)
+{
+	TPartPlace Result;
+	for (const TPlaceField &Field : PlaceFields) {
+		lua_pushlstring(L, Field.Name.data(), Field.Name.size());
+		lua_rawget(L, Index);
+		if (!lua_isnil(L, -1)) {
+			if (Field.Side != nullptr) Result.*Field.Side = static_cast<int>(lua_tonumber(L, -1));
+			if (Field.Is != nullptr) Result.*Field.Is = lua_toboolean(L, -1) != 0;
+		}
+		lua_pop(L, 1);
+	}
+	return Result;
+}
+
+// ---- What is open ----
+
+// Where memory ends in the middle, the next call goes on with the same event.
+void TPartsBook::Take(IClientParts &Client, bool IsHeard)
+{
+	ReadAll(IsHeard); // left from the last time
+	Unread = Client.TakeEvents();
+	NextUnread = 0;
+	ReadAll(IsHeard);
+}
+
+void TPartsBook::ReadAll(bool IsHeard)
+{
+	for (; NextUnread < Unread.size(); ++NextUnread) Read(Unread[NextUnread], IsHeard);
+}
+
+void TPartsBook::Read(TPartEvent &Event, bool IsHeard)
+{
+	if (Event.Kind == TDoing::Resized) {
+		if (Size && Size->Width == Event.Width && Size->Height == Event.Height) return;
+		if (IsHeard && Size && (Event.Width < Size->Width || Event.Height < Size->Height)) NeedsRoom = true; // narrower: maybe a column less
+		Size = {Event.Width, Event.Height};
+		IsResized = true;
+		return;
+	}
+	const auto Its = Event.Number == 0 ? std::ranges::find(Open, Event.View.Name, &TOpen::Name) : std::ranges::find(Open, Event.Number, &TOpen::Number);
+	if (Event.Kind == TDoing::Changed || (Event.Kind == TDoing::Opened && Event.Number != 0 && Its != Open.end())) {
+		if (Its != Open.end() && Its->Number != 0) Change(*Its, Event.View, IsHeard);
+		return;
+	}
+	if (Event.Kind == TDoing::Closed) {
+		if (Its != Open.end())
+			Close(Its, IsHeard);
+		else if (Event.Number == 0 && IsHeard)
+			News.push_back({TDoing::Closed, {Event.View.Name, 0, nullptr}}); // it said that it is closed already
+		return;
+	}
+	// The client forgot to say that the last one with this name was closed.
+	if (const auto Last = std::ranges::find(Open, Event.View.Name, &TOpen::Name); Last != Open.end() && Event.Number != 0) Close(Last, IsHeard);
+	// First what can fail.
+	const bool IsNew = Event.Number != 0 || Its == Open.end();
+	TOpen Part{Event.View.Name, Event.Number, Event.Number == 0 ? nullptr : std::make_shared<const TPartView>(Event.View)};
+	Open.reserve(Open.size() + 1);
+	if (IsHeard) {
+		News.push_back({TDoing::Opened, Part});
+		if (!IsOfMod(Part.Name) || Event.View.IsForced) NeedsRoom = true;
+	}
+	if (IsNew) Open.push_back(std::move(Part));
+}
+
+void TPartsBook::Change(TOpen &Its, TPartView &View, bool IsHeard)
+{
+	if (View == *Its.View) return;
+	const bool IsLarger = View.Height > Its.View->Height || View.MinHeight > Its.View->MinHeight;
+	const TView Now = std::make_shared<const TPartView>(View);
+	if (IsHeard) {
+		// What waits already gets the newer view. An event whose telling has begun is another matter.
+		const auto Waits = std::ranges::find_if(News, [&Its](const TNews &Other) { return Other.Part.Number == Its.Number && Other.Kind != TDoing::Closed && !Other.Hearing; });
+		if (Waits != News.end())
+			Waits->Part.View = Now;
+		else
+			News.push_back({TDoing::Changed, {Its.Name, Its.Number, Now}});
+		if (IsLarger) NeedsRoom = true;
+	}
+	Its.View = Now;
+}
+
+void TPartsBook::Close(std::vector<TOpen>::iterator Its, bool IsHeard)
+{
+	if (IsHeard) News.push_back({TDoing::Closed, {Its->Name, Its->Number, nullptr}});
+	Open.erase(Its);
+}
+
+void TPartsBook::TellAll()
+{
+	std::deque<TNews> All;
+	for (const TOpen &Its : Open) All.push_back({TDoing::Opened, Its});
+	News.swap(All);
+	NeedsRoom = !News.empty();
+}
+
+void TPartsBook::EndNews()
+{
+	News.clear();
+	NeedsRoom = false;
+}
+
+void TPartsBook::EndClaims(const std::vector<std::string> &But)
+{
+	std::erase_if(Open, [&But](const TOpen &Its) { return Its.Number == 0 && !std::ranges::contains(But, Its.Name); });
+}
+
+TPartsBook::TOpen *TPartsBook::Find(std::string_view Name)
+{
+	const auto Its = std::ranges::find(Open, Name, &TOpen::Name);
+	return Its == Open.end() ? nullptr : &*Its;
+}
+
+// ---- One set ----
+
+TSetParts::THeard *TSetParts::Find(std::string_view Name)
+{
+	const auto Its = std::ranges::find(Heard, Name, [](const THeard &Other) -> const std::string & { return Other.Part.Name; });
+	return Its == Heard.end() ? nullptr : &*Its;
+}
+
+TSetParts::TClaim *TSetParts::FindClaim(std::string_view Name)
+{
+	const auto Its = std::ranges::find(Claims, Name, &TClaim::Name);
+	return Its == Claims.end() ? nullptr : &*Its;
+}
+
+std::string TSetParts::Claim(TModContext &Caller, std::string_view Name, int Handler)
+{
+	if (const TClaim *First = FindClaim(Name); First != nullptr) return std::format("\"{}\" has claimed \"{}\" already", First->Owner->ModName, Name);
+	if (Name != "skills") return IsPart(Name) ? std::format("\"{}\" is still the client's", Name) : NoPart(Name);
+	Claims.push_back({std::string(Name), &Caller, Handler});
+	if (Client != nullptr) {
+		Book->Take(*Client, Caller.IsInside()); // what it has done with it until now
+		TellClaims();
+		Take(Claims.back());
+	}
+	return {};
+}
+
+std::string TSetParts::Close(TModContext &Caller, std::string_view Name)
+{
+	if (IsAlwaysOpen(Name)) return std::format("\"{}\" can't be closed", Name);
+	if (const TClaim *Its = FindClaim(Name); Its != nullptr) return std::format("\"{}\" is made by \"{}\"", Name, Its->Owner->ModName);
+	THeard *Its = Find(Name);
+	if (Its == nullptr) return NotOpen(Name);
+	if (Its->IsClosing) return {};
+	if (Client != nullptr) {
+		// The client's own columns, too, close a bag for want of room without a click.
+		if (IsServers(Name) && !(MayMakeRoom && Book->NeedsRoom))
+			if (std::string Problem = Caller.TakePress(); !Problem.empty()) return Problem;
+		Its->IsClosing = true;
+		Client->Close(Its->Part.Number, Caller.HasPress());
+	}
+	Its->IsClosing = true;
+	return {};
+}
+
+std::string TSetParts::Press(TModContext &Caller, std::string_view Name, std::string_view Button)
+{
+	const THeard *Its = Find(Name);
+	if (Its == nullptr) return NotOpen(Name);
+	const bool IsUp = Button == "up";
+	if (IsUp ? !IsBag(Name) || !Its->Part.View->HasUp : Name != "inventory") return std::format("\"{}\" has no button \"{}\"", Name, Button);
+	if (IsUp)
+		if (std::string Problem = Caller.TakePress(); !Problem.empty()) return Problem;
+	if (Client != nullptr) Client->Press(Its->Part.Number, Button);
+	return {};
+}
+
+std::string TSetParts::Remember(std::string_view Name, const TPartPlace &Place)
+{
+	if (Find(Name) == nullptr && FindClaim(Name) == nullptr) return NotOpen(Name);
+	if (Client == nullptr)
+		Merge(Places[std::string(Name)], Place);
+	else
+		Keep(Name, Place);
+	return {};
+}
+
+std::string TSetParts::SetOpen(std::string_view Name, bool IsOpen)
+{
+	TClaim *Its = FindClaim(Name);
+	if (Its == nullptr) return IsPart(Name) ? std::format("\"{}\" is not claimed", Name) : NoPart(Name);
+	if (Client == nullptr)
+		Its->IsOpen = IsOpen;
+	else
+		Tell(Name, IsOpen);
+	return {};
+}
+
+void TSetParts::SetRoom(int Pixels)
+{
+	if (Room == Pixels) return;
+	Room = Pixels;
+	if (Client != nullptr) Client->SetRoom(Pixels);
+}
+
+THearing TSetParts::Hear(const TPartsBook::TNews &News)
+{
+	const TPartsBook::TOpen &Part = News.Part;
+	if (Part.Number == 0) {
+		const TClaim *Its = FindClaim(Part.Name);
+		return Its == nullptr ? THearing() : THearing{Its->Owner, Its->Handler};
+	}
+	const auto Its = std::ranges::find(Heard, Part.Number, [](const THeard &Other) { return Other.Part.Number; });
+	switch (News.Kind) {
+	case TDoing::Opened:
+		if (Its == Heard.end()) Heard.push_back({Part});
+		return {.Event = "onOpen"};
+	case TDoing::Changed:
+		if (Its == Heard.end()) return {};
+		Its->Part.View = Part.View;
+		return {.Event = "onChange"};
+	case TDoing::Closed:
+		if (Its == Heard.end()) return {};
+		Heard.erase(Its);
+		return {.Event = "onClose"};
+	case TDoing::Resized: break;
+	}
+	return {};
+}
+
+THearing TSetParts::HearOpen(const TPartsBook::TOpen &Part)
+{
+	if (TClaim *Its = FindClaim(Part.Name); Its != nullptr) {
+		Its->IsTold = true;
+		return {Its->Owner, Its->Handler};
+	}
+	return Part.Number == 0 ? THearing() : Hear({TDoing::Opened, Part}); // the old set's claim: the client is going to have it again
+}
+
+void TSetParts::TakeOver(IClientParts &InClient, TPartsBook &InBook)
+{
+	Client = &InClient;
+	Book = &InBook;
+	TellClaims();
+	for (TClaim &Its : Claims) Take(Its);
+	for (const TClaim &Its : Claims)
+		if (Its.IsOpen) Tell(Its.Name, *Its.IsOpen);
+	for (const auto &[Name, Place] : Places) Keep(Name, Place);
+	Places.clear();
+	Client->SetRoom(Room.value_or(0));
+	// What it closed was closed for nobody. It hears that it is still there, and may do it again.
+	for (THeard &Its : Heard) {
+		if (!std::exchange(Its.IsClosing, false)) continue;
+		const TPartsBook::TOpen *Open = Book->Find(Its.Part.Name);
+		if (Open == nullptr || Open->Number != Its.Part.Number) continue;
+		Book->News.push_back({TDoing::Closed, {Open->Name, Open->Number, nullptr}});
+		Book->News.push_back({TDoing::Opened, *Open});
+		Book->NeedsRoom = true;
+	}
+}
+
+std::vector<std::string> TSetParts::Leave()
+{
+	std::vector<std::string> Names;
+	Names.reserve(Heard.size());
+	for (THeard &Its : Heard) Names.push_back(std::move(Its.Part.Name));
+	Heard.clear();
+	return Names;
+}
+
+void TSetParts::TellClaims()
+{
+	std::vector<std::string> Names;
+	for (const TClaim &Its : Claims) Names.push_back(Its.Name);
+	Client->SetClaims(Names);
+	Book->EndClaims(Names);
+}
+
+// The client's window is gone, and the module makes its own where that was open.
+void TSetParts::Take(TClaim &Its)
+{
+	std::erase_if(Book->News, [&Its](const TPartsBook::TNews &News) { return News.Part.Name == Its.Name; });
+	if (const THeard *Old = Find(Its.Name); Old != nullptr) Book->News.push_back({TDoing::Closed, {Its.Name, Old->Part.Number, nullptr}});
+	TPartsBook::TOpen *Open = Book->Find(Its.Name);
+	if (Open != nullptr) {
+		Open->Number = 0;
+		Open->View = nullptr;
+	}
+	if (std::exchange(Its.IsTold, false) != (Open != nullptr)) Book->News.push_back({Open != nullptr ? TDoing::Opened : TDoing::Closed, {Its.Name, 0, nullptr}});
+}
+
+void TSetParts::Tell(std::string_view Name, bool IsOpen)
+{
+	const TPartsBook::TOpen *Its = Book->Find(Name);
+	if (IsOpen && Its == nullptr) Book->Open.push_back({std::string(Name), 0, nullptr});
+	if (!IsOpen && Its != nullptr) Book->Open.erase(Book->Open.begin() + (Its - Book->Open.data()));
+	Client->SetOpen(Name, IsOpen);
+}
+
+void TSetParts::Keep(std::string_view Name, const TPartPlace &Place)
+{
+	THeard *Its = Find(Name);
+	const int Number = Its == nullptr ? 0 : Its->Part.Number;
+	if (Number == 0 && FindClaim(Name) == nullptr) return;
+	const std::optional<TPartPlace> Now = Client->Remember(Name, Number, Place);
+	if (Its == nullptr || !Now) return;
+	Its->Part.View = WithPlace(*Its->Part.View, *Now);
+	if (TPartsBook::TOpen *Open = Book->Find(Name); Open != nullptr && Open->Number == Number) Open->View = WithPlace(*Open->View, *Now);
+}
+
+} // namespace patella::mods

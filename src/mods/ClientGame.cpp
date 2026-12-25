@@ -673,6 +673,10 @@ public:
 		}
 		Used->Update();
 	}
+	void Settle() override
+	{
+		if (Host) Host->Settle();
+	}
 	void Stop() override
 	{
 		if (Host) Host->Stop();

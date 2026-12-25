@@ -101,6 +101,7 @@ public:
 	~THost() override;
 
 	void Update() override;
+	void Settle() override;
 	void Stop() override;
 	void Close() noexcept override; // the modules end; the windows are the caller's
 	void Abandon() noexcept override;
@@ -123,6 +124,7 @@ private:
 	struct TKept;
 	class TSight;
 	class TCalling;
+	class TMakingRoom;
 	using TPush = std::function<int(lua_State *)>; // puts the arguments of a call on the stack
 
 	enum class TSession {
@@ -209,9 +211,22 @@ private:
 	void FulfilForModule(const TRequest &Request);
 	void EnterGame();
 	void LeaveGame();
-	void TakeScreenEvents();
-	void DeliverScreenEvents();
+	void TakeScreenEvents(TModuleSet &Its, std::deque<TScreenEvent> &To);
+	enum class TOnly { Sizes,
+		Others };
+	void DeliverScreenEvents(TOnly Only);
+	[[nodiscard]] static TPush PushOf(const TScreenEvent &Its);
 	void UpdateScreen();
+
+	void SettleNow();
+	[[nodiscard]] bool SettleWithin();
+	void TakeParts();
+	void GiveParts();
+	void TellParts();
+	static void QueuePart(TMod &Mod, const TPartsBook::TNews &News, const char *Event);
+	[[nodiscard]] TModuleFault FaultOf(const std::string &Owner, std::string Text, std::vector<std::string> Stack = {}) const;
+	[[nodiscard]] std::optional<TModuleFault> StartCall(TMod &Mod, int Handler, const TPush &Push);
+	[[nodiscard]] std::optional<TModuleFault> LayOut();
 	void Tell(std::string_view Text, bool IsError, bool InChat) noexcept;
 	void Tell(const std::vector<TModuleShelf::TLine> &Its);
 	void DescribeModules(std::vector<TModInfo> &Out) const;
@@ -277,7 +292,8 @@ private:
 	std::shared_ptr<TModuleSet> Set;              // the one that runs; each of its modules has it, too
 	std::shared_ptr<TModuleSet> NewSet;           // the one that starts,
 	std::vector<std::unique_ptr<TMod>> Newcomers; // its modules,
-	std::vector<THeldLine> Held;                  // and what they showed
+	std::vector<THeldLine> Held;                  // what they showed,
+	std::deque<TScreenEvent> NewScreenEvents;     // and what they haven't heard yet
 	std::optional<TModuleShelf::TWhy> Wish;       // a new set is wanted
 	std::optional<TModuleFault> Fault;            // of the one that runs
 	double NextModuleLook = 0, NextStart = 0;
@@ -289,6 +305,10 @@ private:
 	bool IsClosed = false;
 	std::deque<TScreenEvent> ScreenEvents;
 	std::shared_ptr<bool> LastClick; // whether it was used
+	TPartsBook Book;                 // what is open in the client
+	bool IsSettling = false;
+	bool HasLostParts = false; // at the last take-over
+	unsigned Calls = 0;        // into the modules, while it settles
 
 	TMod *Calling = nullptr; // whose code runs now
 	bool Busy = false;       // inside Run

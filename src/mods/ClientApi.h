@@ -1,0 +1,124 @@
+// ClientApi.h: client.* of the modules: which of the client's windows are open, what a set of modules has heard of them, and what
+// it wants of the client. Api.cpp has the places of the functions in the table, Host.cpp calls the handlers. Portable: the
+// standard library and Luau.
+
+#pragma once
+
+#include "mods/ClientParts.h"
+
+#include <cstddef>
+#include <deque>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+struct lua_State;
+
+namespace patella::mods {
+
+class TModContext;
+
+inline constexpr int MaxPartSide = 100000; // pixels, of what modules say
+
+// Of the argument at Index of client.remember.
+[[nodiscard]] std::string PlaceProblem(lua_State *L, int Index, std::string_view Name);
+[[nodiscard]] TPartPlace PlaceAt(lua_State *L, int Index);
+
+// Whom something of the parts is for: a claim's handler, or those of the event with this name; or nobody.
+struct THearing {
+	TModContext *Owner = nullptr;
+	int Handler = 0; // a reference
+	const char *Event = nullptr;
+};
+
+// What is open in the client, as far as it has told, and what of that the running set hasn't heard yet.
+class TPartsBook {
+public:
+	using TView = std::shared_ptr<const TPartView>;
+	struct TOpen {
+		std::string Name;
+		int Number = 0; // 0: a claimed one
+		TView View;     // null for a claimed one
+	};
+	struct TNews {
+		TPartEvent::TKind Kind;
+		TOpen Part;
+		std::optional<THearing> Hearing = {}; // once it is on its way,
+		std::size_t Queued = 0;               // to so many modules
+	};
+	struct TSize {
+		int Width, Height;
+	};
+
+	// Reads what the client has written down. IsHeard: a set is in the game, and gets the news.
+	void Take(IClientParts &Client, bool IsHeard);
+	void TellAll(); // the news are all that is open: for a set that hasn't heard of any
+	void EndNews();
+	void EndClaims(const std::vector<std::string> &But); // the client has these windows again
+	[[nodiscard]] TOpen *Find(std::string_view Name);
+
+	std::vector<TOpen> Open; // in the order in which they were opened
+	std::deque<TNews> News;
+	std::optional<TSize> Size;
+	bool IsResized = false; // and the screen doesn't know it yet
+	bool NeedsRoom = false; // among the news is something that may leave no room for a window
+
+private:
+	void ReadAll(bool IsHeard);
+	void Read(TPartEvent &Event, bool IsHeard);
+	void Change(TOpen &Its, TPartView &View, bool IsHeard);
+	void Close(std::vector<TOpen>::iterator Its, bool IsHeard);
+
+	std::vector<TPartEvent> Unread;
+	std::size_t NextUnread = 0;
+};
+
+// What one set of modules knows of the parts, and what it wants of them. Until it takes over, that is only written down.
+class TSetParts {
+public:
+	// The modules' functions, whose arguments were checked. Each answers with what is wrong, or nothing. Caller: whose handler
+	// runs, and whose press counts.
+	[[nodiscard]] std::string Claim(TModContext &Caller, std::string_view Name, int Handler); // with a problem Handler is the caller's
+	[[nodiscard]] std::string Close(TModContext &Caller, std::string_view Name);
+	[[nodiscard]] std::string Press(TModContext &Caller, std::string_view Name, std::string_view Button);
+	[[nodiscard]] std::string Remember(std::string_view Name, const TPartPlace &Place);
+	[[nodiscard]] std::string SetOpen(std::string_view Name, bool IsOpen);
+	void SetRoom(int Pixels);
+
+	[[nodiscard]] THearing Hear(const TPartsBook::TNews &News);
+	[[nodiscard]] THearing HearOpen(const TPartsBook::TOpen &Part); // while it starts: this one is open already
+	void TakeOver(IClientParts &InClient, TPartsBook &InBook);      // both outlive it; the book has read all
+	[[nodiscard]] std::vector<std::string> Leave();                 // the game: all that it has heard of is closed for it
+	bool MayMakeRoom = false;                                       // it hears of parts or sizes now: a window may have to go
+
+private:
+	struct TClaim {
+		std::string Name;
+		TModContext *Owner;
+		int Handler;                     // a reference
+		bool IsTold = false;             // while it starts: that the window is open
+		std::optional<bool> IsOpen = {}; // what it said while it started
+	};
+	struct THeard {
+		TPartsBook::TOpen Part;
+		bool IsClosing = false; // it asked for that
+	};
+	[[nodiscard]] THeard *Find(std::string_view Name);
+	[[nodiscard]] TClaim *FindClaim(std::string_view Name);
+	void TellClaims();
+	void Take(TClaim &Its);
+	void Tell(std::string_view Name, bool IsOpen);
+	void Keep(std::string_view Name, const TPartPlace &Place);
+
+	std::vector<THeard> Heard; // and not heard that they are closed
+	std::vector<TClaim> Claims;
+	std::map<std::string, TPartPlace, std::less<>> Places; // while it starts
+	std::optional<int> Room;
+	IClientParts *Client = nullptr; // from the take-over on, where there is one
+	TPartsBook *Book = nullptr;
+};
+
+} // namespace patella::mods

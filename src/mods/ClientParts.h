@@ -1,0 +1,79 @@
+// ClientParts.h: what the client still draws itself inside the modules' screen, the parts, and what the host needs of the client
+// for them: what it opens, changes and closes, and what the modules want of it. The client's is to be in ClientScreen.cpp, the
+// tests have their own. Portable: the standard library only. All text here is UTF-8.
+//
+// The names: map console minimap status inventory buttons, which are open for the whole game, then battle vip skills trade
+// npc-trade, bag-0 and so on, and mod-1 and so on.
+
+#pragma once
+
+#include "ui/Screen.h"
+
+#include <climits>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace patella::mods {
+
+// Where the player left a window. What isn't there isn't known, or stays as it was.
+struct TPartPlace {
+	std::optional<int> Height, Width, x, y;
+	std::optional<bool> IsMinimized, IsFloating;
+	bool operator==(const TPartPlace &) const = default;
+};
+
+struct TPartView {
+	std::string Name, Title, TitleTooltip;
+	std::variant<std::string, int> Icon; // a skin's name, or an item's number
+	int Height = 0, MinHeight = 0, MaxHeight = INT_MAX;
+	bool HasUp = false;    // a bag in another one
+	bool CanFloat = false; // out of the columns
+	bool IsForced = false; // of a mod, in answer to a press: also where others must make room
+	std::optional<TPartPlace> Place;
+	bool operator==(const TPartView &) const = default;
+};
+
+struct TPartEvent {
+	enum class TKind { Opened,
+		Changed, // may be told where nothing is another
+		Closed,  // whoever wanted it, the modules too; at the end of a game all that are open, also claimed ones
+		Resized  // the main window
+	} Kind = TKind::Opened;
+	// Of this opening: above 0, and never used again. 0: the window is claimed, and the client would open or close it here.
+	int Number = 0;
+	TPartView View;            // of Closed the name alone
+	int Width = 0, Height = 0; // of Resized
+};
+
+// No exception leaves any of these functions, and none of them calls the host but for Settle, which does nothing then.
+class IClientParts {
+public:
+	IClientParts() = default;
+	virtual ~IClientParts() = default;
+	IClientParts(const IClientParts &) = delete;
+	IClientParts &operator=(const IClientParts &) = delete;
+
+	// What the client has written down since the last question, in order. Never in the middle of a drawing.
+	virtual std::vector<TPartEvent> TakeEvents() = 0;
+	// False while a picture is drawn or a packet is read.
+	virtual bool MaySettle() = 0;
+
+	// The screen that runs, until the next call; nullptr: none. It takes no parts before the client gives it them (SetParts).
+	virtual void SetScreen(ui::IScreen *Screen) = 0;
+	// All that the modules make themselves; again after each start of modules. One that wasn't among them goes from the client
+	// without an event; one that isn't any more is the client's again: where it is open, it makes it and writes that down.
+	virtual void SetClaims(const std::vector<std::string> &Names) = 0;
+
+	// A number that is closed already does nothing. After Close comes Closed.
+	virtual void Close(int Number, bool ByPlayer) = 0;            // not ByPlayer: there was no room, and the next time it may open again
+	virtual void Press(int Number, std::string_view Button) = 0;  // up, small or large
+	virtual void SetOpen(std::string_view Name, bool IsOpen) = 0; // a claimed one is, or isn't: for its button and the next login
+	virtual void SetRoom(int Pixels) = 0;                         // for the height of one more window, its frame included
+	// Number 0: a claimed one. Gives what the client keeps of that window now.
+	virtual std::optional<TPartPlace> Remember(std::string_view Name, int Number, const TPartPlace &Place) = 0;
+};
+
+} // namespace patella::mods

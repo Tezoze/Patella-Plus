@@ -24,7 +24,9 @@ struct lua_State;
 namespace patella::mods {
 
 class TMachine;
+class TSetParts;
 struct TCallContext;
+struct TPartView;
 
 enum class TKind { Value,
 	Event,
@@ -54,7 +56,10 @@ enum class TType {
 	Actions, // of a window: functions by name
 	Options, // Words are their names
 	Window,
-	Element, // of the modules' screen
+	Element,     // of the modules' screen
+	Part,        // what the client draws in it
+	Place,       // of a part; given, any of its fields may be missing
+	OpenHandler, // of client.claim
 	Nothing,
 };
 
@@ -130,8 +135,9 @@ public:
 	const std::vector<TContainerView> &Containers();
 	void Refresh();
 
-	virtual bool MayAct() = 0;           // the mod has the permission "act"
-	virtual std::string TakePress() = 0; // uses up the press; not empty: there is none
+	virtual bool MayAct() = 0;                // the mod has the permission "act"
+	virtual std::string TakePress() = 0;      // uses up the press; not empty: there is none
+	virtual bool HasPress() { return false; } // also one that is used up
 
 	// A handler is a reference (lua_ref) for TMachine::Call. The number names the connection for Disconnect and is never
 	// used again. With a number the reference is the host's, who lets go of it; with a text it isn't.
@@ -161,6 +167,7 @@ public:
 	virtual bool IsModule() const { return false; }
 	virtual bool IsInside() const { return true; } // the game; a mod always is
 	virtual ui::IScreen *Screen() { return nullptr; }
+	virtual TSetParts *Parts() { return nullptr; }
 	// With a number the references are the host's.
 	virtual std::expected<ui::TNode, std::string> LoadFile(TLoadWish) { return std::unexpected(std::string()); }
 	virtual std::string RemoveNode(ui::TNode) { return {}; }
@@ -199,6 +206,7 @@ void PushView(lua_State *L, const TSkill &View);
 void PushView(lua_State *L, const TCreatureView &View);
 void PushView(lua_State *L, const TContainerView &View);
 void PushView(lua_State *L, const TMessageView &View);
+void PushView(lua_State *L, const TPartView &View);
 
 [[nodiscard]] std::string TypeFile();      // patella.d.luau
 [[nodiscard]] std::string ReferenceJson(); // for the written reference

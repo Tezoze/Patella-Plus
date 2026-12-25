@@ -70,6 +70,7 @@ constexpr double RetryMs = 5000;              // after a start for which the cli
 constexpr double RepairMs = 60000;            // a screen that fails again so soon after a new one was made ends
 constexpr std::size_t MaxHeld = 1000;         // lines
 constexpr std::size_t MaxScreenEvents = 1000; // that wait
+constexpr int MaxRounds = 4;                  // of telling the modules and laying out in one settling: what they make change after it waits
 constexpr int FirstUpdates = 3;               // of a new screen, before it is shown: so many in a row may be too slow
 
 // ---- The player's choice: "id permission permission" ----
@@ -274,6 +275,7 @@ struct TEvents {
 	const TApiEntry &Text = FindEvent("chat", "onText");
 	const TApiEntry &Enter = FindEvent("game", "onEnter");
 	const TApiEntry &Leave = FindEvent("game", "onLeave");
+	const TApiEntry &PartClose = FindEvent("client", "onClose");
 	const TApiEntry WindowClosed{"window", "onClose", TKind::Event, {}, TType::Connection, false, false, nullptr, "", nullptr}; // not in the table
 };
 
@@ -363,6 +365,8 @@ private:
 // Whether the action answers another click or key than those before it. What answers none leaves the last press as it was: more
 // answers to that one may follow.
 bool IsNewPress(const ui::TPageAction &Action) { return Action.IsPress && !Action.IsSame; }
+
+bool IsOfSize(const ui::TNodeEvent &Event) { return Event.Kind == "resize"; }
 
 // "one\ntwo": the first is the error, and Others gets the rest.
 std::string FirstLine(const std::string &Problem, const std::function<void(std::string_view)> &Others)
@@ -477,6 +481,7 @@ public:
 		Press = TPressState::Used;
 		return {};
 	}
+	bool HasPress() override { return Running().Press != TPressState::None; }
 
 	std::expected<int, std::string> Connect(const TApiEntry &Event, int Handler) override
 	{
@@ -693,6 +698,7 @@ public:
 	// ---- The screen ----
 
 	ui::IScreen *Screen() override { return Set == nullptr ? nullptr : Set->Screen.get(); }
+	TSetParts *Parts() override { return Set == nullptr ? nullptr : &Set->Parts; }
 
 	std::expected<ui::TNode, std::string> LoadFile(TLoadWish Wish) override
 	{
@@ -767,6 +773,9 @@ public:
 		const auto Action = std::ranges::find(Loaded->Actions, Its.Event->Action.Name, &std::pair<std::string, int>::first);
 		return Action == Loaded->Actions.end() ? std::nullopt : std::optional(Action->second);
 	}
+
+	// Of client.*: what is closed must be told, also after the game.
+	[[nodiscard]] static bool IsOfParts(const TPending &Event) { return std::string_view(Event.Event->Area) == Events().PartClose.Area; }
 
 	[[nodiscard]] bool HasWork() const { return !Handlers.empty() || !Timers.empty(); }
 
@@ -891,11 +900,11 @@ private:
 	static constexpr std::string_view Replaced = "a newer dialog has taken this one's name";
 	static TWindowRefusal OtherDialog() { return {"another dialog is open", true}; }
 
-	[[nodiscard]] bool HasPress() { return Running().Press != TPressState::None; }
-
 	// Has the client open it. Without a problem it may stay closed.
 	TWindowRefusal Show(TWindow &Window, bool Force)
 	{
+		// There is as much room as the modules said last: they hear first of the window that was opened before this one.
+		if (Set == nullptr && Window.Request.Kind == TWindowRequest::TKind::Window && !Host.SettleWithin()) return {"the client ends", false};
 		std::expected<std::optional<int>, std::string> Opened = Host.Windows.Open(Window.Request, Force);
 		if (Opened) {
 			Window.Shown = *Opened;
@@ -1038,14 +1047,14 @@ public:
 // Marks the mod whose code runs.
 class THost::TCalling {
 public:
-	TCalling(TMod *&InPlace, TMod &Mod) : Place(InPlace), Set(Mod.Set.get())
+	TCalling(TMod *&InPlace, TMod &Mod) : Place(InPlace), Before(InPlace), Set(Mod.Set.get())
 	{
 		Place = &Mod;
 		if (Set != nullptr) Set->Running = &Mod;
 	}
 	~TCalling()
 	{
-		Place = nullptr;
+		Place = Before;
 		if (Set != nullptr) Set->Running = nullptr;
 	}
 	TCalling(const TCalling &) = delete;
@@ -1053,6 +1062,25 @@ public:
 
 private:
 	TMod *&Place;
+	TMod *const Before; // a mod that asks for a window, while the modules make room for it
+	TModuleSet *Set;
+};
+
+// While a module hears of parts or sizes.
+class THost::TMakingRoom {
+public:
+	explicit TMakingRoom(TModuleSet *InSet) : Set(InSet)
+	{
+		if (Set != nullptr) Set->Parts.MayMakeRoom = true;
+	}
+	~TMakingRoom()
+	{
+		if (Set != nullptr) Set->Parts.MayMakeRoom = false;
+	}
+	TMakingRoom(const TMakingRoom &) = delete;
+	TMakingRoom &operator=(const TMakingRoom &) = delete;
+
+private:
 	TModuleSet *Set;
 };
 
@@ -1095,7 +1123,10 @@ THost::THost(IModGame &InGame, IModWindows &InWindows, TDeepStack InDeepStack, T
 THost::~THost()
 {
 	// The program ends in the middle of a mod's call: its machine is in use further up.
-	if (Calling == nullptr) return;
+	if (Calling == nullptr) {
+		if (Set != nullptr && Parts.Client != nullptr) Parts.Client->SetScreen(nullptr);
+		return;
+	}
 	for (auto *All : {&Mods, &Newcomers})
 		for (std::unique_ptr<TMod> &Mod : *All) static_cast<void>(Mod.release()); // a set lives as long as its modules
 }
@@ -1121,6 +1152,12 @@ void THost::Run(TJob Job)
 void THost::Update()
 {
 	Run([this] { Pass(); });
+}
+
+void THost::Settle()
+{
+	if (Abandoned || (Parts.Client != nullptr && !Parts.Client->MaySettle())) return;
+	Run([this] { SettleNow(); });
 }
 
 void THost::Stop() { Ask(TRequest::TKind::Stop, {}); }
@@ -1446,6 +1483,7 @@ std::optional<std::vector<std::string>> THost::ChangeSettings(const std::string 
 void THost::Pass()
 {
 	FulfilRequests(); // from a print of the last pass
+	TakeParts();
 	SaveUnsaved();
 	PrepareModules();
 	if (!Abandoned) FollowGame();
@@ -1474,9 +1512,9 @@ void THost::Pass()
 		DeliverWindowEvents();
 		if (HasLeft()) return;
 	}
-	TakeScreenEvents();
+	if (Set != nullptr) TakeScreenEvents(*Set, ScreenEvents);
 	if (!ScreenEvents.empty()) {
-		DeliverScreenEvents();
+		DeliverScreenEvents(TOnly::Others);
 		if (HasLeft()) return;
 	}
 	if (!Lines.empty() && HaveAllStarted && IsInside) DeliverLines();
@@ -1501,7 +1539,8 @@ void THost::Pass()
 	for (std::size_t Index = 0; Index < Others; ++Index) Visit(*Mods[Modules + (First + Index) % Others]);
 	if (AllLeft <= 0) FirstMod = First + 1;
 	if (Abandoned) return;
-	UpdateScreen();
+	SettleNow();
+	if (Abandoned) return;
 	SaveOne(Now);
 }
 
@@ -1860,11 +1899,12 @@ void THost::Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress, bool *
 	}
 	const double Now = Game.Milliseconds();
 	Mod.Workload.Add(Now, Mod.PassSpent - Before);
+	++Calls;
 	if (Mod.ErrorsInARow >= MaxErrorsInARow)
 		SwitchOff(Mod, Mod.IsModule() && Error ? std::string_view(Error->Text) : "ten errors in a row");
-	else
+	else if (Calling == nullptr)
 		Limit(Mod, Now);
-	FulfilRequests();
+	if (Calling == nullptr) FulfilRequests(); // else a mod waits for its window, and can't end now
 }
 
 void THost::Limit(TMod &Mod, double Now)
@@ -2002,6 +2042,7 @@ void THost::DeliverEvents(TMod &Mod)
 		TMod::TPending &Event = Mod.Pending.front();
 		if (const TMod::THandler *Handler = Mod.NextHandler(Event); Handler != nullptr) {
 			Event.From = Handler->Number + 1;
+			const TMakingRoom Scope(TMod::IsOfParts(Event) ? Mod.Set.get() : nullptr);
 			Call(Mod, Handler->Reference, Event.Push, false);
 		} else {
 			if (Event.IsLine) --Mod.PendingLines;
@@ -2092,6 +2133,10 @@ void THost::PrepareModules()
 		if (Abandoned) return;
 		Wish.reset();
 		Fault.reset();
+		if (std::exchange(HasLostParts, false)) { // no memory: the client doesn't know all that the set wants
+			Wish = TModuleShelf::TWhy::Asked;
+			NextStart = Now + RetryMs;
+		}
 	} catch (...) {
 		// No memory, or the game or Patella.ini can't be read. What runs goes on.
 		DropNewcomers();
@@ -2179,6 +2224,7 @@ void THost::GiveUp(TModuleFault Its, std::vector<TModuleShelf::TLine> &Told)
 	std::string Text = std::format("no module runs: {}", Its.Text);
 	if (LastEnd != Its.Text) Told.push_back({"modules", Text, std::move(Its.Stack)});
 	EndModules();
+	GiveParts();
 	Shelf->End(std::move(Text));
 	LastEnd = std::move(Its.Text);
 	NextRepair = Next;
@@ -2210,20 +2256,26 @@ bool THost::RepairModules(const TModuleFault &Its, std::vector<TModuleShelf::TLi
 	return false;
 }
 
+// Of the set that starts.
+TModuleFault THost::FaultOf(const std::string &Owner, std::string Text, std::vector<std::string> Stack) const
+{
+	// An error in Luau says where the file was asked for. What is wrong is in the file.
+	const std::string &Layout = NewSet == nullptr ? std::string() : NewSet->LayoutProblem;
+	if (!Layout.empty() && Text.contains(std::string_view(Layout).substr(0, 100))) Text = Layout;
+	return {{}, Owner, std::move(Text), std::move(Stack), false};
+}
+
 // Starts the plan's modules beside those that run. Nothing: they are in Newcomers and may take over. Else what went wrong.
 std::optional<TModuleFault> THost::TryModules(const TModulePlan &Plan)
 {
 	if (Plan.Modules.empty()) return std::nullopt; // the player has removed all
 	std::string Owner;
-	const auto Failure = [&](std::string Text, std::vector<std::string> Stack = {}) {
-		// An error in Luau says where the file was asked for. What is wrong is in the file.
-		const std::string &Layout = NewSet == nullptr ? std::string() : NewSet->LayoutProblem;
-		if (!Layout.empty() && Text.contains(std::string_view(Layout).substr(0, 100))) Text = Layout;
-		return TModuleFault{{}, Owner, std::move(Text), std::move(Stack), false};
-	};
+	const auto Failure = [&](std::string Text, std::vector<std::string> Stack = {}) { return FaultOf(Owner, std::move(Text), std::move(Stack)); };
+
 	try {
 		std::expected<std::unique_ptr<ui::IScreen>, std::string> Screen = Parts.MakeScreen();
 		if (!Screen) return Failure(Screen.error());
+		if (Book.Size) (*Screen)->SetSize(Book.Size->Width, Book.Size->Height);
 		NewSet = std::make_shared<TModuleSet>(DeepStack, std::move(*Screen), Plan);
 		TMod::Prepare(*NewSet);
 		for (std::size_t Index = 0; Index < Plan.Modules.size(); ++Index) {
@@ -2260,8 +2312,7 @@ std::optional<TModuleFault> THost::TryModules(const TModulePlan &Plan)
 			}
 		}
 		Owner.clear();
-		for (int Times = 0; Times < FirstUpdates; ++Times)
-			if (std::string Problem = NewSet->Screen->Update(); !Problem.empty()) return Failure(std::move(Problem));
+		if (std::optional<TModuleFault> Its = LayOut()) return Abandoned ? std::nullopt : std::move(Its);
 		return std::nullopt;
 	} catch (const std::bad_alloc &) {
 		TModuleFault Its;
@@ -2274,6 +2325,7 @@ std::optional<TModuleFault> THost::TryModules(const TModulePlan &Plan)
 
 void THost::DropNewcomers() noexcept
 {
+	NewScreenEvents.clear();
 	Newcomers.clear();
 	NewSet.reset();
 	Held.clear();
@@ -2301,9 +2353,12 @@ void THost::TakeOver(TModulePlan Plan)
 	EndModules();
 	NextRepair.reset();
 	Set = std::move(NewSet);
+	ScreenEvents = std::move(NewScreenEvents);
+	NewScreenEvents.clear();
 	Mods.insert(Mods.begin(), std::make_move_iterator(Newcomers.begin()), std::make_move_iterator(Newcomers.end()));
 	Newcomers.clear();
 	if (Set != nullptr) Set->IsStarting = false;
+	GiveParts();
 	ShowHeld();
 	for (const std::unique_ptr<TMod> &Mod : Mods)
 		if (Mod->Set != nullptr && Mod->Set == Set) Mod->OpenWanted();
@@ -2322,6 +2377,7 @@ void THost::EndModules()
 {
 	for (const std::unique_ptr<TMod> &Mod : Mods)
 		if (Mod->IsModule()) Finish(*Mod);
+	if (Set != nullptr && Parts.Client != nullptr) Parts.Client->SetScreen(nullptr);
 	Set.reset();
 	Fault.reset();
 	ScreenEvents.clear();
@@ -2368,6 +2424,7 @@ void THost::EnterGame()
 		}
 	};
 	if (!Read([this] { NoteLogin(); })) return; // the next pass tries again
+	if (!Read([this] { Book.TellAll(); })) return;
 	Its->IsInside = true;
 	AllLeft = NoLimit;
 	for (const TModuleSet::TMember &Member : Its->Members) {
@@ -2391,7 +2448,7 @@ void THost::LeaveGame()
 		TMod &Mod = static_cast<TMod &>(*Member.Context);
 		try {
 			Mod.PassSpent = 0;
-			std::erase_if(Mod.Pending, [](const TMod::TPending &Event) { return Event.Window == 0; });
+			std::erase_if(Mod.Pending, [](const TMod::TPending &Event) { return Event.Window == 0 && !TMod::IsOfParts(Event); });
 			Mod.PendingLines = 0;
 			if (Mod.Watches(Events().Leave)) Mod.Queue(Events().Leave, [](lua_State *) { return 0; });
 			DeliverEvents(Mod);
@@ -2399,6 +2456,18 @@ void THost::LeaveGame()
 			// The rest of its onLeave is lost.
 		}
 		if (Abandoned) return;
+	}
+	Book.EndNews();
+	try {
+		for (const std::string &Name : Its->Parts.Leave())
+			for (const TModuleSet::TMember &Member : Its->Members)
+				QueuePart(static_cast<TMod &>(*Member.Context), {TPartEvent::TKind::Closed, {Name, 0, nullptr}}, Events().PartClose.Name);
+		for (const TModuleSet::TMember &Member : Its->Members) {
+			DeliverEvents(static_cast<TMod &>(*Member.Context));
+			if (Abandoned) return;
+		}
+	} catch (...) {
+		// No memory. In the next game they hear of all that is open again.
 	}
 	Its->IsInside = Its->IsLeaving = false;
 	for (const TModuleSet::TMember &Member : Its->Members) {
@@ -2411,16 +2480,15 @@ void THost::LeaveGame()
 	}
 }
 
-void THost::TakeScreenEvents()
+void THost::TakeScreenEvents(TModuleSet &From, std::deque<TScreenEvent> &To)
 {
-	if (Set == nullptr) return;
-	for (ui::TNodeEvent &Its : Set->Screen->TakeNodeEvents()) {
+	for (ui::TNodeEvent &Its : From.Screen->TakeNodeEvents()) {
 		const auto Event = std::make_shared<const ui::TNodeEvent>(std::move(Its));
 		if (IsNewPress(Event->Action) || LastClick == nullptr) LastClick = std::make_shared<bool>(false);
 		const auto Add = [&](TMod &Mod, int Handler) {
-			if (ScreenEvents.size() < MaxScreenEvents) ScreenEvents.push_back({&Mod, Handler, Event, LastClick});
+			if (To.size() < MaxScreenEvents) To.push_back({&Mod, Handler, Event, LastClick});
 		};
-		for (const TModuleSet::TMember &Member : Set->Members) {
+		for (const TModuleSet::TMember &Member : From.Members) {
 			TMod &Mod = static_cast<TMod &>(*Member.Context);
 			if (!Event->Action.Name.empty()) {
 				if (std::ranges::contains(Mod.Loads, Event->Node, &TMod::TLoaded::Node)) Add(Mod, 0);
@@ -2432,12 +2500,13 @@ void THost::TakeScreenEvents()
 	}
 }
 
-// Each module gets its own in their order, and waits for the next pass when it has worked enough in this one.
-void THost::DeliverScreenEvents()
+// Each module gets its own in their order, and waits for the next pass when it has worked enough in this one. New sizes come while
+// it settles, all else once in a pass.
+void THost::DeliverScreenEvents(TOnly Only)
 {
 	for (std::size_t Index = 0; Index < ScreenEvents.size();) {
 		if (Session == TSession::Inside && !Game.InGame()) return ScreenEvents.clear();
-		if (!MayCall(*ScreenEvents[Index].Mod)) {
+		if (IsOfSize(*ScreenEvents[Index].Event) != (Only == TOnly::Sizes) || !MayCall(*ScreenEvents[Index].Mod)) {
 			++Index;
 			continue;
 		}
@@ -2445,23 +2514,28 @@ void THost::DeliverScreenEvents()
 		ScreenEvents.erase(ScreenEvents.begin() + static_cast<std::ptrdiff_t>(Index));
 		const std::optional<int> Function = Its.Mod->FunctionFor(Its); // it may be gone since
 		if (!Function) continue;
-		const ui::TNodeEvent &Event = *Its.Event;
-		const TPush Push = [&](lua_State *L) {
-			if (Its.Handler == 0) return PushArguments(L, Event.Action);
-			lua_createtable(L, 0, 3);
-			lua_pushinteger(L, Event.MouseX);
-			lua_rawsetfield(L, -2, "x");
-			lua_pushinteger(L, Event.MouseY);
-			lua_rawsetfield(L, -2, "y");
-			if (!Event.Action.Arguments.empty()) {
-				PushValue(L, Event.Action.Arguments.front());
-				lua_rawsetfield(L, -2, "value");
-			}
-			return 1;
-		};
-		const bool IsPress = Event.Action.IsPress;
-		Call(*Its.Mod, *Function, Push, IsPress, IsPress ? Its.IsUsed.get() : nullptr);
+		const bool IsPress = Its.Event->Action.IsPress;
+		const TMakingRoom Scope(Only == TOnly::Sizes ? Its.Mod->Set.get() : nullptr);
+		Call(*Its.Mod, *Function, PushOf(Its), IsPress, IsPress ? Its.IsUsed.get() : nullptr);
 	}
+}
+
+THost::TPush THost::PushOf(const TScreenEvent &Its)
+{
+	return [Shared = Its.Event, IsAction = Its.Handler == 0](lua_State *L) {
+		const ui::TNodeEvent &Event = *Shared;
+		if (IsAction) return PushArguments(L, Event.Action);
+		lua_createtable(L, 0, 3);
+		lua_pushinteger(L, Event.MouseX);
+		lua_rawsetfield(L, -2, "x");
+		lua_pushinteger(L, Event.MouseY);
+		lua_rawsetfield(L, -2, "y");
+		if (!Event.Action.Arguments.empty()) {
+			PushValue(L, Event.Action.Arguments.front());
+			lua_rawsetfield(L, -2, "value");
+		}
+		return 1;
+	};
 }
 
 void THost::UpdateScreen()
@@ -2474,6 +2548,184 @@ void THost::UpdateScreen()
 		Print(Its == nullptr ? "modules" : Its->ModName, Message, true);
 	}
 	if (!Problem.empty() && !Fault) Fault = TModuleFault{{}, {}, std::move(Problem), {}, false};
+}
+
+// ---- The parts ----
+
+// What the client has opened, changed and closed since the last time.
+void THost::TakeParts()
+{
+	if (Parts.Client == nullptr) return;
+	Book.Take(*Parts.Client, Set != nullptr && Set->IsInside && !Set->IsLeaving);
+	if (std::exchange(Book.IsResized, false) && Set != nullptr) Set->Screen->SetSize(Book.Size->Width, Book.Size->Height); // a new screen is made with it
+}
+
+void THost::QueuePart(TMod &Mod, const TPartsBook::TNews &News, const char *Event)
+{
+	const TApiEntry &Its = FindEvent("client", Event);
+	if (!Mod.Watches(Its)) return;
+	if (News.Kind == TPartEvent::TKind::Closed)
+		Mod.Queue(Its, [Name = News.Part.Name](lua_State *L) { return lua_pushlstring(L, Name.data(), Name.size()), 1; });
+	else
+		Mod.Queue(Its, [View = News.Part.View](lua_State *L) { return PushView(L, *View), 1; });
+}
+
+// One after the other: all modules hear of one before any hears of the next, so that each knows what the set knows. One that is
+// too slow holds up the others until the next pass.
+void THost::TellParts()
+{
+	const std::shared_ptr<TModuleSet> Its = Set;
+	while (!Book.News.empty()) {
+		if (Session == TSession::Inside && !Game.InGame()) return; // its values are none; the next pass ends it
+		for (const TModuleSet::TMember &Member : Its->Members) DeliverEvents(static_cast<TMod &>(*Member.Context));
+		if (Abandoned || Set != Its || !Its->IsInside || Its->IsLeaving || Book.News.empty()) return;
+		if (std::ranges::any_of(Its->Members, [](const TModuleSet::TMember &Member) {
+				const TMod &Mod = static_cast<const TMod &>(*Member.Context);
+				return !Mod.Pending.empty() && !Mod.IsOver && !Mod.IsStopped;
+			})) return;
+		TPartsBook::TNews &News = Book.News.front();
+		if (!News.Hearing) News.Hearing = Its->Parts.Hear(News);
+		const THearing Hearing = *News.Hearing;
+		if (Hearing.Owner != nullptr) {
+			TMod &Mod = static_cast<TMod &>(*Hearing.Owner);
+			if (!MayCall(Mod) && !Mod.IsOver && !Mod.IsStopped) return;
+			const bool IsOpen = News.Kind == TPartEvent::TKind::Opened;
+			Book.News.pop_front();
+			const TMakingRoom Scope(Its.get());
+			if (MayCall(Mod)) Call(Mod, Hearing.Handler, [IsOpen](lua_State *L) { return lua_pushboolean(L, IsOpen ? 1 : 0), 1; }, false);
+			continue;
+		}
+		if (Hearing.Event != nullptr)
+			for (; News.Queued < Its->Members.size(); ++News.Queued) QueuePart(static_cast<TMod &>(*Its->Members[News.Queued].Context), News, Hearing.Event);
+		Book.News.pop_front();
+	}
+	for (const TModuleSet::TMember &Member : Its->Members) {
+		TMod &Mod = static_cast<TMod &>(*Member.Context);
+		if (!Mod.Pending.empty() && TMod::IsOfParts(Mod.Pending.front())) DeliverEvents(Mod);
+	}
+}
+
+// The modules hear what is new, and the screen is laid out, until nothing changes any more or it was often enough.
+void THost::SettleNow()
+{
+	const std::shared_ptr<TModuleSet> Its = Set;
+	if (Its == nullptr) return TakeParts();
+	struct TScope {
+		explicit TScope(THost &InHost) : Host(InHost), Left(std::exchange(InHost.AllLeft, NoLimit)) { Host.IsSettling = true; }
+		~TScope()
+		{
+			Host.IsSettling = false;
+			Host.AllLeft = Left - (NoLimit - Host.AllLeft);
+		}
+		TScope(const TScope &) = delete;
+		TScope &operator=(const TScope &) = delete;
+		THost &Host;
+		const double Left;
+	};
+	const TScope Scope(*this);
+	for (int Round = 0; Round < MaxRounds; ++Round) {
+		const unsigned Before = Calls;
+		TakeParts();
+		if (Its->IsInside) TellParts();
+		if (Abandoned || Set != Its) return;
+		DeliverScreenEvents(TOnly::Sizes);
+		if (Abandoned || Set != Its) return;
+		if (Round > 0 && Calls == Before) break;
+		UpdateScreen();
+		TakeScreenEvents(*Its, ScreenEvents);
+	}
+	const bool IsWaiting = !Book.News.empty() || std::ranges::any_of(ScreenEvents, [](const TScreenEvent &Event) { return IsOfSize(*Event.Event); }) || std::ranges::any_of(Its->Members, [](const TModuleSet::TMember &Member) { return std::ranges::any_of(static_cast<const TMod &>(*Member.Context).Pending, TMod::IsOfParts); });
+	if (!IsWaiting) Book.NeedsRoom = false;
+}
+
+// For a mod that asks for a window: its machine waits, and the modules have another one. False: the client ends.
+bool THost::SettleWithin()
+{
+	if (IsSettling || Set == nullptr || Parts.Client == nullptr || !Parts.Client->MaySettle()) return true;
+	try {
+		SettleNow();
+	} catch (...) {
+		// No memory. The next time goes on.
+	}
+	if (!Abandoned) return true;
+	if (Calling != nullptr) Calling->Machine.EndCall();
+	return false;
+}
+
+// An error is the start's.
+std::optional<TModuleFault> THost::StartCall(TMod &Mod, int Handler, const TPush &Push)
+{
+	std::optional<TError> Error = Invoke(Mod, Handler, Push);
+	if (Abandoned || !Error) return std::nullopt;
+	return FaultOf(Mod.PlainId(), std::move(Error->Text), std::move(Error->Stack));
+}
+
+// The set that starts hears of all that is open, and lays it out. Who takes too long for one pass hears the rest in the next.
+std::optional<TModuleFault> THost::LayOut()
+{
+	const auto All = NewSet->IsInside ? Book.Open : std::vector<TPartsBook::TOpen>();
+	for (const TPartsBook::TOpen &Part : All) {
+		const THearing Hearing = NewSet->Parts.HearOpen(Part);
+		if (Hearing.Owner != nullptr) {
+			std::optional<TModuleFault> Its = StartCall(static_cast<TMod &>(*Hearing.Owner), Hearing.Handler, [](lua_State *L) { return lua_pushboolean(L, 1), 1; });
+			if (Abandoned || Its) return Its;
+		}
+		if (Hearing.Event == nullptr) continue;
+		for (const std::unique_ptr<TMod> &Mod : Newcomers) QueuePart(*Mod, {TPartEvent::TKind::Opened, Part}, Hearing.Event);
+		for (const std::unique_ptr<TMod> &Mod : Newcomers) {
+			while (!Mod->Pending.empty() && Mod->PassSpent < PassMs) {
+				TMod::TPending &Event = Mod->Pending.front();
+				const TMod::THandler *Handler = Mod->NextHandler(Event);
+				if (Handler == nullptr) {
+					Mod->Pending.pop_front();
+					continue;
+				}
+				Event.From = Handler->Number + 1;
+				std::optional<TModuleFault> Its = StartCall(*Mod, Handler->Reference, Event.Push);
+				if (Abandoned || Its) return Its;
+			}
+		}
+	}
+	for (int Round = 0; Round < MaxRounds; ++Round) {
+		if (std::string Problem = NewSet->Screen->Update(); !Problem.empty()) return FaultOf({}, std::move(Problem));
+		TakeScreenEvents(*NewSet, NewScreenEvents);
+		bool HasCalled = false;
+		for (std::size_t Index = 0; Index < NewScreenEvents.size();) {
+			const TScreenEvent Its = NewScreenEvents[Index];
+			if (!IsOfSize(*Its.Event) || Its.Mod->PassSpent >= PassMs) {
+				++Index;
+				continue;
+			}
+			NewScreenEvents.erase(NewScreenEvents.begin() + static_cast<std::ptrdiff_t>(Index));
+			const std::optional<int> Function = Its.Mod->FunctionFor(Its);
+			if (!Function) continue;
+			HasCalled = true;
+			std::optional<TModuleFault> Wrong = StartCall(*Its.Mod, *Function, PushOf(Its));
+			if (Abandoned || Wrong) return Wrong;
+		}
+		if (!HasCalled && Round + 1 >= FirstUpdates) break;
+	}
+	return std::nullopt;
+}
+
+// After a take-over, or where no module runs any more: the client learns what is the modules' now.
+void THost::GiveParts()
+{
+	if (Parts.Client == nullptr) return;
+	Book.EndNews(); // the new set has heard of all that is open
+	if (Set == nullptr) {
+		Parts.Client->SetClaims({});
+		Book.EndClaims({});
+		Parts.Client->SetRoom(0);
+		return;
+	}
+	Parts.Client->SetScreen(Set->Screen.get());
+	try {
+		Book.Take(*Parts.Client, Set->IsInside);
+		Set->Parts.TakeOver(*Parts.Client, Book);
+	} catch (...) {
+		HasLostParts = true;
+	}
 }
 
 void THost::Tell(const std::vector<TModuleShelf::TLine> &Its)

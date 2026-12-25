@@ -39,6 +39,7 @@ public:
 	IMods &operator=(const IMods &) = delete;
 
 	virtual void Update() = 0;                                                                      // the mods' point, once per pass of the main loop
+	virtual void Settle() = 0;                                                                      // the modules hear what the client has opened, changed and closed, and the screen is laid out: before each hit test and picture
 	virtual void Stop() = 0;                                                                        // the game is left
 	virtual void Close() noexcept = 0;                                                              // after Stop: the client ends, and its surfaces go next
 	virtual void Abandon() noexcept = 0;                                                            // a fatal error: no mod code runs again
