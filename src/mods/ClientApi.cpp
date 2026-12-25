@@ -119,11 +119,12 @@ TPartPlace PlaceAt(lua_State *L, int Index)
 // ---- What is open ----
 
 // Where memory ends in the middle, the next call goes on with the same event.
-void TPartsBook::Take(IClientParts &Client, bool IsHeard)
+void TPartsBook::Take(IClientParts &Client, bool IsHeard, bool IsOwn)
 {
 	ReadAll(IsHeard); // left from the last time
 	Unread = Client.TakeEvents();
 	NextUnread = 0;
+	IsUnreadOwn = IsOwn;
 	ReadAll(IsHeard);
 }
 
@@ -141,6 +142,7 @@ void TPartsBook::Read(TPartEvent &Event, bool IsHeard)
 		IsResized = true;
 		return;
 	}
+	if (!IsOfMod(Event.View.Name)) Event.View.IsForced = true;
 	const auto Its = Event.Number == 0 ? std::ranges::find(Open, Event.View.Name, &TOpen::Name) : std::ranges::find(Open, Event.Number, &TOpen::Number);
 	if (Event.Kind == TDoing::Changed || (Event.Kind == TDoing::Opened && Event.Number != 0 && Its != Open.end())) {
 		if (Its != Open.end() && Its->Number != 0) Change(*Its, Event.View, IsHeard);
@@ -160,25 +162,29 @@ void TPartsBook::Read(TPartEvent &Event, bool IsHeard)
 	TOpen Part{Event.View.Name, Event.Number, Event.Number == 0 ? nullptr : std::make_shared<const TPartView>(Event.View)};
 	Open.reserve(Open.size() + 1);
 	if (IsHeard) {
-		News.push_back({TDoing::Opened, Part});
-		if (!IsOfMod(Part.Name) || Event.View.IsForced) NeedsRoom = true;
+		News.push_back({TDoing::Opened, Part, {}, 0, Event.View.IsForced});
+		if (Event.View.IsForced) NeedsRoom = true;
 	}
 	if (IsNew) Open.push_back(std::move(Part));
 }
 
 void TPartsBook::Change(TOpen &Its, TPartView &View, bool IsHeard)
 {
+	if (!View.Place) View.Place = Its.View->Place;
 	if (View == *Its.View) return;
 	const bool IsLarger = View.Height > Its.View->Height || View.MinHeight > Its.View->MinHeight;
+	const bool IsForRoom = IsLarger && View.IsForced && !IsUnreadOwn;
 	const TView Now = std::make_shared<const TPartView>(View);
 	if (IsHeard) {
 		// What waits already gets the newer view. An event whose telling has begun is another matter.
 		const auto Waits = std::ranges::find_if(News, [&Its](const TNews &Other) { return Other.Part.Number == Its.Number && Other.Kind != TDoing::Closed && !Other.Hearing; });
-		if (Waits != News.end())
+		if (Waits != News.end()) {
 			Waits->Part.View = Now;
-		else
-			News.push_back({TDoing::Changed, {Its.Name, Its.Number, Now}});
-		if (IsLarger) NeedsRoom = true;
+			if (IsForRoom) Waits->NeedsRoom = true;
+		} else {
+			News.push_back({TDoing::Changed, {Its.Name, Its.Number, Now}, {}, 0, IsForRoom});
+		}
+		if (IsForRoom) NeedsRoom = true;
 	}
 	Its.View = Now;
 }
@@ -192,9 +198,9 @@ void TPartsBook::Close(std::vector<TOpen>::iterator Its, bool IsHeard)
 void TPartsBook::TellAll()
 {
 	std::deque<TNews> All;
-	for (const TOpen &Its : Open) All.push_back({TDoing::Opened, Its});
+	for (const TOpen &Its : Open) All.push_back({TDoing::Opened, Its, {}, 0, Its.View == nullptr || Its.View->IsForced});
 	News.swap(All);
-	NeedsRoom = !News.empty();
+	NeedsRoom = std::ranges::any_of(News, &TNews::NeedsRoom);
 }
 
 void TPartsBook::EndNews()
@@ -232,12 +238,21 @@ std::string TSetParts::Claim(TModContext &Caller, std::string_view Name, int Han
 {
 	if (const TClaim *First = FindClaim(Name); First != nullptr) return std::format("\"{}\" has claimed \"{}\" already", First->Owner->ModName, Name);
 	if (Name != "skills") return IsPart(Name) ? std::format("\"{}\" is still the client's", Name) : NoPart(Name);
-	Claims.push_back({std::string(Name), &Caller, Handler});
-	if (Client != nullptr) {
-		Book->Take(*Client, Caller.IsInside()); // what it has done with it until now
-		TellClaims();
-		Take(Claims.back());
+	TClaim Its{std::string(Name), &Caller, Handler};
+	Claims.reserve(Claims.size() + 1);
+	if (Client == nullptr) {
+		Claims.push_back(std::move(Its));
+		return {};
 	}
+	// First what can fail: with half a claim the module would have neither the window nor another try.
+	Book->Take(*Client, Caller.IsInside()); // what the client has done with it until now
+	std::vector<std::string> Names;
+	for (const TClaim &Other : Claims) Names.push_back(Other.Name);
+	Names.push_back(Its.Name);
+	std::deque<TPartsBook::TNews> News = NewsWith(Its);
+	Claims.push_back(std::move(Its));
+	TellClaims(Names);
+	Take(Claims.back(), News);
 	return {};
 }
 
@@ -251,9 +266,11 @@ std::string TSetParts::Close(TModContext &Caller, std::string_view Name)
 	if (Client != nullptr) {
 		// The client's own columns, too, close a bag for want of room without a click.
 		if (IsServers(Name) && !(MayMakeRoom && Book->NeedsRoom))
-			if (std::string Problem = Caller.TakePress(); !Problem.empty()) return Problem;
+			if (std::string Problem = Caller.TakePressToClose(); !Problem.empty()) return Problem;
+		Book->Take(*Client, Caller.IsInside());
 		Its->IsClosing = true;
 		Client->Close(Its->Part.Number, Caller.HasPress());
+		Book->Take(*Client, Caller.IsInside(), true); // others may have grown
 	}
 	Its->IsClosing = true;
 	return {};
@@ -267,17 +284,24 @@ std::string TSetParts::Press(TModContext &Caller, std::string_view Name, std::st
 	if (IsUp ? !IsBag(Name) || !Its->Part.View->HasUp : Name != "inventory") return std::format("\"{}\" has no button \"{}\"", Name, Button);
 	if (IsUp)
 		if (std::string Problem = Caller.TakePress(); !Problem.empty()) return Problem;
-	if (Client != nullptr) Client->Press(Its->Part.Number, Button);
+	if (Client == nullptr) return {};
+	// A larger inventory may push out bags for a player who asked for it, or whose trade is over: not for a module's own wish.
+	Book->Take(*Client, Caller.IsInside());
+	Client->Press(Its->Part.Number, Button);
+	Book->Take(*Client, Caller.IsInside(), !Caller.HasPress() && !IsNpcTradeOver);
 	return {};
 }
 
-std::string TSetParts::Remember(std::string_view Name, const TPartPlace &Place)
+std::string TSetParts::Remember(const TModContext &Caller, std::string_view Name, const TPartPlace &Place)
 {
 	if (Find(Name) == nullptr && FindClaim(Name) == nullptr) return NotOpen(Name);
-	if (Client == nullptr)
+	if (Client == nullptr) {
 		Merge(Places[std::string(Name)], Place);
-	else
-		Keep(Name, Place);
+		return {};
+	}
+	Book->Take(*Client, Caller.IsInside());
+	Keep(Name, Place);
+	Book->Take(*Client, Caller.IsInside(), true);
 	return {};
 }
 
@@ -337,8 +361,13 @@ void TSetParts::TakeOver(IClientParts &InClient, TPartsBook &InBook)
 {
 	Client = &InClient;
 	Book = &InBook;
-	TellClaims();
-	for (TClaim &Its : Claims) Take(Its);
+	std::vector<std::string> Names;
+	for (const TClaim &Its : Claims) Names.push_back(Its.Name);
+	TellClaims(Names);
+	for (TClaim &Its : Claims) {
+		std::deque<TPartsBook::TNews> News = NewsWith(Its);
+		Take(Its, News);
+	}
 	for (const TClaim &Its : Claims)
 		if (Its.IsOpen) Tell(Its.Name, *Its.IsOpen);
 	for (const auto &[Name, Place] : Places) Keep(Name, Place);
@@ -350,39 +379,57 @@ void TSetParts::TakeOver(IClientParts &InClient, TPartsBook &InBook)
 		const TPartsBook::TOpen *Open = Book->Find(Its.Part.Name);
 		if (Open == nullptr || Open->Number != Its.Part.Number) continue;
 		Book->News.push_back({TDoing::Closed, {Open->Name, Open->Number, nullptr}});
-		Book->News.push_back({TDoing::Opened, *Open});
+		Book->News.push_back({TDoing::Opened, *Open, {}, 0, true});
 		Book->NeedsRoom = true;
 	}
 }
 
 std::vector<std::string> TSetParts::Leave()
 {
+	std::vector<THeard> Its = std::exchange(Heard, {}); // also where there is no memory for the names
 	std::vector<std::string> Names;
-	Names.reserve(Heard.size());
-	for (THeard &Its : Heard) Names.push_back(std::move(Its.Part.Name));
-	Heard.clear();
+	Names.reserve(Its.size());
+	for (THeard &One : Its) Names.push_back(std::move(One.Part.Name));
 	return Names;
 }
 
-void TSetParts::TellClaims()
+std::optional<TPartPlace> TSetParts::PlaceOf(IClientParts &InClient, std::string_view Name) const
 {
-	std::vector<std::string> Names;
-	for (const TClaim &Its : Claims) Names.push_back(Its.Name);
+	std::optional<TPartPlace> Its = InClient.Remember(Name, 0, {});
+	if (const auto Newer = Places.find(Name); Newer != Places.end()) {
+		if (!Its) Its.emplace();
+		Merge(*Its, Newer->second);
+	}
+	return Its == TPartPlace() ? std::nullopt : Its;
+}
+
+void TSetParts::TellClaims(const std::vector<std::string> &Names)
+{
 	Client->SetClaims(Names);
 	Book->EndClaims(Names);
 }
 
-// The client's window is gone, and the module makes its own where that was open.
-void TSetParts::Take(TClaim &Its)
+// The news once the window is claimed: its owner hears whether it is open, and the others that the client's is gone.
+std::deque<TPartsBook::TNews> TSetParts::NewsWith(const TClaim &Its)
 {
-	std::erase_if(Book->News, [&Its](const TPartsBook::TNews &News) { return News.Part.Name == Its.Name; });
-	if (const THeard *Old = Find(Its.Name); Old != nullptr) Book->News.push_back({TDoing::Closed, {Its.Name, Old->Part.Number, nullptr}});
-	TPartsBook::TOpen *Open = Book->Find(Its.Name);
-	if (Open != nullptr) {
+	std::deque<TPartsBook::TNews> All;
+	for (const TPartsBook::TNews &News : Book->News)
+		if (News.Part.Name != Its.Name) All.push_back(News);
+	if (const THeard *Old = Find(Its.Name); Old != nullptr) All.push_back({TDoing::Closed, {Its.Name, Old->Part.Number, nullptr}});
+	const bool IsOpen = Book->Find(Its.Name) != nullptr;
+	if (Its.IsTold != IsOpen) All.push_back({IsOpen ? TDoing::Opened : TDoing::Closed, {Its.Name, 0, nullptr}});
+	return All;
+}
+
+// The client's window is gone, and the module makes its own where that was open.
+void TSetParts::Take(TClaim &Its, std::deque<TPartsBook::TNews> &News) noexcept
+{
+	Book->News.swap(News);
+	Its.IsTold = false;
+	if (TPartsBook::TOpen *Open = Book->Find(Its.Name); Open != nullptr) {
 		Open->Number = 0;
 		Open->View = nullptr;
 	}
-	if (std::exchange(Its.IsTold, false) != (Open != nullptr)) Book->News.push_back({Open != nullptr ? TDoing::Opened : TDoing::Closed, {Its.Name, 0, nullptr}});
 }
 
 void TSetParts::Tell(std::string_view Name, bool IsOpen)
@@ -401,6 +448,8 @@ void TSetParts::Keep(std::string_view Name, const TPartPlace &Place)
 	const std::optional<TPartPlace> Now = Client->Remember(Name, Number, Place);
 	if (Its == nullptr || !Now) return;
 	Its->Part.View = WithPlace(*Its->Part.View, *Now);
+	for (TPartsBook::TNews &News : Book->News)
+		if (News.Part.Number == Number && News.Part.View != nullptr) News.Part.View = WithPlace(*News.Part.View, *Now);
 	if (TPartsBook::TOpen *Open = Book->Find(Name); Open != nullptr && Open->Number == Number) Open->View = WithPlace(*Open->View, *Now);
 }
 

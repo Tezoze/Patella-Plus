@@ -132,6 +132,11 @@ private:
 		Inside,
 		Left, // Stop was called, and the game doesn't show it yet
 	};
+	// What the press that a handler answers may still do.
+	enum class TPressState { None,
+		Fresh,
+		Closing, // bags and trades: more of them
+		Used };
 	struct TPress {
 		TMod *Mod;
 		int Connection;
@@ -146,7 +151,7 @@ private:
 		TMod *Mod;
 		int Handler; // its number; 0: an action that a file names
 		std::shared_ptr<const ui::TNodeEvent> Event;
-		std::shared_ptr<bool> IsUsed; // the press, by an action; all handlers of one click share it
+		std::shared_ptr<TPressState> Press; // all handlers of one click share it
 	};
 	// A line that a starting set wanted to show.
 	struct THeldLine {
@@ -216,11 +221,12 @@ private:
 		Others };
 	void DeliverScreenEvents(TOnly Only);
 	[[nodiscard]] static TPush PushOf(const TScreenEvent &Its);
+	[[nodiscard]] static TPush PushOfClaim(bool IsOpen, const std::optional<TPartPlace> &Place);
 	void UpdateScreen();
 
 	void SettleNow();
 	[[nodiscard]] bool SettleWithin();
-	void TakeParts();
+	void TakeParts(bool IsOwn = false);
 	void GiveParts();
 	void TellParts();
 	static void QueuePart(TMod &Mod, const TPartsBook::TNews &News, const char *Event);
@@ -250,7 +256,7 @@ private:
 
 	[[nodiscard]] bool MayCall(const TMod &Mod) const;
 	std::optional<TError> Invoke(TMod &Mod, int Handler, const TPush &Push);
-	void Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress, bool *IsUsed = nullptr);
+	void Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress, TPressState *Shared = nullptr);
 	void Limit(TMod &Mod, double Now);
 	void LimitAll(double Now);
 	[[nodiscard]] TMod *Find(std::string_view Id) const;
@@ -304,9 +310,10 @@ private:
 	int ModulesVersion = 0;           // of the game, when they started
 	bool IsClosed = false;
 	std::deque<TScreenEvent> ScreenEvents;
-	std::shared_ptr<bool> LastClick; // whether it was used
-	TPartsBook Book;                 // what is open in the client
+	std::shared_ptr<TPressState> LastClick;
+	TPartsBook Book; // what is open in the client
 	bool IsSettling = false;
+	double WithinMs = 0;       // that a mod's call has waited for the modules
 	bool HasLostParts = false; // at the last take-over
 	unsigned Calls = 0;        // into the modules, while it settles
 

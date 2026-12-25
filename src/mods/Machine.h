@@ -62,6 +62,12 @@ public:
 	// The running call ends at its next step, as if its time were over. Frees nothing.
 	void EndCall() noexcept { Deadline = (TClock::time_point::min)(); }
 
+	// The running call waited so long for something that isn't its work: it gets that much more time.
+	void LeaveOut(double Ms) noexcept
+	{
+		if (Deadline != (TClock::time_point::min)()) Deadline += std::chrono::duration_cast<TClock::duration>(std::chrono::duration<double, std::milli>(Ms));
+	}
+
 	// All its calls so far, compiling included.
 	[[nodiscard]] double SpentMs() const { return Spent; }
 	[[nodiscard]] std::size_t UsedMemory() const { return Used; }

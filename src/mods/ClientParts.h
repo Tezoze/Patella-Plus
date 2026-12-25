@@ -31,8 +31,10 @@ struct TPartView {
 	int Height = 0, MinHeight = 0, MaxHeight = INT_MAX;
 	bool HasUp = false;    // a bag in another one
 	bool CanFloat = false; // out of the columns
-	bool IsForced = false; // of a mod, in answer to a press: also where others must make room
-	std::optional<TPartPlace> Place;
+	// Others make room for it. Of a mod's window: the player asked for it, by a press or with "show windows"; it is opened with
+	// Force. The client's own all are, whatever stands here.
+	bool IsForced = false;
+	std::optional<TPartPlace> Place; // of Changed: may be missing where it is the same
 	bool operator==(const TPartView &) const = default;
 };
 
@@ -67,12 +69,14 @@ public:
 	// without an event; one that isn't any more is the client's again: where it is open, it makes it and writes that down.
 	virtual void SetClaims(const std::vector<std::string> &Names) = 0;
 
-	// A number that is closed already does nothing. After Close comes Closed.
+	// Close, Press and Remember are done, and all that they changed is written down, before they return: the modules make these
+	// news themselves. A number that is closed already does nothing. After Close comes Closed.
 	virtual void Close(int Number, bool ByPlayer) = 0;            // not ByPlayer: there was no room, and the next time it may open again
 	virtual void Press(int Number, std::string_view Button) = 0;  // up, small or large
 	virtual void SetOpen(std::string_view Name, bool IsOpen) = 0; // a claimed one is, or isn't: for its button and the next login
 	virtual void SetRoom(int Pixels) = 0;                         // for the height of one more window, its frame included
-	// Number 0: a claimed one. Gives what the client keeps of that window now.
+	// Gives what the client keeps of the window with that name now. An empty Place only asks, whatever Number is, also for one
+	// that is closed. Else Number 0: a claimed one.
 	virtual std::optional<TPartPlace> Remember(std::string_view Name, int Number, const TPartPlace &Place) = 0;
 };
 

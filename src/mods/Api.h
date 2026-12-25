@@ -26,6 +26,7 @@ namespace patella::mods {
 class TMachine;
 class TSetParts;
 struct TCallContext;
+struct TPartPlace;
 struct TPartView;
 
 enum class TKind { Value,
@@ -135,8 +136,10 @@ public:
 	const std::vector<TContainerView> &Containers();
 	void Refresh();
 
-	virtual bool MayAct() = 0;                // the mod has the permission "act"
-	virtual std::string TakePress() = 0;      // uses up the press; not empty: there is none
+	virtual bool MayAct() = 0;           // the mod has the permission "act"
+	virtual std::string TakePress() = 0; // uses up the press; not empty: there is none
+	// For windows with a server's side: all that are closed in answer to one press are one action together.
+	virtual std::string TakePressToClose() { return TakePress(); }
 	virtual bool HasPress() { return false; } // also one that is used up
 
 	// A handler is a reference (lua_ref) for TMachine::Call. The number names the connection for Disconnect and is never
@@ -207,6 +210,7 @@ void PushView(lua_State *L, const TCreatureView &View);
 void PushView(lua_State *L, const TContainerView &View);
 void PushView(lua_State *L, const TMessageView &View);
 void PushView(lua_State *L, const TPartView &View);
+void PushView(lua_State *L, const TPartPlace &View);
 
 [[nodiscard]] std::string TypeFile();      // patella.d.luau
 [[nodiscard]] std::string ReferenceJson(); // for the written reference

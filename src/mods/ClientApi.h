@@ -48,13 +48,15 @@ public:
 		TOpen Part;
 		std::optional<THearing> Hearing = {}; // once it is on its way,
 		std::size_t Queued = 0;               // to so many modules
+		bool NeedsRoom = false;               // a window may have to go for it
 	};
 	struct TSize {
 		int Width, Height;
 	};
 
-	// Reads what the client has written down. IsHeard: a set is in the game, and gets the news.
-	void Take(IClientParts &Client, bool IsHeard);
+	// Reads what the client has written down. IsHeard: a set is in the game, and gets the news. IsOwn: the modules caused it
+	// themselves, and no window has to go for what grew by that.
+	void Take(IClientParts &Client, bool IsHeard, bool IsOwn = false);
 	void TellAll(); // the news are all that is open: for a set that hasn't heard of any
 	void EndNews();
 	void EndClaims(const std::vector<std::string> &But); // the client has these windows again
@@ -64,7 +66,7 @@ public:
 	std::deque<TNews> News;
 	std::optional<TSize> Size;
 	bool IsResized = false; // and the screen doesn't know it yet
-	bool NeedsRoom = false; // among the news is something that may leave no room for a window
+	bool NeedsRoom = false; // among the news is something that may leave no room for a window, or they are just told
 
 private:
 	void ReadAll(bool IsHeard);
@@ -74,6 +76,7 @@ private:
 
 	std::vector<TPartEvent> Unread;
 	std::size_t NextUnread = 0;
+	bool IsUnreadOwn = false;
 };
 
 // What one set of modules knows of the parts, and what it wants of them. Until it takes over, that is only written down.
@@ -84,7 +87,7 @@ public:
 	[[nodiscard]] std::string Claim(TModContext &Caller, std::string_view Name, int Handler); // with a problem Handler is the caller's
 	[[nodiscard]] std::string Close(TModContext &Caller, std::string_view Name);
 	[[nodiscard]] std::string Press(TModContext &Caller, std::string_view Name, std::string_view Button);
-	[[nodiscard]] std::string Remember(std::string_view Name, const TPartPlace &Place);
+	[[nodiscard]] std::string Remember(const TModContext &Caller, std::string_view Name, const TPartPlace &Place);
 	[[nodiscard]] std::string SetOpen(std::string_view Name, bool IsOpen);
 	void SetRoom(int Pixels);
 
@@ -92,7 +95,10 @@ public:
 	[[nodiscard]] THearing HearOpen(const TPartsBook::TOpen &Part); // while it starts: this one is open already
 	void TakeOver(IClientParts &InClient, TPartsBook &InBook);      // both outlive it; the book has read all
 	[[nodiscard]] std::vector<std::string> Leave();                 // the game: all that it has heard of is closed for it
-	bool MayMakeRoom = false;                                       // it hears of parts or sizes now: a window may have to go
+	// What the client keeps of the window, with what this set has remembered while it started; or nothing.
+	[[nodiscard]] std::optional<TPartPlace> PlaceOf(IClientParts &InClient, std::string_view Name) const;
+	bool MayMakeRoom = false;    // it hears of parts or sizes now: a window may have to go
+	bool IsNpcTradeOver = false; // it hears that now: the inventory may become large again without a press
 
 private:
 	struct TClaim {
@@ -108,8 +114,9 @@ private:
 	};
 	[[nodiscard]] THeard *Find(std::string_view Name);
 	[[nodiscard]] TClaim *FindClaim(std::string_view Name);
-	void TellClaims();
-	void Take(TClaim &Its);
+	void TellClaims(const std::vector<std::string> &Names);
+	[[nodiscard]] std::deque<TPartsBook::TNews> NewsWith(const TClaim &Its);
+	void Take(TClaim &Its, std::deque<TPartsBook::TNews> &News) noexcept; // these news, which it takes
 	void Tell(std::string_view Name, bool IsOpen);
 	void Keep(std::string_view Name, const TPartPlace &Place);
 
