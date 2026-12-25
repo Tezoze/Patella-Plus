@@ -285,10 +285,12 @@ std::string TSetParts::Press(TModContext &Caller, std::string_view Name, std::st
 	if (IsUp)
 		if (std::string Problem = Caller.TakePress(); !Problem.empty()) return Problem;
 	if (Client == nullptr) return {};
-	// A larger inventory may push out bags for a player who asked for it, or whose trade is over: not for a module's own wish.
+	// A larger inventory may push out bags for a player who asked for it, or whose trade is over: not for a module's own wish. What
+	// the press does then is closing; one that did something else already closes nothing.
+	const bool MayPushOut = Button == "large" && (IsNpcTradeOver || Caller.TakePressToClose().empty());
 	Book->Take(*Client, Caller.IsInside());
 	Client->Press(Its->Part.Number, Button);
-	Book->Take(*Client, Caller.IsInside(), !Caller.HasPress() && !IsNpcTradeOver);
+	Book->Take(*Client, Caller.IsInside(), !MayPushOut);
 	return {};
 }
 
