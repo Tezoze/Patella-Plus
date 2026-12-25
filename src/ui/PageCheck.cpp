@@ -108,6 +108,10 @@ public:
 			for (const char *Name : {"id", "data-attr-id", "data-attrif-id"})
 				if (Attributes.find(Name) != Attributes.end()) Report("\"id\" inside a list: a list makes and removes its rows itself");
 		}
+		if (Check.IsScreen && Tag == "part") {
+			for (const char *Name : {"data-attr-name", "data-attrif-name"})
+				if (Attributes.find(Name) != Attributes.end()) Report(std::format("{} isn't allowed on a <part>: its name stays", Name));
+		}
 		for (const auto &[Name, Value] : Attributes) CheckAttribute(Name, Value.Get<Rml::String>());
 	}
 

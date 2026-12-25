@@ -27,6 +27,7 @@
 #include <exception>
 #include <format>
 #include <limits>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -322,7 +323,7 @@ std::pair<std::string, std::string> TMessages::PlaceOf(std::string_view Message)
 		if (!IsDigit(Whole[Pos]) || (Pos > 0 && Whole[Pos - 1] != ' ')) continue;
 		int Number = 0;
 		const auto [End, Error] = std::from_chars(Whole.data() + Pos, Whole.data() + Whole.size(), Number);
-		if (Error != std::errc() || End == Whole.data() + Whole.size() || *End != '/' || !Numbers.contains(Number)) continue;
+		if (Error != std::errc() || End == Whole.data() + Whole.size() || *End != '/' || !Files->contains(Number)) continue;
 		Start = Pos;
 		Name = static_cast<std::size_t>(End - Whole.data()) + 1;
 	}
@@ -387,7 +388,7 @@ std::string TPageFile::PictureProblem(std::string_view Path) const
 }
 
 TRmlPage::TRmlPage(std::string TheName, std::string TheWhat, Rml::SharedPtr<Rml::StyleSheetContainer> TheBase, bool IsScreen)
-	: Name(std::move(TheName)), What(std::move(TheWhat)), MostMs(IsScreen ? MaxScreenMs : MaxPageMs), Messages(What), Base(std::move(TheBase))
+	: Name(std::move(TheName)), What(std::move(TheWhat)), MostMs(IsScreen ? MaxScreenMs : MaxPageMs), Messages(What, Files), Base(std::move(TheBase))
 {
 	Count.IsScreen = IsScreen;
 }
@@ -409,7 +410,6 @@ void TRmlPage::Close() noexcept
 std::shared_ptr<TPageFile> TRmlPage::AddFile(const TPageSource &Source)
 {
 	auto Result = std::make_shared<TPageFile>(Source, NextFileNumber());
-	Messages.Know(Result->Number);
 	Files.emplace(Result->Number, Result);
 	return Result;
 }
@@ -568,6 +568,10 @@ std::vector<std::string> TRmlPage::TakeMessages()
 std::vector<std::string> TRmlPage::Restyle()
 {
 	if (Context == nullptr || !Problem.empty()) return {};
+	std::vector<TSheet> Old;
+	std::optional<TMessages> Before; // what was told before is told again
+	const int Rules = Count.Rules;
+	bool IsBegun = false;
 	try {
 		std::vector<TSheet> New = Sheets;
 		std::erase_if(New, [](const TSheet &Sheet) { return Sheet.IsGiven; });
@@ -577,13 +581,12 @@ std::vector<std::string> TRmlPage::Restyle()
 			Sheet.Text = HeadOf(*Text);
 		}
 		std::vector<std::string> Found;
-		// What was told before is told again.
-		TMessages Before = std::exchange(Messages, TMessages());
-		std::vector<TSheet> Old = Sheets;
-		const int Rules = Count.Rules;
+		Old = Sheets;
+		Before = std::exchange(Messages, TMessages(What, Files));
+		IsBegun = true;
 		for (TSheet &Sheet : New) {
 			const std::string &FileName = Sheet.File->Source.FileName;
-			Messages = TMessages(FileName, {Sheet.File->Number});
+			Messages = TMessages(FileName, Files);
 			Sheet.File->Joined.clear();
 			Sheet.File->Opened.clear();
 			Count.Rules -= Sheet.Number;
@@ -609,15 +612,15 @@ std::vector<std::string> TRmlPage::Restyle()
 		Rml::Factory::ClearStyleSheetCache();
 		const bool IsTried = Found.empty();
 		if (IsTried) {
-			Messages = TMessages(What);
-			for (const auto &[Number, File] : Files) Messages.Know(Number);
+			Messages = TMessages(What, Files);
 			Do([&] {
 				Document->SetStyleSheetContainer(AllStyles());
 				(void)Context->Update();
 			});
 			Found = Messages.Take();
 		}
-		Messages = std::move(Before);
+		Messages = std::move(*Before);
+		Before.reset();
 		if (!Problem.empty()) return {}; // Update tells it
 		// Those of the new styles must be there. Another one that isn't may be one of the old styles.
 		std::set<std::string> Fresh;
@@ -641,6 +644,7 @@ std::vector<std::string> TRmlPage::Restyle()
 			Sheets = std::move(Old);
 			Count.Rules = Rules;
 		}
+		IsBegun = false;
 		Do([&] {
 			for (const std::string &Path : Fresh) (void)Rml::ReleaseTexture(Path);
 			if (IsTried && !IsFine) Document->SetStyleSheetContainer(AllStyles());
@@ -649,6 +653,13 @@ std::vector<std::string> TRmlPage::Restyle()
 		if (Found.size() > FirstMessages) Found.resize(FirstMessages);
 		return Found;
 	} catch (const std::exception &Error) {
+		if (Before) Messages = std::move(*Before);
+		if (IsBegun) {
+			Sheets = std::move(Old);
+			Count.Rules = Rules;
+			Do([&] { Document->SetStyleSheetContainer(AllStyles()); });
+			IsLate = true;
+		}
 		return {std::format("{}: {}", What, Error.what())};
 	}
 }
@@ -812,12 +823,22 @@ void TRmlPage::MouseLeave()
 	});
 }
 
-// Only looks: the picture stays as it is.
+// Not with Do: it only looks, in every picture, and the picture stays as it is.
+Rml::Element *TRmlPage::ElementAt(int x, int y)
+{
+	if (Context == nullptr || !Problem.empty()) return nullptr;
+	try {
+		return Context->GetElementAtPoint({static_cast<float>(x), static_cast<float>(y)});
+	} catch (const std::exception &Error) {
+		Break(Error);
+		return nullptr;
+	}
+}
+
 std::string TRmlPage::TooltipAt(int x, int y)
 {
 	try {
-		if (Context == nullptr || !Problem.empty()) return {};
-		const Rml::Element *Its = Context->GetElementAtPoint({static_cast<float>(x), static_cast<float>(y)});
+		const Rml::Element *Its = ElementAt(x, y);
 		while (Its != nullptr && !Its->HasAttribute("tooltip")) Its = Its->GetParentNode();
 		if (Its == nullptr) return {};
 		std::string Result = Its->GetAttribute<Rml::String>("tooltip", "");

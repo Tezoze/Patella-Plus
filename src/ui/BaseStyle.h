@@ -66,7 +66,7 @@ scrollbarvertical sliderarrowinc { width: 12px; height: 12px; decorator: skin(sc
 // After BaseStyle, for a page over the game's map: the mouse goes through it, but not through its controls.
 inline constexpr const char *OverlayStyle = R"(
 body { overflow: hidden; pointer-events: none; }
-button, input, textarea, select, tab, scrollbarvertical, scrollbarhorizontal, [data-event-click] { pointer-events: auto; }
+button, input, textarea, select, tab, scrollbarvertical, scrollbarhorizontal, [data-event-click], [data-event-rightclick] { pointer-events: auto; }
 )";
 
 // After BaseStyle, for the modules' screen.

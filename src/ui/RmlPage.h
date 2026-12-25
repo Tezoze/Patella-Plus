@@ -31,14 +31,15 @@ namespace patella::ui {
 
 inline constexpr std::size_t FirstMessages = 3; // in the reason why a page isn't shown
 
+struct TPageFile;
+using TPageFiles = std::map<int, std::shared_ptr<TPageFile>>; // by their numbers
+
 // What RmlUi says about a page, as its author should read it. RmlUi knows a file by its number and its name: "3/a.rcss".
 class TMessages {
 public:
-	// FileName: what a message is about that names no file itself; may be empty.
-	explicit TMessages(std::string TheFile = {}, std::set<int> TheNumbers = {}) : FileName(std::move(TheFile)), Numbers(std::move(TheNumbers)) {}
+	// FileName: what a message is about that names no file itself; may be empty. Files: those of the page, as they are at the time.
+	TMessages(std::string TheFile, const TPageFiles &TheFiles) : FileName(std::move(TheFile)), Files(&TheFiles) {}
 
-	void Know(int Number) { Numbers.insert(Number); }
-	void Forget(int Number) { Numbers.erase(Number); }
 	void Hear(std::string_view Message, bool IsLate);
 	// One that has its place already, or needs none.
 	void Add(std::string Message);
@@ -50,7 +51,7 @@ private:
 	[[nodiscard]] std::pair<std::string, std::string> PlaceOf(std::string_view Message) const;
 
 	std::string FileName, Waiting;
-	std::set<int> Numbers;
+	const TPageFiles *Files;
 	std::vector<std::string> All;
 	std::set<std::string, std::less<>> Known;
 	bool LastIsExpression = false;
@@ -161,6 +162,8 @@ protected:
 		}
 	}
 	bool ReadData();
+	// Null: there is none. RmlUi may put its elements in order for it.
+	[[nodiscard]] Rml::Element *ElementAt(int x, int y);
 	// A page's update has ended, in time.
 	virtual void Settled() {}
 	virtual void Answer(const TPageFile &File, const std::string &Action, Rml::Event &Event, const Rml::VariantList &Arguments);
@@ -174,7 +177,7 @@ protected:
 	TMessages Messages;
 	TPageCount Count;
 	Rml::SharedPtr<Rml::StyleSheetContainer> Base;
-	std::map<int, std::shared_ptr<TPageFile>> Files;
+	TPageFiles Files;
 	std::vector<TSheet> Sheets; // a later one wins
 	Rml::Context *Context = nullptr;
 	Rml::ElementDocument *Document = nullptr;

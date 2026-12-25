@@ -17,6 +17,7 @@
 #include <chrono>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <set>
@@ -47,6 +48,7 @@ namespace {
 constexpr const char *Gone = "the element is gone";
 constexpr const char *NoMemory = "no memory";
 constexpr std::size_t MaxEvents = 1000; // not taken yet
+constexpr std::size_t MaxWrongs = 100;  // problems of what had waited; not taken yet
 
 // The events that a script can listen to, and RmlUi's names for them.
 struct TKind {
@@ -98,7 +100,7 @@ Rml::ElementInstancer &PartInstancer()
 // The screen itself. TScreen below stands before it: it holds back what is asked for while IParts is called.
 class TScreenCore final : public TRmlPage, private Rml::EventListener {
 public:
-	using TLater = std::function<std::string(TScreenCore &)>;
+	using TLater = std::function<std::vector<std::string>(TScreenCore &)>; // answers with the problems
 
 	explicit TScreenCore(IParts &Its) : TRmlPage("", "the screen", ScreenStyles(), true), Parts(&Its) {}
 	~TScreenCore() override { Close(); } // RmlUi knows this as a listener
@@ -131,9 +133,10 @@ public:
 	[[nodiscard]] TNode Find(TNode Inside, std::string_view Id);
 	[[nodiscard]] bool IsThere(TNode Node) const { return ElementOf(Node) != nullptr; }
 	[[nodiscard]] std::optional<TArea> Box(TNode Node) const;
-	[[nodiscard]] std::string PartAt(int x, int y) const;
+	[[nodiscard]] std::string PartAt(int x, int y);
 	std::string SetStyleSheet(const std::string &Key, const std::string &Text);
 	std::vector<TNodeEvent> TakeNodeEvents() { return std::exchange(Events, {}); }
+	std::vector<std::string> TakeMessages() override;
 
 private:
 	struct TNodeEntry {
@@ -144,7 +147,7 @@ private:
 	// While one lives, what RmlUi says is heard for one call alone.
 	class TAlone {
 	public:
-		TAlone(TScreenCore &Its, std::string_view FileName) : Screen(Its), Before(std::exchange(Its.Messages, TMessages(std::string(FileName), Its.Numbers()))) {}
+		TAlone(TScreenCore &Its, std::string_view FileName) : Screen(Its), Before(std::exchange(Its.Messages, TMessages(std::string(FileName), Its.Files))) {}
 		~TAlone() { Screen.Messages = std::move(Before); }
 		TAlone(const TAlone &) = delete;
 		TAlone &operator=(const TAlone &) = delete;
@@ -153,16 +156,16 @@ private:
 		TScreenCore &Screen;
 		TMessages Before;
 	};
-	// While one lives, the client's parts are at work.
-	class TBusy {
+	// While one lives, Its is true.
+	class TWhile {
 	public:
-		explicit TBusy(TScreenCore &Its) : Screen(Its) { Its.Busy = true; }
-		~TBusy() { Screen.Busy = false; }
-		TBusy(const TBusy &) = delete;
-		TBusy &operator=(const TBusy &) = delete;
+		explicit TWhile(bool &ItsFlag) : Flag(ItsFlag), Before(std::exchange(ItsFlag, true)) {}
+		~TWhile() { Flag = Before; }
+		TWhile(const TWhile &) = delete;
+		TWhile &operator=(const TWhile &) = delete;
 
 	private:
-		TScreenCore &Screen;
+		bool &Flag, Before;
 	};
 	// What the elements of a file have before they are put in.
 	struct TFound {
@@ -183,20 +186,18 @@ private:
 		const std::vector<std::string> Found = Messages.Take();
 		return Found.empty() ? Result : FirstOf(Found);
 	}
-	// IParts is called; what it throws ends here, and the time isn't the screen's.
-	template <typename TJob> void Call(TJob Job)
+	// IParts is called; what it throws ends here. False: it threw.
+	template <typename TJob> bool Call(TJob Job)
 	{
 		const TPause Pause;
-		const auto Start = std::chrono::steady_clock::now();
 		try {
 			Job();
+			return true;
 		} catch (...) {
-			// It isn't drawn, or stays where it was.
+			return false;
 		}
-		SpentMs -= std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - Start).count();
 	}
 
-	[[nodiscard]] std::set<int> Numbers() const;
 	[[nodiscard]] Rml::Element *ElementOf(TNode Node) const;
 	[[nodiscard]] TNode Known(Rml::Element *Its) const;
 	TNode Give(Rml::Element &Its, TNode Number = 0);
@@ -212,6 +213,7 @@ private:
 	void PlaceParts();
 	void TellSizes();
 	void RunWaiting();
+	void Report(std::string Wrong);
 	void AddEvent(TNodeEvent Its);
 
 	void Settled() override;
@@ -229,10 +231,11 @@ private:
 	std::map<int, TNode> Loads;                      // by the number of the file
 	std::vector<TNodeEvent> Events;
 
-	bool Busy = false;
+	bool Busy = false;       // the client's parts are at work
 	bool IsQuiet = false;    // Parts isn't called after this update
 	bool IsRemoving = false; // elements that go tell nothing
 	std::vector<TLater> Waiting;
+	std::vector<std::string> Wrongs; // of what had waited; not yet taken
 	// The last event with a named action, and the element that had it.
 	unsigned AnsweredIn = 0;
 	Rml::EventId Answered{};
@@ -259,13 +262,6 @@ std::string TScreenCore::Start()
 }
 
 // ---- Elements and their numbers ----
-
-std::set<int> TScreenCore::Numbers() const
-{
-	std::set<int> Result;
-	for (const auto &[Number, File] : Files) Result.insert(Number);
-	return Result;
-}
 
 Rml::Element *TScreenCore::ElementOf(TNode Node) const
 {
@@ -313,10 +309,9 @@ std::optional<TArea> TScreenCore::Box(TNode Node) const
 	return Its != nullptr && Problem.empty() ? AreaOf(*Its, Rml::BoxArea::Border) : std::nullopt;
 }
 
-std::string TScreenCore::PartAt(int x, int y) const
+std::string TScreenCore::PartAt(int x, int y)
 {
-	if (!Problem.empty()) return {};
-	const Rml::Element *const Its = Context->GetElementAtPoint({static_cast<float>(x), static_cast<float>(y)});
+	const Rml::Element *const Its = ElementAt(x, y);
 	return Its != nullptr ? PartName(*Its) : std::string();
 }
 
@@ -325,10 +320,8 @@ std::string TScreenCore::PartAt(int x, int y) const
 // What was asked for before is worked out: a mistake in it isn't the next file's.
 std::string TScreenCore::CatchUp()
 {
-	IsQuiet = true;
-	std::string Result = TRmlPage::Update();
-	IsQuiet = false;
-	return Result;
+	const TWhile Quiet(IsQuiet);
+	return TRmlPage::Update();
 }
 
 std::string TScreenCore::PartIsThere(const std::string &Its, const Rml::Element *Except) const
@@ -387,11 +380,9 @@ void TScreenCore::AddSheet(const std::shared_ptr<TPageFile> &File, std::string H
 		};
 		return std::ranges::all_of(File->Joined, HasSame);
 	};
-	if (std::ranges::any_of(Sheets, IsAsHere)) {
-		Count.Rules -= Number;
-		return;
-	}
+	if (std::ranges::any_of(Sheets, IsAsHere)) return;
 	Sheets.push_back({File, std::move(Head), false, std::move(Rules), Number});
+	Count.Rules += Number;
 	Document->SetStyleSheetContainer(AllStyles());
 }
 
@@ -423,6 +414,7 @@ std::string TScreenCore::Put(const std::shared_ptr<TPageFile> &File, const std::
 		Rml::StreamMemory Stream(reinterpret_cast<const Rml::byte *>(Text.data()), Text.size());
 		Stream.SetSourceURL(Model);
 		const Rml::ElementPtr Its = Rml::Factory::InstanceDocumentStream(nullptr, &Stream, "body");
+		const int Own = std::exchange(Count.Rules, Rules) - Rules; // they count when they are there
 		auto *const Page = rmlui_dynamic_cast<Rml::ElementDocument *>(Its.get());
 		IsInTime = !Deadline->Passed();
 		if (!IsInTime) return;
@@ -439,7 +431,7 @@ std::string TScreenCore::Put(const std::shared_ptr<TPageFile> &File, const std::
 		}
 		if (Wrong.empty() && First == nullptr) Wrong = "its <body> has no element";
 		if (!Wrong.empty()) return;
-		AddSheet(File, HeadOf(Text), StylesOf(*Page), Count.Rules - Rules);
+		AddSheet(File, HeadOf(Text), StylesOf(*Page), Own);
 		while (Page->GetNumChildren() > 0) {
 			Rml::ElementPtr Child = Page->RemoveChild(Page->GetChild(0));
 			Child->SetAttribute("data-model", Model);
@@ -488,7 +480,7 @@ std::expected<TNode, std::string> TScreenCore::Load(const TPageSource &Source, T
 
 void TScreenCore::TakeOut(const TPageFile &File, Rml::Element &Parent)
 {
-	IsRemoving = true;
+	const TWhile Removing(IsRemoving);
 	Do([&] {
 		for (Rml::Element *const Its : ElementsOf(File, Parent)) (void)Parent.RemoveChild(Its);
 		if (!Loads.contains(File.Number) && std::erase_if(Sheets, [&](const TSheet &Sheet) {
@@ -498,7 +490,6 @@ void TScreenCore::TakeOut(const TPageFile &File, Rml::Element &Parent)
 			}) > 0) Document->SetStyleSheetContainer(AllStyles());
 		Sweep();
 	});
-	IsRemoving = false;
 }
 
 // What belonged to elements that are gone. Inside of Do. The styles of a file stay for the next time.
@@ -521,7 +512,6 @@ void TScreenCore::Sweep()
 			continue;
 		}
 		for (const std::string &Path : File->Textures) (void)Rml::ReleaseTexture(Path);
-		Messages.Forget(File->Number);
 		Its = Files.erase(Its);
 	}
 }
@@ -532,6 +522,7 @@ std::string TScreenCore::SetStyleSheet(const std::string &Key, const std::string
 	std::vector<TSheet> Old = Sheets;
 	const int Rules = Count.Rules, LateBefore = Late;
 	std::vector<std::string> Found;
+	bool HasMemory = true;
 	try {
 		const TPageSource Source{Key, [](std::string_view Path) -> std::expected<std::string, std::string> { return std::unexpected(std::format("there is no file \"{}\"", Path)); }, nullptr, {}, false};
 		const auto File = AddFile(Source);
@@ -562,18 +553,20 @@ std::string TScreenCore::SetStyleSheet(const std::string &Key, const std::string
 		}
 		if (!IsInTime && Found.empty()) Found.push_back(std::format("{} takes too long", Key));
 	} catch (const std::exception &) {
-		Found.assign(1, NoMemory);
+		HasMemory = false;
 	}
-	if (!Found.empty()) {
+	const bool IsFine = HasMemory && Found.empty();
+	if (!IsFine) {
 		Sheets = std::move(Old);
 		Count.Rules = Rules;
 		Late = LateBefore;
 	}
 	Do([&] {
-		if (!Found.empty()) Document->SetStyleSheetContainer(AllStyles());
+		if (!IsFine) Document->SetStyleSheetContainer(AllStyles());
 		Sweep();
 	});
-	return Problem.empty() ? FirstOf(Found) : Problem;
+	if (!Problem.empty()) return Problem;
+	return HasMemory ? FirstOf(Found) : NoMemory;
 }
 
 // ---- One element ----
@@ -613,14 +606,12 @@ std::string TScreenCore::Remove(TNode Node)
 		TakeOut(*File, Parent);
 		return Problem;
 	}
-	IsRemoving = true;
-	std::string Result = Change(Node, [&](Rml::Element &) {
+	const TWhile Removing(IsRemoving);
+	return Change(Node, [&](Rml::Element &) {
 		(void)Parent.RemoveChild(Its);
 		Sweep();
 		return std::string();
 	});
-	IsRemoving = false;
-	return Result;
 }
 
 std::string TScreenCore::SetText(TNode Node, const std::string &Text)
@@ -633,10 +624,11 @@ std::string TScreenCore::SetText(TNode Node, const std::string &Text)
 			return {};
 		}
 		if (Count.Elements > Count.MostElements()) return Count.TooManyElements();
-		IsRemoving = true;
-		while (Its.GetNumChildren() > 0) (void)Its.RemoveChild(Its.GetChild(0));
-		Sweep();
-		IsRemoving = false;
+		{
+			const TWhile Removing(IsRemoving);
+			while (Its.GetNumChildren() > 0) (void)Its.RemoveChild(Its.GetChild(0));
+			Sweep();
+		}
 		if (!Text.empty()) (void)Its.AppendChild(Document->CreateTextNode(CutText(Text)));
 		return {};
 	});
@@ -781,14 +773,19 @@ void TScreenCore::PlaceParts()
 		const auto Known = Told.find(Part);
 		if (Known == Told.end() || Area.has_value() != Known->second.has_value() || (Area && !IsSame(*Area, *Known->second))) Changes.emplace_back(Part, Area);
 	}
-	const TBusy Working(*this);
+	const TWhile Working(Busy);
 	for (const auto &[Part, Area] : Changes) {
 		if (IsAnew) return;
 		const auto Known = Told.find(Part);
 		const bool IsNews = Known == Told.end() || Known->second || Area;
-		if (Named.contains(Part)) Told.insert_or_assign(Part, Area);
-		else Told.erase(Part);
-		if (IsNews) Call([&] { Parts->Place(Part, Area); });
+		if (IsNews && !Call([&] { Parts->Place(Part, Area); })) {
+			Told.insert_or_assign(Part, TArea()); // no part is so small: it is told again
+			Pending = 2;
+		} else if (Named.contains(Part)) {
+			Told.insert_or_assign(Part, Area);
+		} else {
+			Told.erase(Part);
+		}
 	}
 }
 
@@ -812,7 +809,8 @@ void TScreenCore::DrawPart(TPartElement &Its)
 void TScreenCore::DrawPartNow(TPartElement &Its)
 {
 	if (IsAnew) return;
-	Call([&] {
+	const auto Start = std::chrono::steady_clock::now();
+	(void)Call([&] {
 		const auto Area = AreaOf(Its, Rml::BoxArea::Content);
 		const std::string Part = Its.Name();
 		if (!Area || Part.empty()) return;
@@ -822,6 +820,8 @@ void TScreenCore::DrawPartNow(TPartElement &Its)
 			Corner.x + (std::min)(static_cast<int>(Seen.Right), Area->x + Area->Width), Corner.y + (std::min)(static_cast<int>(Seen.Bottom), Area->y + Area->Height)};
 		Parts->Draw(Part, {Corner.x + Area->x, Corner.y + Area->y, Area->Width, Area->Height}, Clip);
 	});
+	// The picture's time has it, but it isn't the screen's.
+	SpentMs -= std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - Start).count();
 }
 
 // ---- The picture ----
@@ -850,7 +850,7 @@ void TScreenCore::Draw(IPainter &Painter, int x, int y, patella::platform::TEdge
 {
 	if (Busy) return;
 	{
-		const TBusy Drawing(*this);
+		const TWhile Drawing(Busy);
 		TRmlPage::Draw(Painter, x, y, Clip);
 	}
 	RunWaiting();
@@ -859,14 +859,36 @@ void TScreenCore::Draw(IPainter &Painter, int x, int y, patella::platform::TEdge
 void TScreenCore::RunWaiting()
 {
 	for (const TLater &Job : std::exchange(Waiting, {})) {
-		std::string Wrong;
 		try {
-			Wrong = Job(*this);
-			if (!Wrong.empty() && Problem.empty()) Messages.Add(std::move(Wrong));
+			for (std::string &Wrong : Job(*this))
+				if (!Wrong.empty() && Wrong != Problem) Report(std::move(Wrong)); // Update tells the Problem
 		} catch (...) {
-			// No memory: it isn't done.
+			try {
+				Report(NoMemory);
+			} catch (...) {
+				// Not even for that.
+			}
 		}
 	}
+}
+
+// Not one of the page's own messages: nobody else tells it, so that it comes even if it has come before.
+void TScreenCore::Report(std::string Wrong)
+{
+	if (Wrongs.size() < MaxWrongs) Wrongs.push_back(std::move(Wrong));
+}
+
+std::vector<std::string> TScreenCore::TakeMessages()
+{
+	std::vector<std::string> Result = TRmlPage::TakeMessages();
+	try {
+		Result.reserve(Result.size() + Wrongs.size());
+		std::ranges::move(Wrongs, std::back_inserter(Result));
+		Wrongs.clear();
+	} catch (...) {
+		// They wait for the next time.
+	}
+	return Result;
 }
 
 // ---- What the others see ----
@@ -1020,9 +1042,10 @@ private:
 		try {
 			const std::string A(First), B(Second);
 			if (!Core->IsBusy()) return Job(*Core, A, B);
-			Core->Later([Job, A, B](TScreenCore &Its) -> std::string {
-				if constexpr (HasProblem) return Job(Its, A, B);
-				else return (void)Job(Its, A, B), std::string();
+			Core->Later([Job, A, B](TScreenCore &Its) -> std::vector<std::string> {
+				if constexpr (HasProblem) return {Job(Its, A, B)};
+				else if constexpr (std::is_same_v<TResult, std::vector<std::string>>) return Job(Its, A, B);
+				else return (void)Job(Its, A, B), std::vector<std::string>();
 			});
 			return {};
 		} catch (...) {
@@ -1038,9 +1061,10 @@ private:
 		try {
 			const TOwn Its(From);
 			if (!Core->IsBusy()) return Job(*Core, Its, Number);
-			Core->Later([Job, Its, Number](TScreenCore &Screen) {
+			Core->Later([Job, Its, Number](TScreenCore &Screen) -> std::vector<std::string> {
 				const auto Made = Job(Screen, Its, Number);
-				return Made ? std::string() : Made.error();
+				if (Made) return {};
+				return {Made.error()};
 			});
 			return Number;
 		} catch (...) {
