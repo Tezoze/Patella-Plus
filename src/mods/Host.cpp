@@ -67,6 +67,7 @@ constexpr double LookShare = 20; // and so many times as long as the look took
 constexpr const char *MainFile = "main.luau";
 // Of the modules.
 constexpr double RetryMs = 5000;              // after a start for which the client had no memory
+constexpr double LoginMs = 500;               // from the client's window to onEnter, before which the modules don't hear of the parts
 constexpr double RepairMs = 60000;            // a screen that fails again so soon after a new one was made ends
 constexpr std::size_t MaxHeld = 1000;         // lines
 constexpr std::size_t MaxScreenEvents = 1000; // that wait
@@ -694,7 +695,7 @@ public:
 		Host.Keep(Own);
 		Own = Values({});
 		Host.Save(Shared, LastTries); // the client may be about to end
-		std::erase_if(Pending, [](const TPending &Event) { return Event.Window == 0; });
+		std::erase_if(Pending, [](const TPending &Event) { return Event.Window == 0 && !IsOfParts(Event); });
 		PendingLines = 0;
 		SeenPlayer = {};
 		SeenCreatures.clear();
@@ -780,7 +781,7 @@ public:
 		return Action == Loaded->Actions.end() ? std::nullopt : std::optional(Action->second);
 	}
 
-	// Of client.*: what is closed must be told, also after the game.
+	// Of client.*: they don't end with the game.
 	[[nodiscard]] static bool IsOfParts(const TPending &Event) { return std::string_view(Event.Event->Area) == Events().PartClose.Area; }
 
 	[[nodiscard]] bool HasWork() const { return !Handlers.empty() || !Timers.empty(); }
@@ -1421,6 +1422,9 @@ void THost::Fulfil(const TRequest &Request)
 	if (Request.Kind == TRequest::TKind::Close) {
 		Session = TSession::Left;
 		LeaveGame();
+		if (Abandoned) return;
+		TellLast();
+		if (Abandoned) return;
 		EndModules();
 		IsClosed = true;
 		return;
@@ -2444,7 +2448,8 @@ void THost::EnterGame()
 		}
 	};
 	if (!Read([this] { NoteLogin(); })) return; // the next pass tries again
-	if (!Read([this] { Book.TellAll(); })) return;
+	TellParts(true);
+	if (Abandoned || Set != Its || Session != TSession::Inside) return;
 	Its->IsInside = true;
 	AllLeft = NoLimit;
 	for (const TModuleSet::TMember &Member : Its->Members) {
@@ -2463,6 +2468,7 @@ void THost::LeaveGame()
 {
 	const std::shared_ptr<TModuleSet> Its = Set;
 	if (Its == nullptr || !Its->IsInside || std::exchange(Its->IsLeaving, true)) return;
+	if (Book.WindowNumber() == LastWindow) WindowSince = -LoginMs; // the client may keep it: there was a game in it
 	AllLeft = NoLimit;
 	for (const TModuleSet::TMember &Member : Its->Members) {
 		TMod &Mod = static_cast<TMod &>(*Member.Context);
@@ -2476,20 +2482,6 @@ void THost::LeaveGame()
 			// The rest of its onLeave is lost.
 		}
 		if (Abandoned) return;
-	}
-	Book.EndNews();
-	try {
-		for (const std::string &Name : Its->Parts.Leave())
-			for (const TModuleSet::TMember &Member : Its->Members)
-				QueuePart(static_cast<TMod &>(*Member.Context), {TPartEvent::TKind::Closed, {Name, 0, nullptr}}, Events().PartClose.Name);
-		for (const TModuleSet::TMember &Member : Its->Members) {
-			TMod &Mod = static_cast<TMod &>(*Member.Context);
-			Mod.PassSpent = 0; // whatever its onLeave took
-			DeliverEvents(Mod);
-			if (Abandoned) return;
-		}
-	} catch (...) {
-		// No memory. In the next game they hear of all that is open again.
 	}
 	Its->IsInside = Its->IsLeaving = false;
 	for (const TModuleSet::TMember &Member : Its->Members) {
@@ -2578,7 +2570,7 @@ void THost::UpdateScreen()
 void THost::TakeParts(bool IsOwn)
 {
 	if (Parts.Client == nullptr) return;
-	Book.Take(*Parts.Client, Set != nullptr && Set->IsInside && !Set->IsLeaving, IsOwn);
+	Book.Take(*Parts.Client, Set != nullptr, IsOwn);
 	if (std::exchange(Book.IsResized, false) && Set != nullptr) Set->Screen->SetSize(Book.Size->Width, Book.Size->Height); // a new screen is made with it
 }
 
@@ -2605,15 +2597,35 @@ THost::TPush THost::PushOfClaim(bool IsOpen, const std::optional<TPartPlace> &Pl
 	};
 }
 
+// At a login the modules hear of the client's windows after onEnter. But the server may send the map or the player's values late:
+// then they hear of them before, for the player to have them.
+bool THost::WaitsForGame(TModuleSet &Its)
+{
+	const int Window = Book.WindowNumber();
+	const double Now = Game.Milliseconds();
+	if (std::exchange(LastWindow, Window) != Window) {
+		WindowSince = Now;
+		if (Window != 0) Its.KnowsParts = false;
+	}
+	if (Window == 0 || Its.IsInside || Session == TSession::Left) return false;
+	return Now - WindowSince < LoginMs || (Game.InGame() && Game.Ready());
+}
+
 // One after the other: all modules hear of one before any hears of the next, so that each knows what the set knows. One that is
-// too slow holds up the others until the next pass.
-void THost::TellParts()
+// too slow holds up the others until the next pass. IsOfEnded: only what was in a window of the game that is gone.
+void THost::TellParts(bool IsOfEnded)
 {
 	const std::shared_ptr<TModuleSet> Its = Set;
-	while (!Book.News.empty()) {
+	if (!IsOfEnded && !Its->KnowsParts) {
+		TellParts(true);
+		if (Abandoned || Set != Its || Book.HasNewsOfEnded()) return;
+		Book.TellAll(); // not what came and went meanwhile
+		Its->KnowsParts = true;
+	}
+	while (IsOfEnded ? Book.HasNewsOfEnded() : !Book.News.empty()) {
 		if (Session == TSession::Inside && !Game.InGame()) return; // its values are none; the next pass ends it
 		for (const TModuleSet::TMember &Member : Its->Members) DeliverEvents(static_cast<TMod &>(*Member.Context));
-		if (Abandoned || Set != Its || !Its->IsInside || Its->IsLeaving || Book.News.empty()) return;
+		if (Abandoned || Set != Its || Its->IsLeaving || Book.News.empty()) return;
 		if (std::ranges::any_of(Its->Members, [](const TModuleSet::TMember &Member) {
 				const TMod &Mod = static_cast<const TMod &>(*Member.Context);
 				return !Mod.Pending.empty() && !Mod.IsOver && !Mod.IsStopped;
@@ -2640,6 +2652,20 @@ void THost::TellParts()
 	}
 }
 
+// The client ends, and its window is gone already: the modules hear of that before they go.
+void THost::TellLast()
+{
+	if (Set == nullptr) return;
+	AllLeft = NoLimit;
+	for (const TModuleSet::TMember &Member : Set->Members) static_cast<TMod &>(*Member.Context).PassSpent = 0;
+	try {
+		TakeParts();
+		TellParts(true);
+	} catch (...) {
+		// No memory: they end without it.
+	}
+}
+
 // The modules hear what is new, and the screen is laid out, until nothing changes any more or it was often enough.
 void THost::SettleNow()
 {
@@ -2661,7 +2687,7 @@ void THost::SettleNow()
 	for (int Round = 0; Round < MaxRounds; ++Round) {
 		const unsigned Before = Calls;
 		TakeParts();
-		if (Its->IsInside) TellParts();
+		TellParts(WaitsForGame(*Its));
 		if (Abandoned || Set != Its) return;
 		DeliverScreenEvents(TOnly::Sizes);
 		if (Abandoned || Set != Its) return;
@@ -2723,7 +2749,8 @@ std::optional<TModuleFault> THost::StartCall(TMod &Mod, int Handler, const TPush
 // The set that starts hears of all that is open, and lays it out. Who takes too long for one pass hears the rest in the next.
 std::optional<TModuleFault> THost::LayOut()
 {
-	const auto All = NewSet->IsInside ? Book.Open : std::vector<TPartsBook::TOpen>();
+	NewSet->KnowsParts = !WaitsForGame(*NewSet);
+	const auto All = NewSet->KnowsParts ? Book.Open : std::vector<TPartsBook::TOpen>();
 	for (const TPartsBook::TOpen &Part : All) {
 		const THearing Hearing = NewSet->Parts.HearOpen(Part);
 		if (Hearing.Owner != nullptr) {
@@ -2786,10 +2813,11 @@ void THost::GiveParts()
 			HasLostParts = true;
 		}
 	};
-	TryTo([this] { Book.Take(*Parts.Client, Set->IsInside); });
+	if (!Set->KnowsParts) TryTo([this] { Book.TellAll(); });
+	TryTo([this] { Book.Take(*Parts.Client, true); });
 	Parts.Client->SetScreen(Set->Screen.get());
 	TryTo([this] {
-		Book.Take(*Parts.Client, Set->IsInside, true);
+		Book.Take(*Parts.Client, true, true);
 		Set->Parts.TakeOver(*Parts.Client, Book);
 	});
 }

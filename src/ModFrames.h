@@ -31,8 +31,10 @@ public:
 	bool RightButtonUp(int x, int y) { return Page.RightButtonUp(x, y); }
 	bool MouseWheel(int x, int y, int Direction);
 	void StopMouse(); // the mouse is elsewhere; a button that is held does nothing
-	void Leave();     // its frame goes: nothing of it has the mouse or the keyboard any more
+	void SetPlace(TComponent *Its) { Place = Its; }
+	void Leave(); // its frame goes: nothing of it has the mouse or the keyboard any more
 
+	[[nodiscard]] TComponent *GetPlace() const { return Place; }            // a mod's: the component that shows it, or nullptr
 	[[nodiscard]] bool IsHeld() const { return Held; }                      // the left button went down on it
 	[[nodiscard]] const std::string &GetProblem() const { return Problem; } // not empty: why the page must go
 
@@ -43,6 +45,7 @@ public:
 private:
 	ui::IPage &Page;
 	TToUtf8 ToUtf8;
+	TComponent *Place = nullptr;
 	std::string Problem;
 	bool Held = false;
 	bool IsUnderMouse = false;
@@ -55,7 +58,8 @@ private:
 [[nodiscard]] bool HasPageText();
 bool PressPageKey(int Key, bool IsRepeat); // true: the key was the field's
 void EndPageText();
-void BeginClick(); // around a press of the left button
+void EndPageTextIn(const TComponent &Its); // where the page is in it
+void BeginClick();                         // around a press of the left button
 void EndClick();
 
 // Who made a frame: told when it is closed, whoever closes it. Nothing may be closed during the call.
@@ -141,7 +145,7 @@ private:
 // A page over the map, as large as it. What the page doesn't take goes to the map.
 class TModOverlay final : public TElement {
 public:
-	TModOverlay(TPageBody &ItsPage, IModFrameOwner &ItsOwner, int Number) : Page(ItsPage), Owner(ItsOwner), Window(Number) {}
+	TModOverlay(TPageBody &ItsPage, IModFrameOwner &ItsOwner, int Number) : Page(ItsPage), Owner(ItsOwner), Window(Number) { Page.SetPlace(this); }
 	void Draw([[maybe_unused]] int Surface, int x, int y) override { Page.Draw(x, y, Width, Height); }
 	bool MouseMove(int x, int y) override { return Page.MouseMove(x, y); }
 	bool LeftButtonDown(int x, int y, int Flags) override;

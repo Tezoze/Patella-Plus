@@ -25,7 +25,7 @@ public:
 
 	// None: nothing of the game is drawn, and the mouse finds nothing. The one before must still be there.
 	void SetScreen(ui::IScreen *Its);
-	// From now on it is drawn. Until then the last picture stays.
+	// From now on it is drawn. Until then all is black.
 	void Show() { IsReady = true; }
 
 	// Takes the part, which isn't shown before the page has a place for it. It isn't shown either where the page gives it less

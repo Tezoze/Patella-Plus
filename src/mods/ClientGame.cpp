@@ -673,7 +673,7 @@ public:
 			return; // no memory: the next pass tries again
 		}
 		Used->Update();
-		if (Game.InGame()) ShowScreen(); // the modules have heard of the game
+		ShowScreen();
 	}
 	void Settle() override
 	{

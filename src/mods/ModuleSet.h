@@ -211,6 +211,7 @@ public:
 	bool IsStarting = true; // nothing of it may be seen outside
 	bool IsInside = false;  // the game: its onEnter handlers were or are being called
 	bool IsLeaving = false;
+	bool KnowsParts = true;    // false: the client has a new window of the game, of which it hasn't heard yet
 	bool HasRemoved = false;   // elements: their handlers are to go
 	std::string LayoutProblem; // of the last file that didn't load
 	TMachine Machine;          // the last: it goes before what its functions use

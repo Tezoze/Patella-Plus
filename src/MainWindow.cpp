@@ -547,6 +547,7 @@ void TMainWindow::ChangeMode(bool InGame)
 	}
 	SetSize(Width, Height);
 	SetConsoleActive(GUI().ModalWindow == nullptr);
+	patella::ThrowKept(); // Patella-Plus: what went wrong in the old window isn't the next game's
 }
 
 // The console's new height, at least its minimum; the caller lays out the

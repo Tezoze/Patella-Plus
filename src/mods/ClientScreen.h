@@ -23,7 +23,7 @@ inline constexpr int CONSOLE_PART = -2;
 // ---- The game's screen ----
 
 [[nodiscard]] TScreenWindow *MakeScreenWindow(); // for the main window, which makes it its child at once, and then opens the parts
-void ShowScreen();                               // the modules had their turn: from now on it is drawn
+void ShowScreen();                               // after a turn of the modules: from now on it is drawn, where it is there
 void StoreOpenParts();                           // in Patella.ini, for the next game
 void EndParts();                                 // before the screen's window goes; the modules hear that all are closed
 void NoteMainSize(int Width, int Height);
@@ -66,7 +66,8 @@ void OpenModPart(TModPart Part, TSubWindow *Holder);
 
 void PartGone(const TComponent *Its); // it is no child any more
 [[nodiscard]] ui::IParts &NoParts();  // for a screen without a game: lives longer than all screens
-// What is thrown inside the page's functions ends there; so it is kept until the next picture, and ends the client as always.
+// What is thrown inside the page's functions ends there; so it is kept until the next picture, or the end of the game's window, and
+// ends the client as always.
 void KeepException() noexcept;
 void ThrowKept();
 

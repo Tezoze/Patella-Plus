@@ -54,10 +54,12 @@ public:
 		int Width, Height;
 	};
 
-	// Reads what the client has written down. IsHeard: a set is in the game, and gets the news. IsOwn: the modules caused it
-	// themselves, and no window has to go for what grew by that.
+	// Reads what the client has written down. IsHeard: a set runs, and gets the news. IsOwn: the modules caused it themselves, and
+	// no window has to go for what grew by that.
 	void Take(IClientParts &Client, bool IsHeard, bool IsOwn = false);
-	void TellAll(); // the news are all that is open: for a set that hasn't heard of any
+	void TellAll();                            // the news are all that is open: for a set that hasn't heard of any
+	[[nodiscard]] int WindowNumber() const;    // of the client's window of the game: another one for each; 0: there is none
+	[[nodiscard]] bool HasNewsOfEnded() const; // of such a window that is gone
 	void EndNews();
 	void EndClaims(const std::vector<std::string> &But); // the client has these windows again
 	[[nodiscard]] TOpen *Find(std::string_view Name);
@@ -87,14 +89,13 @@ public:
 	[[nodiscard]] std::string Claim(TModContext &Caller, std::string_view Name, int Handler); // with a problem Handler is the caller's
 	[[nodiscard]] std::string Close(TModContext &Caller, std::string_view Name);
 	[[nodiscard]] std::string Press(TModContext &Caller, std::string_view Name, std::string_view Button);
-	[[nodiscard]] std::string Remember(const TModContext &Caller, std::string_view Name, const TPartPlace &Place);
+	[[nodiscard]] std::string Remember(std::string_view Name, const TPartPlace &Place);
 	[[nodiscard]] std::string SetOpen(std::string_view Name, bool IsOpen);
 	void SetRoom(int Pixels);
 
 	[[nodiscard]] THearing Hear(const TPartsBook::TNews &News);
 	[[nodiscard]] THearing HearOpen(const TPartsBook::TOpen &Part); // while it starts: this one is open already
 	void TakeOver(IClientParts &InClient, TPartsBook &InBook);      // both outlive it; the book has read all
-	[[nodiscard]] std::vector<std::string> Leave();                 // the game: all that it has heard of is closed for it
 	// What the client keeps of the window, with what this set has remembered while it started; or nothing.
 	[[nodiscard]] std::optional<TPartPlace> PlaceOf(IClientParts &InClient, std::string_view Name) const;
 	bool MayMakeRoom = false;    // it hears of parts or sizes now: a window may have to go

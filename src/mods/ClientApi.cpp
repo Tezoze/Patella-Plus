@@ -18,6 +18,7 @@ namespace {
 using TDoing = TPartEvent::TKind;
 
 constexpr std::size_t MaxQuoted = 40;
+constexpr std::string_view WindowPart = "map"; // there as long as the game's window
 
 struct TPlaceField {
 	std::string_view Name;
@@ -203,6 +204,20 @@ void TPartsBook::TellAll()
 	NeedsRoom = std::ranges::any_of(News, &TNews::NeedsRoom);
 }
 
+int TPartsBook::WindowNumber() const
+{
+	const auto Its = std::ranges::find(Open, WindowPart, &TOpen::Name);
+	return Its == Open.end() ? 0 : Its->Number;
+}
+
+// All before a new one opens.
+bool TPartsBook::HasNewsOfEnded() const
+{
+	if (News.empty()) return false;
+	if (WindowNumber() == 0) return true;
+	return std::any_of(News.begin() + 1, News.end(), [](const TNews &Its) { return Its.Kind == TDoing::Opened && Its.Part.Name == WindowPart; });
+}
+
 void TPartsBook::EndNews()
 {
 	News.clear();
@@ -245,7 +260,7 @@ std::string TSetParts::Claim(TModContext &Caller, std::string_view Name, int Han
 		return {};
 	}
 	// First what can fail: with half a claim the module would have neither the window nor another try.
-	Book->Take(*Client, Caller.IsInside()); // what the client has done with it until now
+	Book->Take(*Client, true); // what the client has done with it until now
 	std::vector<std::string> Names;
 	for (const TClaim &Other : Claims) Names.push_back(Other.Name);
 	Names.push_back(Its.Name);
@@ -267,10 +282,10 @@ std::string TSetParts::Close(TModContext &Caller, std::string_view Name)
 		// The client's own columns, too, close a bag for want of room without a click.
 		if (IsServers(Name) && !(MayMakeRoom && Book->NeedsRoom))
 			if (std::string Problem = Caller.TakePressToClose(); !Problem.empty()) return Problem;
-		Book->Take(*Client, Caller.IsInside());
+		Book->Take(*Client, true);
 		Its->IsClosing = true;
 		Client->Close(Its->Part.Number, Caller.HasPress());
-		Book->Take(*Client, Caller.IsInside(), true); // others may have grown
+		Book->Take(*Client, true, true); // others may have grown
 	}
 	Its->IsClosing = true;
 	return {};
@@ -288,22 +303,22 @@ std::string TSetParts::Press(TModContext &Caller, std::string_view Name, std::st
 	// A larger inventory may push out bags for a player who asked for it, or whose trade is over: not for a module's own wish. What
 	// the press does then is closing; one that did something else already closes nothing.
 	const bool MayPushOut = Button == "large" && (IsNpcTradeOver || Caller.TakePressToClose().empty());
-	Book->Take(*Client, Caller.IsInside());
+	Book->Take(*Client, true);
 	Client->Press(Its->Part.Number, Button);
-	Book->Take(*Client, Caller.IsInside(), !MayPushOut);
+	Book->Take(*Client, true, !MayPushOut);
 	return {};
 }
 
-std::string TSetParts::Remember(const TModContext &Caller, std::string_view Name, const TPartPlace &Place)
+std::string TSetParts::Remember(std::string_view Name, const TPartPlace &Place)
 {
 	if (Find(Name) == nullptr && FindClaim(Name) == nullptr) return NotOpen(Name);
 	if (Client == nullptr) {
 		Merge(Places[std::string(Name)], Place);
 		return {};
 	}
-	Book->Take(*Client, Caller.IsInside());
+	Book->Take(*Client, true);
 	Keep(Name, Place);
-	Book->Take(*Client, Caller.IsInside(), true);
+	Book->Take(*Client, true, true);
 	return {};
 }
 
@@ -311,10 +326,12 @@ std::string TSetParts::SetOpen(std::string_view Name, bool IsOpen)
 {
 	TClaim *Its = FindClaim(Name);
 	if (Its == nullptr) return IsPart(Name) ? std::format("\"{}\" is not claimed", Name) : NoPart(Name);
-	if (Client == nullptr)
+	if (Client == nullptr) {
 		Its->IsOpen = IsOpen;
-	else
-		Tell(Name, IsOpen);
+		return {};
+	}
+	if (IsOpen && Book->WindowNumber() == 0) return "the client has no window of the game";
+	Tell(Name, IsOpen);
 	return {};
 }
 
@@ -371,7 +388,7 @@ void TSetParts::TakeOver(IClientParts &InClient, TPartsBook &InBook)
 		Take(Its, News);
 	}
 	for (const TClaim &Its : Claims)
-		if (Its.IsOpen) Tell(Its.Name, *Its.IsOpen);
+		if (Its.IsOpen && (!*Its.IsOpen || Book->WindowNumber() != 0)) Tell(Its.Name, *Its.IsOpen);
 	for (const auto &[Name, Place] : Places) Keep(Name, Place);
 	Places.clear();
 	Client->SetRoom(Room.value_or(0));
@@ -384,15 +401,6 @@ void TSetParts::TakeOver(IClientParts &InClient, TPartsBook &InBook)
 		Book->News.push_back({TDoing::Opened, *Open, {}, 0, true});
 		Book->NeedsRoom = true;
 	}
-}
-
-std::vector<std::string> TSetParts::Leave()
-{
-	std::vector<THeard> Its = std::exchange(Heard, {}); // also where there is no memory for the names
-	std::vector<std::string> Names;
-	Names.reserve(Its.size());
-	for (THeard &One : Its) Names.push_back(std::move(One.Part.Name));
-	return Names;
 }
 
 std::optional<TPartPlace> TSetParts::PlaceOf(IClientParts &InClient, std::string_view Name) const

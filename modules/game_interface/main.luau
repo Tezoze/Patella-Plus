@@ -16,7 +16,6 @@ local area = 0 -- the column's height
 local width, height = 0, 0
 local consoleHeight -- as it was before the main window's size changed
 local consoleNow
-local hasLeft = false
 
 local function put(element, x, y, w, h)
 	element:setStyle("left", `{x}px`)
@@ -207,27 +206,11 @@ client.onChange(function(its)
 	layOut()
 end)
 
--- After an error of the server the client's windows stay behind its message, so the layout does, too, until the next game.
-game.onLeave(function()
-	hasLeft = true
-end)
-game.onEnter(function()
-	hasLeft = false
-	for _, list in { tops, windows, floats } do
-		for _, its in list do
-			its.element:remove()
-		end
-		table.clear(list)
-	end
-	table.clear(parts)
-	consoleHeight, consoleNow = nil, nil
-end)
-
 client.onClose(function(closed)
-	if hasLeft then
-		return
-	end
 	parts[closed] = nil
+	if closed == "console" then
+		consoleHeight, consoleNow = nil, nil
+	end
 	for index, its in tops do
 		if its.name == closed then
 			its.element:remove()

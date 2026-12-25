@@ -631,7 +631,7 @@ int Checked(const TCallContext &Call, const std::string &Problem)
 int ClientClose(TCallContext &Call) { return Checked(Call, Call.Context.Parts()->Close(Call.Context, Call.Text(1))); }
 int ClientPress(TCallContext &Call) { return Checked(Call, Call.Context.Parts()->Press(Call.Context, Call.Text(1), Call.Text(2))); }
 int ClientSetOpen(TCallContext &Call) { return Checked(Call, Call.Context.Parts()->SetOpen(Call.Text(1), lua_toboolean(Call.L, 2) != 0)); }
-int ClientRemember(TCallContext &Call) { return Checked(Call, Call.Context.Parts()->Remember(Call.Context, Call.Text(1), PlaceAt(Call.L, 2))); }
+int ClientRemember(TCallContext &Call) { return Checked(Call, Call.Context.Parts()->Remember(Call.Text(1), PlaceAt(Call.L, 2))); }
 
 int ClientClaim(TCallContext &Call)
 {
@@ -729,13 +729,11 @@ TApiEntry AtAnyTime(TApiEntry Entry)
 	return Entry;
 }
 
-TApiEntry ForModulesInGame(TApiEntry Entry)
+TApiEntry ForModules(TApiEntry Entry)
 {
 	Entry.ModulesOnly = true;
-	return Entry;
+	return AtAnyTime(std::move(Entry));
 }
-
-TApiEntry ForModules(TApiEntry Entry) { return AtAnyTime(ForModulesInGame(std::move(Entry))); }
 
 std::vector<TApiEntry> MakeTable()
 {
@@ -839,18 +837,18 @@ std::vector<TApiEntry> MakeTable()
 		MakeEvent("game", "onEnter", {}, "Calls handler when you have entered the game and its values are there. Never in a mod: it starts only then."),
 		MakeEvent("game", "onLeave", {}, "Calls handler when you leave the game, just before a mod ends."),
 
-		ForModules(MakeEvent("client", "onOpen", {{"part", Part}}, "Calls handler when the client wants a window shown; after game.onEnter for each that is open already.")),
+		ForModules(MakeEvent("client", "onOpen", {{"part", Part}}, "Calls handler when the client wants a window shown, and for each that is open at the start. At a login after game.onEnter, unless the map is late.")),
 		ForModules(MakeEvent("client", "onChange", {{"part", Part}}, "Calls handler when the title, icon, heights or buttons of an open window have changed.")),
-		ForModules(MakeEvent("client", "onClose", {{"name", Text}}, "Calls handler when a window is gone, and for each after game.onLeave.")),
-		ForModulesInGame(MakeFunction("client", "close", {{"name", Text}}, Nothing,
+		ForModules(MakeEvent("client", "onClose", {{"name", Text}}, "Calls handler when a window is gone. All go with the client's game window: after game.onLeave, or later where the server ended the game.")),
+		ForModules(MakeFunction("client", "close", {{"name", Text}}, Nothing,
 			"Closes a window as its close button does. Bags and trades use up a press, one for all of them, unless there is no room for what was opened.", ClientClose)),
 		ForModules(MakeFunction("client", "claim", {{"name", Text}, {"handler", OpenHandler}}, Nothing,
 			"This module makes that window from now on. The client calls handler where it would open or close it, with its place. Only \"skills\" yet.", ClientClaim)),
-		ForModulesInGame(MakeFunction("client", "setOpen", {{"name", Text}, {"isOpen", Boolean}}, Nothing, "Whether a claimed window is open, for its button and the next login.", ClientSetOpen)),
-		ForModulesInGame(MakeFunction("client", "remember", {{"name", Text}, {"place", Place}}, Nothing,
+		ForModules(MakeFunction("client", "setOpen", {{"name", Text}, {"isOpen", Boolean}}, Nothing, "Whether a claimed window is open, for its button and the next login.", ClientSetOpen)),
+		ForModules(MakeFunction("client", "remember", {{"name", Text}, {"place", Place}}, Nothing,
 			"Keeps the place of a window for the next time; fields that are missing stay. The client keeps only the height of its own.", ClientRemember)),
 		ForModules(MakeFunction("client", "setRoom", {{"pixels", Integer}}, Nothing, "The free height for one more window, its frame included. ui.window of mods asks for it.", ClientSetRoom, false, RoomProblem)),
-		ForModulesInGame(MakeFunction("client", "press", {{"name", Text}, {"button", Text, false, "up small large"}}, Nothing,
+		ForModules(MakeFunction("client", "press", {{"name", Text}, {"button", Text, false, "up small large"}}, Nothing,
 			"Presses \"up\" of a bag, which uses up a press, or \"small\" or \"large\" of the inventory. While the modules start it does nothing.", ClientPress)),
 
 		ForModules(MakeFunction("modules", "require", {{"id", Text}}, Any, "What another module's main.luau returned; module.json must have its id in \"needs\".", ModulesRequire, MayBeNil)),

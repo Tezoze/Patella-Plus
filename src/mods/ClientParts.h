@@ -2,8 +2,9 @@
 // for them: what it opens, changes and closes, and what the modules want of it. The client's is to be in ClientScreen.cpp, the
 // tests have their own. Portable: the standard library only. All text here is UTF-8.
 //
-// The names: map console minimap status inventory buttons, which are open for the whole game, then battle vip skills trade
-// npc-trade, bag-0 and so on, and mod-1 and so on.
+// The names: map console minimap status inventory buttons, which are open as long as the client has its game's window, then battle
+// vip skills trade npc-trade, bag-0 and so on, and mod-1 and so on. That window is there before the map, and after an error of the
+// server until the player leaves it.
 
 #pragma once
 
@@ -41,7 +42,7 @@ struct TPartView {
 struct TPartEvent {
 	enum class TKind { Opened,
 		Changed, // may be told where nothing is another
-		Closed,  // whoever wanted it, the modules too; at the end of a game all that are open, also claimed ones
+		Closed,  // whoever wanted it, the modules too; when the game's window goes all that are open, also claimed ones
 		Resized  // the main window
 	} Kind = TKind::Opened;
 	// Of this opening: above 0, and never used again. 0: the window is claimed, and the client would open or close it here.

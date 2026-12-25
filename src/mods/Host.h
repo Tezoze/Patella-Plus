@@ -228,7 +228,9 @@ private:
 	[[nodiscard]] bool SettleWithin();
 	void TakeParts(bool IsOwn = false);
 	void GiveParts();
-	void TellParts();
+	void TellParts(bool IsOfEnded = false);
+	void TellLast();
+	[[nodiscard]] bool WaitsForGame(TModuleSet &Its);
 	static void QueuePart(TMod &Mod, const TPartsBook::TNews &News, const char *Event);
 	[[nodiscard]] TModuleFault FaultOf(const std::string &Owner, std::string Text, std::vector<std::string> Stack = {}) const;
 	[[nodiscard]] std::optional<TModuleFault> StartCall(TMod &Mod, int Handler, const TPush &Push);
@@ -311,7 +313,9 @@ private:
 	bool IsClosed = false;
 	std::deque<TScreenEvent> ScreenEvents;
 	std::shared_ptr<TPressState> LastClick;
-	TPartsBook Book; // what is open in the client
+	TPartsBook Book;        // what is open in the client
+	int LastWindow = 0;     // TPartsBook::WindowNumber, the last time that somebody asked,
+	double WindowSince = 0; // and when it became that
 	bool IsSettling = false;
 	double WithinMs = 0;       // that a mod's call has waited for the modules
 	bool HasLostParts = false; // at the last take-over

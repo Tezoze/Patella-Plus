@@ -137,13 +137,15 @@ void TScreenWindow::RemoveChild(TComponent *Child)
 void TScreenWindow::Draw(int Surface, int x, int y)
 {
 	ThrowKept();
-	if (Screen != nullptr && !IsReady) return;
 	// Where the page has nothing the last picture would stay; without modules, everywhere but under the dialogs.
 	GraphicsEngine().GetSurface()->FillRectangle(Surface, TRect(x, y, Width, Height), TRGBColor(0, 0, 0));
-	if (Screen == nullptr) return;
+	if (!IsSeen()) return;
 	Page->NoteMouse();
 	Screen->Draw(PagePainter(), x, y, {x, y, x + Width, y + Height});
 	ThrowKept();
+	// Nobody can type in a field that isn't seen, also where a new screen has no place for its window.
+	for (const TPart &Part : Parts)
+		if (!Part.IsShown) EndPageTextIn(*Part.Its);
 }
 
 // ---- The mouse ----
@@ -168,7 +170,8 @@ bool TScreenWindow::MouseMove(int x, int y)
 	return Part == nullptr || Part->MouseMove(x - Part->OffsetX, y - Part->OffsetY);
 }
 
-// A press that no part takes is the page's, also over a part: the window around it may be moved with it.
+// A press that no part takes is the page's, also over a part: the window around it may be moved with it. The release then does nothing
+// to what is under the mouse, as when the client's own windows were moved so.
 bool TScreenWindow::PressPage(int x, int y)
 {
 	Page->LeftButtonDown(x, y);
@@ -184,12 +187,13 @@ bool TScreenWindow::LeftButtonDown(int x, int y, int Flags)
 	return (Part != nullptr && Part->LeftButtonDown(x - Part->OffsetX, y - Part->OffsetY, Flags)) || PressPage(x, y);
 }
 
+// The second press of a fast pair. Most parts have nothing of their own for it, but the release is theirs even so: a click.
 bool TScreenWindow::LeftButtonDoubleClick(int x, int y, int Flags)
 {
 	if (Capture != nullptr) return TWindow::LeftButtonDoubleClick(x, y, Flags);
 	if (!IsSeen() || Page->IsHeld()) return IsSeen();
 	TComponent *Part = PartAt(x, y);
-	return (Part != nullptr && Part->LeftButtonDoubleClick(x - Part->OffsetX, y - Part->OffsetY, Flags)) || PressPage(x, y);
+	return Part != nullptr ? Part->LeftButtonDoubleClick(x - Part->OffsetX, y - Part->OffsetY, Flags) : PressPage(x, y);
 }
 
 bool TScreenWindow::LeftButtonUp(int x, int y, int Flags)

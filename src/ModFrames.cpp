@@ -101,6 +101,13 @@ bool PressPageKey(int Key, bool IsRepeat)
 
 void EndPageText() { SetTextPage(nullptr); }
 
+void EndPageTextIn(const TComponent &Its)
+{
+	TComponent *Place = TextPage == nullptr ? nullptr : TextPage->GetPlace();
+	while (Place != nullptr && Place != &Its) Place = Place->GetParent();
+	if (Place != nullptr) EndPageText();
+}
+
 void BeginClick() { WasFieldClicked = false; }
 
 void EndClick()
@@ -119,6 +126,7 @@ void TPageBody::Leave()
 {
 	StopMouse();
 	if (TextPage == this) EndPageText();
+	Place = nullptr;
 }
 
 // F1 to F12, and what is pressed with Ctrl or Alt, stay the client's, but for the edit line's Ctrl+A, C, V and X. A character
@@ -229,6 +237,7 @@ void TPageBody::StopMouse()
 
 TModWindowBody::TModWindowBody(TModFrameInfo Info) : Its(Info)
 {
+	Its.Page.SetPlace(this);
 	SetSize(SkinProperties().SideBarWidth, Its.Height);
 }
 
