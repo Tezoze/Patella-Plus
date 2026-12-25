@@ -4547,6 +4547,7 @@ void TModsDialog::Read()
 {
 	const int Begun = GetMilliseconds();
 	std::vector<patella::mods::TModInfo> Found = Mods().List();
+	std::erase_if(Found, [](const patella::mods::TModInfo &Mod) { return Mod.IsModule; }); // the page knows nothing of them yet
 	for (patella::mods::TModInfo &Mod : Found)
 		if (Mod.Name.empty())
 			Mod.Name = "?"; // a folder whose name can't be shown

@@ -3,6 +3,7 @@
 #include "mods/Api.h"
 #include "mods/Files.h"
 #include "mods/KeyName.h"
+#include "mods/ModuleSet.h"
 #include "mods/Storage.h"
 #include "mods/UiApi.h"
 #include "types/Cp1252.h"
@@ -19,6 +20,8 @@
 #include <exception>
 #include <expected>
 #include <format>
+#include <functional>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -33,7 +36,8 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr std::size_t MaxHandlers = 200; // of one mod, keys included
+constexpr std::size_t MaxHandlers = 200;      // of one mod, keys included
+constexpr std::size_t MaxNodeHandlers = 2000; // of one module, on the screen's elements
 constexpr std::size_t MaxTimers = 100;
 constexpr double ShortestTimerMs = 50;
 // Handlers that a mod ended and that wait for the end of the call. Their number is no limit for a sensible mod.
@@ -60,11 +64,13 @@ constexpr int LastTries = 5;
 constexpr std::chrono::milliseconds BetweenTries{15};
 constexpr double LookMs = 1000;  // between two looks at the files, in developer mode
 constexpr double LookShare = 20; // and so many times as long as the look took
-constexpr std::size_t MaxWatchedEntries = 10000;
 constexpr const char *MainFile = "main.luau";
-
-// Whether an open page can have it anew.
-bool IsStyleFile(const fs::path &File) { return File.extension() == ".rcss" || File.extension() == ".png"; }
+// Of the modules.
+constexpr double RetryMs = 5000;              // after a start for which the client had no memory
+constexpr double RepairMs = 60000;            // a screen that fails again so soon after a new one was made ends
+constexpr std::size_t MaxHeld = 1000;         // lines
+constexpr std::size_t MaxScreenEvents = 1000; // that wait
+constexpr int FirstUpdates = 3;               // of a new screen, before it is shown: so many in a row may be too slow
 
 // ---- The player's choice: "id permission permission" ----
 
@@ -121,14 +127,14 @@ std::string FolderId(const TPackage &Package)
 // What the pages of one mod read; they may live a little longer than the mod.
 class TPageFiles {
 public:
-	explicit TPageFiles(std::shared_ptr<IPackageFiles> InFiles) : Files(std::move(InFiles)) {}
+	TPageFiles(std::shared_ptr<IPackageFiles> InFiles, std::string_view InWhose) : Files(std::move(InFiles)), Whose(InWhose) {}
 	std::expected<std::string, std::string> Read(std::string_view Name)
 	{
 		std::expected<std::string, std::string> Key = Files->Key(Name);
 		if (!Key) return std::unexpected(std::move(Key.error()));
 		const auto IsSame = [](char One, char Other) { return One == Other || (One >= 'A' && One <= 'Z' && One - 'A' + 'a' == Other); };
 		if (Name.size() < 4 || !std::ranges::equal(Name.substr(Name.size() - 4), std::string_view(".png"), IsSame)) return Files->Read(Name, MaxSourceMB);
-		if (!Pictures.contains(*Key) && Pictures.size() >= MaxPictures) return std::unexpected(std::format("a mod can have at most {} pictures", MaxPictures));
+		if (!Pictures.contains(*Key) && Pictures.size() >= MaxPictures) return std::unexpected(std::format("{} can have at most {} pictures", Whose, MaxPictures));
 		std::expected<std::string, std::string> Bytes = Files->Read(Name, MaxPictureMB);
 		if (Bytes) Pictures.insert(std::move(*Key));
 		return Bytes;
@@ -136,6 +142,7 @@ public:
 
 private:
 	std::shared_ptr<IPackageFiles> Files;
+	std::string_view Whose;
 	std::set<std::string> Pictures; // the keys of those that were read
 };
 
@@ -265,6 +272,7 @@ struct TEvents {
 	const TApiEntry &Close = FindEvent("containers", "onClose");
 	const TApiEntry &Talk = FindEvent("chat", "onTalk");
 	const TApiEntry &Text = FindEvent("chat", "onText");
+	const TApiEntry &Enter = FindEvent("game", "onEnter");
 	const TApiEntry &Leave = FindEvent("game", "onLeave");
 	const TApiEntry WindowClosed{"window", "onClose", TKind::Event, {}, TType::Connection, false, false, nullptr, "", nullptr}; // not in the table
 };
@@ -352,6 +360,18 @@ private:
 	lua_error(L);
 }
 
+// "one\ntwo": the first is the error, and Others gets the rest.
+std::string FirstLine(const std::string &Problem, const std::function<void(std::string_view)> &Others)
+{
+	const std::size_t End = Problem.find('\n');
+	for (std::size_t Begin = End; Begin != std::string::npos;) {
+		const std::size_t Next = Problem.find('\n', ++Begin);
+		Others(std::string_view(Problem).substr(Begin, Next - Begin));
+		Begin = Next;
+	}
+	return Problem.substr(0, End);
+}
+
 } // namespace
 
 // ---- One mod ----
@@ -364,6 +384,7 @@ struct THost::TKept {
 	bool ToldOfSaving = false; // that it fails
 };
 
+// A mod, or one of the modules: those of a set have its machine together, each with all else of its own.
 class THost::TMod final : public TModContext {
 public:
 	struct THandler {
@@ -394,12 +415,25 @@ public:
 		TWindowRequest Request;
 		std::vector<std::pair<std::string, int>> Actions; // references
 		std::optional<int> Shown;                         // the client's number, while it is open
+		bool IsWanted = false;                            // open, once the set has taken over
+	};
+	// A handler of an element on the screen.
+	struct TNodeHandler {
+		int Number;
+		ui::TNode Node;
+		std::string Kind;
+		int Reference;
+	};
+	// A file on the screen whose elements name actions.
+	struct TLoaded {
+		ui::TNode Node;
+		std::vector<std::pair<std::string, int>> Actions; // references
 	};
 	enum class TPressState { None,
 		Fresh,
 		Used };
 
-	TMod(THost &InHost, TPackage InPackage) : TModContext(InHost.Game, InPackage.Name), Host(InHost), Package(std::move(InPackage)), Own{ModName, {InHost.Folders.Data, Package.Id, InHost.CharacterFile}}, Shared{ModName, {InHost.Folders.Data, Package.Id, std::string(SharedValuesFile)}}, Reader(FolderFiles(Package)), Files(std::make_shared<TPageFiles>(Reader)), Counts(ApiTable().size()), Machine(TLimits{}, InHost.DeepStack)
+	TMod(THost &InHost, TPackage InPackage) : TModContext(InHost.Game, InPackage.Name), Host(InHost), Package(std::move(InPackage)), Own{ModName, {InHost.Folders.Data, Package.Id, InHost.CharacterFile}}, Shared{ModName, {InHost.Folders.Data, Package.Id, std::string(SharedValuesFile)}}, Reader(FolderFiles(Package)), Files(std::make_shared<TPageFiles>(Reader, "a mod")), Counts(ApiTable().size()), Alone(std::make_unique<TMachine>(TLimits{}, InHost.DeepStack)), Machine(*Alone)
 	{
 		RegisterApi(Machine, *this);
 		lua_State *L = Machine.State();
@@ -408,8 +442,30 @@ public:
 		lua_setglobal(L, "require");
 		Machine.Seal();
 	}
+	// A module of the set.
+	TMod(THost &InHost, const TModule &Module, std::shared_ptr<TModuleSet> InSet) : TModContext(InHost.Game, Module.Package.Name), Host(InHost), Package(Module.Package), Own(Values({})), Shared(Values(std::string(SharedValuesFile))), Reader(Module.Files), Files(std::make_shared<TPageFiles>(Reader, "a module")), Counts(ApiTable().size()), Set(std::move(InSet)), Machine(Set->Machine)
+	{
+	}
+	// Makes the machine ready for its modules.
+	static void Prepare(TModuleSet &Its)
+	{
+		RegisterApi(Its.Machine, &Its.Running);
+		lua_State *L = Its.Machine.State();
+		lua_pushlightuserdata(L, &Its);
+		lua_pushcclosure(L, RequireInSet, "require", 1);
+		lua_setglobal(L, "require");
+		Its.Machine.Seal();
+	}
 
-	bool MayAct() override { return std::ranges::find(Package.Permissions, std::string_view("act")) != Package.Permissions.end(); } // agreed to, or it wouldn't run
+	TMod &Running() override { return Set != nullptr && Set->Running != nullptr ? static_cast<TMod &>(*Set->Running) : *this; }
+	bool IsModule() const override { return Set != nullptr; }
+	bool IsInside() const override { return Set == nullptr || Set->IsInside; }
+	[[nodiscard]] bool IsStarting() const { return Set != nullptr && Set->IsStarting; }
+	// "game_skills"
+	[[nodiscard]] std::string PlainId() const { return Package.Id.substr(1); }
+	void Show(std::string_view Line, bool InChat) override { Host.Tell(Line, false, InChat); }
+
+	bool MayAct() override { return IsModule() || std::ranges::find(Package.Permissions, std::string_view("act")) != Package.Permissions.end(); } // agreed to, or it wouldn't run
 	std::string TakePress() override
 	{
 		if (Press == TPressState::None) return std::string(NoPress);
@@ -421,7 +477,7 @@ public:
 	std::expected<int, std::string> Connect(const TApiEntry &Event, int Handler) override
 	{
 		if (std::string Problem = HandlerProblem(); !Problem.empty()) return std::unexpected(std::move(Problem));
-		if (!Watches(Event)) StartWatching(Event);
+		if (!Watches(Event) && IsInside()) StartWatching(Event);
 		Handlers.push_back({LastNumber + 1, &Event, 0, {}, Handler});
 		++Counts[PlaceOf(Event)];
 		return ++LastNumber;
@@ -432,10 +488,13 @@ public:
 	{
 		if (std::string Problem = HandlerProblem(); !Problem.empty()) return std::unexpected(std::move(Problem));
 		if (Game.KeyTaken(Code)) return std::unexpected(std::format("{} is the client's", KeyText(Code)));
-		for (const auto &Mod : Host.Mods) {
-			if (Mod->IsOver || Mod->FindKey(Code) == nullptr) continue;
-			if (Mod.get() == this) return std::unexpected(std::format("{} is bound already", KeyText(Code)));
-			return std::unexpected(std::format("{} belongs to \"{}\"", KeyText(Code), Mod->ModName));
+		for (const auto *Mods : {&Host.Mods, &Host.Newcomers}) {
+			for (const auto &Mod : *Mods) {
+				if (Mod->IsOver || Mod->FindKey(Code) == nullptr) continue;
+				if (IsModule() && Mod->IsModule() && Mod->Set != Set) continue; // it goes when this one takes over
+				if (Mod.get() == this) return std::unexpected(std::format("{} is bound already", KeyText(Code)));
+				return std::unexpected(std::format("{} belongs to \"{}\"", KeyText(Code), Mod->ModName));
+			}
 		}
 		Handlers.push_back({LastNumber + 1, nullptr, Code, std::string(Label), Handler});
 		return ++LastNumber;
@@ -459,6 +518,9 @@ public:
 		} else if (const auto Timer = std::ranges::find(Timers, Connection, &TTimer::Number); Timer != Timers.end()) {
 			Unused.push_back(Timer->Reference);
 			Timers.erase(Timer);
+		} else if (const auto Node = std::ranges::find(NodeHandlers, Connection, &TNodeHandler::Number); Node != NodeHandlers.end()) {
+			Unused.push_back(Node->Reference);
+			NodeHandlers.erase(Node);
 		}
 	}
 
@@ -467,7 +529,7 @@ public:
 		using enum TWindowRequest::TKind;
 		const bool IsDialog = Wish.Kind == Dialog;
 		const auto Refuse = [](std::string Text) { return std::unexpected(TWindowRefusal{std::move(Text), false}); };
-		if (IsDialog && Press == TPressState::None) return Refuse(std::string(NoPress));
+		if (IsDialog && !HasPress()) return Refuse(std::string(NoPress));
 		if (std::string Problem = NumberProblem(); !Problem.empty()) return Refuse(std::move(Problem));
 		const auto Old = std::ranges::find(Windows, Wish.Name, [](const TWindow &Window) { return Window.Request.Name; });
 		// A dialog that was closed makes room for the next one. The client knows whether it is: its closing may be on the way here.
@@ -480,11 +542,15 @@ public:
 		TWindow Made{LastNumber + 1, {Wish.Kind, Package.Id, ModName, Wish.Name, Wish.Width, Wish.Height, Wish.Floats, {}}, {}, {}};
 		ui::TPageSource &Source = Made.Request.Source;
 		Source.FileName = std::move(Wish.File);
-		Source.Read = [Its = Files](std::string_view Name) { return Its->Read(Name); };
+		const TMod *Asker = Set == nullptr ? this : Asking(Wish.Caller);
+		if (Asker == nullptr) return Refuse(std::string(NoAsker));
+		Source.Read = [Its = Asker->Files](std::string_view Name) { return Its->Read(Name); };
 		Source.Data = std::move(Wish.Data);
 		for (const auto &[Name, Reference] : Wish.Actions) Source.Actions.push_back(Name);
 		Source.IsOverlay = Wish.Kind == Overlay;
-		if (TWindowRefusal Refusal = Show(Made, HasPress()); !Refusal.Text.empty()) return std::unexpected(std::move(Refusal));
+		if (IsStarting())
+			Made.IsWanted = true;
+		else if (TWindowRefusal Refusal = Show(Made, HasPress()); !Refusal.Text.empty()) return std::unexpected(std::move(Refusal));
 		if (Replaces) Forget(Old);
 		Windows.push_back(std::move(Made));
 		// Last: until here they are the caller's.
@@ -496,19 +562,25 @@ public:
 		const auto Window = std::ranges::find(Windows, Number, &TWindow::Number);
 		if (Window == Windows.end()) return {std::string(Replaced), false};
 		if (Window->Shown) return {};
+		if (IsStarting() && CanShow(*Window)) {
+			Window->IsWanted = true;
+			return {};
+		}
 		if (Window->Request.Kind == TWindowRequest::TKind::Dialog && !HasPress()) return {std::string(NoPress), false};
 		return Show(*Window, HasPress());
 	}
 	void CloseWindow(int Number) override
 	{
 		const auto Window = std::ranges::find(Windows, Number, &TWindow::Number);
-		if (Window == Windows.end() || !Window->Shown) return;
+		if (Window == Windows.end()) return;
+		Window->IsWanted = false;
+		if (!Window->Shown) return;
 		Host.Windows.Close(*std::exchange(Window->Shown, std::nullopt));
 	}
 	bool IsWindowOpen(int Number) override
 	{
 		const auto Window = std::ranges::find(Windows, Number, &TWindow::Number);
-		return Window != Windows.end() && Window->Shown.has_value();
+		return Window != Windows.end() && (Window->IsWanted || Window->Shown.has_value());
 	}
 	std::expected<int, std::string> ConnectClose(int Number, int Handler) override
 	{
@@ -524,6 +596,14 @@ public:
 		for (TWindow &Window : Windows) {
 			if (!CanShow(Window)) continue;
 			if (const TWindowRefusal Refusal = Show(Window, true); !Refusal.Text.empty()) Host.Print(ModName, Refusal.Text, true);
+		}
+	}
+	// Those that it opened while it started.
+	void OpenWanted()
+	{
+		for (TWindow &Window : Windows) {
+			if (!std::exchange(Window.IsWanted, false)) continue;
+			if (const TWindowRefusal Refusal = Show(Window, false); !Refusal.Text.empty()) Host.Print(ModName, Refusal.Text, true);
 		}
 	}
 	// The open window with the client's number, or nullptr.
@@ -546,6 +626,7 @@ public:
 	}
 	void Read(TKept &Kept)
 	{
+		if (IsStarting()) return Copy(Kept);
 		const auto Newer = std::ranges::find_if(Host.Unsaved, [Path = Kept.Values.Path()](const TKept &Other) { return Other.Values.Path() == Path; });
 		if (Newer != Host.Unsaved.end()) {
 			Kept = std::move(*Newer);
@@ -554,6 +635,131 @@ public:
 		}
 		if (const std::string Damage = Kept.Values.Read(); !Damage.empty()) Host.Print(ModName, Damage, true);
 	}
+
+	// While the old set still runs: its values as they are, those that wait to be saved, or the file's. The others notice nothing.
+	void Copy(TKept &Kept)
+	{
+		const std::filesystem::path Path = Kept.Values.Path();
+		const auto IsIt = [&Path](const TKept &Other) { return Other.Values.Path() == Path && Other.Values.Problem().empty(); };
+		const TKept *From = nullptr;
+		for (const auto &Mod : Host.Mods)
+			for (const TKept *Its : {&Mod->Own, &Mod->Shared})
+				if (!Mod->IsOver && IsIt(*Its)) From = Its;
+		if (From == nullptr)
+			if (const auto Waiting = std::ranges::find_if(Host.Unsaved, IsIt); Waiting != Host.Unsaved.end()) From = &*Waiting;
+		if (From == nullptr) return Kept.Values.Look();
+		TKept Its = *From;
+		Its.ModName = ModName;
+		Kept = std::move(Its);
+	}
+	// The set takes over: from here on the values are this one's alone.
+	void TakeValues()
+	{
+		for (TKept *Kept : {&Own, &Shared}) {
+			const std::filesystem::path Path = Kept->Values.Path();
+			for (const auto &Mod : Host.Mods)
+				for (TKept *Its : {&Mod->Own, &Mod->Shared})
+					if (Its->Values.Path() == Path) Its->Values.Leave();
+			std::erase_if(Host.Unsaved, [&Path](const TKept &Other) { return Other.Values.Path() == Path; });
+			if (const std::string Damage = Kept->Values.PutAside(); !Damage.empty()) Host.Print(ModName, Damage, true);
+		}
+	}
+
+	// A module's character is in the game: its values, and the state that its handlers begin with.
+	void BeginGame()
+	{
+		Refresh();
+		Own = Values(Host.CharacterFile);
+		Read(Own);
+		for (std::size_t Index = 0; Index < Counts.size(); ++Index)
+			if (Counts[Index] > 0) StartWatching(ApiTable()[Index]);
+	}
+	void EndGame()
+	{
+		Host.Keep(Own);
+		Own = Values({});
+		Host.Save(Shared, LastTries); // the client may be about to end
+		std::erase_if(Pending, [](const TPending &Event) { return Event.Window == 0; });
+		PendingLines = 0;
+		SeenPlayer = {};
+		SeenCreatures.clear();
+		SeenContainers.clear();
+	}
+
+	// ---- The screen ----
+
+	ui::IScreen *Screen() override { return Set == nullptr ? nullptr : Set->Screen.get(); }
+
+	std::expected<ui::TNode, std::string> LoadFile(TLoadWish Wish) override
+	{
+		const TMod *Asker = Asking(Wish.Caller);
+		if (Asker == nullptr) return std::unexpected(std::string(NoAsker));
+		if (std::expected<std::string, std::string> Key = Asker->Reader->Key(Wish.File); !Key) return std::unexpected(std::move(Key.error()));
+		if (Loads.size() >= MaxNodeHandlers) SweepNodes();
+		if (std::string Problem = Loads.size() < MaxNodeHandlers ? NumberProblem() : std::format("at most {} files", MaxNodeHandlers); !Problem.empty()) return std::unexpected(std::move(Problem));
+		ui::TPageSource Source;
+		Source.FileName = TModuleSet::FileName(Asker->PlainId(), Wish.File);
+		Source.Read = [Its = Asker->Files, Folder = TModuleSet::FileName(Asker->PlainId(), {})](std::string_view Name) -> std::expected<std::string, std::string> {
+			if (!Name.starts_with(Folder)) return std::unexpected(std::format("\"{}\" is not a name inside the module's folder", Name));
+			return Its->Read(Name.substr(Folder.size()));
+		};
+		Source.Data = std::move(Wish.Data);
+		for (const auto &[Name, Reference] : Wish.Actions) Source.Actions.push_back(Name);
+		TLoaded &Loaded = Loads.emplace_back(ui::TNode{0}, std::vector<std::pair<std::string, int>>());
+		const std::expected<ui::TNode, std::string> Node = Set->Screen->Load(Source, Wish.Parent);
+		if (Node) {
+			Loaded.Node = *Node;
+			Loaded.Actions = std::move(Wish.Actions);
+			return *Node;
+		}
+		Loads.pop_back();
+		std::string Problem = FirstLine(Node.error(), [this](std::string_view Other) { Host.Print(ModName, Other, true); });
+		Set->LayoutProblem = Problem;
+		return std::unexpected(std::move(Problem));
+	}
+	std::string RemoveNode(ui::TNode Node) override
+	{
+		Set->HasRemoved = true;
+		return Set->Screen->Remove(Node);
+	}
+	std::expected<int, std::string> ConnectNode(ui::TNode Node, std::string_view Kind, int Handler) override
+	{
+		if (NodeHandlers.size() >= MaxNodeHandlers) SweepNodes();
+		if (NodeHandlers.size() >= MaxNodeHandlers) return std::unexpected(std::format("at most {} handlers of elements", MaxNodeHandlers));
+		if (std::string Problem = NumberProblem(); !Problem.empty()) return std::unexpected(std::move(Problem));
+		NodeHandlers.push_back({LastNumber + 1, Node, std::string(Kind), Handler});
+		if (std::string Problem = Set->Screen->Listen(Node, Kind); !Problem.empty()) {
+			NodeHandlers.pop_back();
+			return std::unexpected(std::move(Problem));
+		}
+		return ++LastNumber;
+	}
+	std::string PushModule(lua_State *L, std::string_view Id) override { return Set->Push(L, Id); }
+	// What belonged to elements that are gone.
+	void SweepNodes()
+	{
+		for (const TNodeHandler &Its : NodeHandlers)
+			if (!Set->Screen->IsThere(Its.Node)) Unused.push_back(Its.Reference);
+		std::erase_if(NodeHandlers, [this](const TNodeHandler &Its) { return !Set->Screen->IsThere(Its.Node); });
+		for (const TLoaded &Its : Loads)
+			if (!Set->Screen->IsThere(Its.Node))
+				for (const auto &[Name, Reference] : Its.Actions) Unused.push_back(Reference);
+		std::erase_if(Loads, [this](const TLoaded &Its) { return !Set->Screen->IsThere(Its.Node); });
+	}
+	// The reference of the function that the event is for, or nothing.
+	[[nodiscard]] std::optional<int> FunctionFor(const TScreenEvent &Its) const
+	{
+		if (Its.Handler != 0) {
+			const auto Found = std::ranges::find(NodeHandlers, Its.Handler, &TNodeHandler::Number);
+			return Found == NodeHandlers.end() ? std::nullopt : std::optional(Found->Reference);
+		}
+		const auto Loaded = std::ranges::find(Loads, Its.Event->Node, &TLoaded::Node);
+		if (Loaded == Loads.end()) return std::nullopt;
+		const auto Action = std::ranges::find(Loaded->Actions, Its.Event->Action.Name, &std::pair<std::string, int>::first);
+		return Action == Loaded->Actions.end() ? std::nullopt : std::optional(Action->second);
+	}
+
+	[[nodiscard]] bool HasWork() const { return !Handlers.empty() || !Timers.empty(); }
 
 	[[nodiscard]] bool Watches(const TApiEntry &Event) const { return Counts[PlaceOf(Event)] > 0; }
 
@@ -611,7 +817,11 @@ public:
 		const std::expected<std::string, std::string> Source = Reader->Read(MainFile, MaxSourceMB);
 		if (!Source) return {Source.error(), {}};
 		Machine.TellStack(Host.IsDeveloper);
-		return Machine.Load(MainFile, *Source).value_or(TError{});
+		if (Set == nullptr) return Machine.Load(MainFile, *Source).value_or(TError{});
+		int Value = 0;
+		if (std::optional<TError> Error = Machine.Load(FileName(MainFile), *Source, &Value)) return *Error;
+		std::ranges::find(Set->Members, static_cast<TModContext *>(this), &TModuleSet::TMember::Context)->Value = Value;
+		return {};
 	}
 
 	THost &Host;
@@ -619,6 +829,8 @@ public:
 	TKept Own, Shared;              // this character's values, and those for all
 	std::vector<THandler> Handlers; // by number
 	std::vector<TTimer> Timers;
+	std::vector<TNodeHandler> NodeHandlers; // by number
+	std::vector<TLoaded> Loads;
 	std::vector<TWindow> Windows; // also those that are closed
 	std::deque<TPending> Pending;
 	std::size_t PendingLines = 0;
@@ -629,11 +841,13 @@ public:
 	TPressState Press = TPressState::None;
 	bool IsClickUsed = false; // the press of the last click in a window
 	TWorkload Workload;
-	double PassStart = 0; // Machine.SpentMs() at the beginning of this Update
+	double PassSpent = 0; // milliseconds in this Update
 	int ErrorsInARow = 0;
 	bool ToldOfLines = false;
 	bool IsLeaving = false; // its onLeave handlers were called
 	bool IsOver = false;    // none of its code runs again; set by Finish
+	// Of a module: nothing of it runs until there is a new set; or its errors change nothing any more, as the others need it.
+	bool IsStopped = false, IsTolerated = false;
 
 private:
 	// A file of the mod for require.
@@ -653,11 +867,22 @@ private:
 		return Kept;
 	}
 
+	[[nodiscard]] TKept Values(std::string FileName) const { return {ModName, {Host.Folders.Data, Package.Id, std::move(FileName)}}; }
+	// The module whose file asks for one of its files; nullptr: the call comes from none.
+	[[nodiscard]] TMod *Asking(lua_State *L) const
+	{
+		const TModuleSet::TMember *Its = Set->Asking(L);
+		return Its == nullptr ? nullptr : static_cast<TMod *>(Its->Context);
+	}
+	// As the machine knows it: errors name it so.
+	[[nodiscard]] std::string FileName(std::string_view Name) const { return Set == nullptr ? std::string(Name) : TModuleSet::FileName(PlainId(), Name); }
+
+	static constexpr std::string_view NoAsker = "only a file's own code can ask for another one";
 	static constexpr std::string_view NoPress = "only in answer to a key press or a click";
 	static constexpr std::string_view Replaced = "a newer dialog has taken this one's name";
 	static TWindowRefusal OtherDialog() { return {"another dialog is open", true}; }
 
-	[[nodiscard]] bool HasPress() const { return Press != TPressState::None; }
+	[[nodiscard]] bool HasPress() { return Running().Press != TPressState::None; }
 
 	// Has the client open it. Without a problem it may stay closed.
 	TWindowRefusal Show(TWindow &Window, bool Force)
@@ -668,14 +893,7 @@ private:
 			return Window.Shown || Window.Request.Kind != TWindowRequest::TKind::Dialog ? TWindowRefusal() : OtherDialog();
 		}
 		// An error is one line: the first mistake. The others are told here.
-		std::string &Problem = Opened.error();
-		const std::size_t End = Problem.find('\n');
-		for (std::size_t Begin = End; Begin != std::string::npos;) {
-			const std::size_t Next = Problem.find('\n', ++Begin);
-			Host.Print(ModName, std::string_view(Problem).substr(Begin, Next - Begin), true);
-			Begin = Next;
-		}
-		if (End != std::string::npos) Problem.resize(End);
+		std::string Problem = FirstLine(Opened.error(), [this](std::string_view Other) { Host.Print(ModName, Other, true); });
 		return {Problem.empty() ? "it can't be shown" : std::move(Problem), false};
 	}
 
@@ -735,11 +953,24 @@ private:
 		return File;
 	}
 
+	[[noreturn]] static void RaiseRequire(lua_State *L, std::string_view Problem)
+	{
+		luaL_where(L, 1);
+		Raise(L, std::format("{}require: {}", lua_tostring(L, -1), Problem));
+	}
+
 	// The mods' require("name"): the value of name.luau, which runs once.
-	static int Require(lua_State *L)
+	static int Require(lua_State *L) { return RequireFile(L, *static_cast<TMod *>(lua_tolightuserdata(L, lua_upvalueindex(1)))); }
+	// The modules': a file of the one whose file asks.
+	static int RequireInSet(lua_State *L)
+	{
+		const TModuleSet::TMember *Its = static_cast<TModuleSet *>(lua_tolightuserdata(L, lua_upvalueindex(1)))->Asking(L);
+		if (Its == nullptr) RaiseRequire(L, NoAsker);
+		return RequireFile(L, static_cast<TMod &>(*Its->Context));
+	}
+	static int RequireFile(lua_State *L, TMod &Mod)
 	{
 		lua_callbacks(L)->interrupt(L, -1); // asks for the time, which reading a file takes
-		auto &Mod = *static_cast<TMod *>(lua_tolightuserdata(L, lua_upvalueindex(1)));
 		TFile File;
 		if (lua_type(L, 1) == LUA_TSTRING) {
 			std::size_t Size = 0;
@@ -752,10 +983,7 @@ private:
 		} else {
 			File.Problem = "name must be a string";
 		}
-		if (!File.Problem.empty()) {
-			luaL_where(L, 1);
-			Raise(L, std::string(lua_tostring(L, -1)) + "require: " + File.Problem);
-		}
+		if (!File.Problem.empty()) RaiseRequire(L, File.Problem);
 		if (File.Value) {
 			lua_getref(L, *File.Value);
 			return 1;
@@ -763,7 +991,7 @@ private:
 		std::optional<TError> Error;
 		{
 			const TLoading Entry(Mod.Loading, {File.Name, File.Key, {}, {}, {}});
-			Error = Mod.Machine.Require(L, File.Name, File.Source);
+			Error = Mod.Machine.Require(L, Mod.FileName(File.Name), File.Source);
 		}
 		if (Error) Raise(L, Error->Text);
 		Mod.Modules.emplace(File.Key, lua_ref(L, -1));
@@ -791,20 +1019,32 @@ private:
 	std::map<std::string, int> Modules; // the values of the files that ran, as references
 	std::vector<TFile> Loading;         // each required by the one before it
 
+	std::unique_ptr<TMachine> Alone; // a mod's
+
 public:
-	TMachine Machine; // the last: it goes before what its functions use
+	const std::shared_ptr<TModuleSet> Set; // a module's
+	TMachine &Machine;                     // the last, with the two before it: it goes before what its functions use
 };
 
 // Marks the mod whose code runs.
 class THost::TCalling {
 public:
-	TCalling(TMod *&InPlace, TMod &Mod) : Place(InPlace) { Place = &Mod; }
-	~TCalling() { Place = nullptr; }
+	TCalling(TMod *&InPlace, TMod &Mod) : Place(InPlace), Set(Mod.Set.get())
+	{
+		Place = &Mod;
+		if (Set != nullptr) Set->Running = &Mod;
+	}
+	~TCalling()
+	{
+		Place = nullptr;
+		if (Set != nullptr) Set->Running = nullptr;
+	}
 	TCalling(const TCalling &) = delete;
 	TCalling &operator=(const TCalling &) = delete;
 
 private:
 	TMod *&Place;
+	TModuleSet *Set;
 };
 
 // ---- The state in one pass ----
@@ -838,8 +1078,8 @@ private:
 
 // ---- From outside ----
 
-THost::THost(IModGame &InGame, IModWindows &InWindows, TDeepStack InDeepStack, THostFolders InFolders, THostSettings &InSettings)
-	: Game(InGame), Windows(InWindows), DeepStack(InDeepStack), Folders(std::move(InFolders)), Settings(InSettings)
+THost::THost(IModGame &InGame, IModWindows &InWindows, TDeepStack InDeepStack, THostFolders InFolders, THostSettings &InSettings, TModuleParts InParts)
+	: Game(InGame), Windows(InWindows), DeepStack(InDeepStack), Folders(std::move(InFolders)), Settings(InSettings), Parts(std::move(InParts))
 {
 }
 
@@ -847,7 +1087,8 @@ THost::~THost()
 {
 	// The program ends in the middle of a mod's call: its machine is in use further up.
 	if (Calling == nullptr) return;
-	for (std::unique_ptr<TMod> &Mod : Mods) static_cast<void>(Mod.release());
+	for (auto *All : {&Mods, &Newcomers})
+		for (std::unique_ptr<TMod> &Mod : *All) static_cast<void>(Mod.release()); // a set lives as long as its modules
 }
 
 // Everything that changes the mods goes through here, so that nothing happens while something else is halfway.
@@ -864,6 +1105,7 @@ void THost::Run(TJob Job)
 	Busy = false;
 	if (Abandoned) return;
 	std::erase_if(Presses, [](const TPress &Press) { return Press.Mod->IsOver; });
+	std::erase_if(ScreenEvents, [](const TScreenEvent &Event) { return Event.Mod->IsOver; });
 	std::erase_if(Mods, [](const std::unique_ptr<TMod> &Mod) { return Mod->IsOver; });
 }
 
@@ -876,6 +1118,16 @@ void THost::Stop() { Ask(TRequest::TKind::Stop, {}); }
 void THost::SetOn(const std::string &Id, bool On) { Ask(On ? TRequest::TKind::On : TRequest::TKind::Off, Id); }
 void THost::Reload(const std::string &Id) { Ask(TRequest::TKind::Reload, Id); }
 void THost::ShowWindows(const std::string &Id) { Ask(TRequest::TKind::ShowWindows, Id); }
+void THost::Restore(const std::string &Id) { Ask(TRequest::TKind::Restore, Id); }
+
+void THost::Close() noexcept
+{
+	try {
+		Ask(TRequest::TKind::Close, {});
+	} catch (...) {
+		// No memory for the request: they end with the host.
+	}
+}
 
 void THost::Abandon() noexcept
 {
@@ -893,7 +1145,7 @@ bool THost::TakeKey(int Code, bool Repeat)
 	if (Mods.empty()) return false;
 	try {
 		for (const std::unique_ptr<TMod> &Mod : Mods) {
-			if (Mod->IsOver) continue;
+			if (Mod->IsOver || !Mod->IsInside()) continue;
 			const TMod::THandler *Handler = Mod->FindKey(Code);
 			if (Handler == nullptr) continue;
 			// The player may have given the key a hotkey since.
@@ -938,7 +1190,7 @@ void THost::ServerText(int Mode, const char *Text)
 // Lines that come before the mods start wait for them.
 void THost::QueueLine(const TApiEntry &Event, TPush Push)
 {
-	if (Session == TSession::Inside && Starting.empty() && std::ranges::none_of(Mods, [&Event](const std::unique_ptr<TMod> &Mod) { return Mod->Watches(Event); })) return;
+	if (Session == TSession::Inside && !ModsWait && Starting.empty() && std::ranges::none_of(Mods, [&Event](const std::unique_ptr<TMod> &Mod) { return Mod->Watches(Event); })) return;
 	if (Lines.size() < MaxLines) {
 		Lines.push_back({&Event, std::move(Push)});
 	} else if (!ToldOfLines) {
@@ -954,8 +1206,9 @@ std::vector<TModInfo> THost::List()
 		const std::vector<std::string> Entries = Settings.Mods();
 		std::vector<const TMod *> Unlisted;
 		for (const std::unique_ptr<TMod> &Mod : Mods)
-			if (!Mod->IsOver) Unlisted.push_back(Mod.get());
+			if (!Mod->IsOver && !Mod->IsModule()) Unlisted.push_back(Mod.get());
 		std::vector<TModInfo> Result;
+		DescribeModules(Result);
 		for (const TPackage &Package : FindPackages(Folders.Mods)) {
 			// By the folder, too: mod.json may have been damaged since.
 			const auto Is = [&Package](const TMod *Mod) { return Mod->Package.Folder == Package.Folder || (Package.Problem.empty() && Mod->Package.Id == Package.Id); };
@@ -1004,8 +1257,7 @@ TModInfo THost::Describe(const TPackage &Found, const TMod *Running, const std::
 	Info.On = Running != nullptr || (Entry != nullptr && Info.NewPermissions.empty());
 	if (Running != nullptr) {
 		Info.HasClosedWindows = std::ranges::any_of(Running->Windows, &TMod::CanShow);
-		for (const TMod::THandler &Handler : Running->Handlers)
-			if (Handler.Event == nullptr) Info.Keys += std::format("{}{} {}", Info.Keys.empty() ? "" : "\n", KeyText(Handler.Key), Local(Handler.Label));
+		Info.Keys = KeysOf(*Running);
 		if (!IsFine)
 			Info.State = Local(std::format("runs, but can't start again: {}", Found.Problem));
 		else if (!Info.NewPermissions.empty())
@@ -1029,6 +1281,37 @@ TModInfo THost::Describe(const TPackage &Found, const TMod *Running, const std::
 	else
 		Info.State = "starts at the next login"; // its files were missing at this one
 	return Info;
+}
+
+// A line for each.
+std::string THost::KeysOf(const TMod &Mod)
+{
+	std::string Keys;
+	for (const TMod::THandler &Handler : Mod.Handlers)
+		if (Handler.Event == nullptr) Keys += std::format("{}{} {}", Keys.empty() ? "" : "\n", KeyText(Handler.Key), text::Utf8ToCp1252(Handler.Label));
+	return Keys;
+}
+
+void THost::DescribeModules(std::vector<TModInfo> &Out) const
+{
+	if (Shelf == nullptr) return;
+	for (const TModuleShelf::TShown &Its : Shelf->List()) {
+		TModInfo Info;
+		Info.Id = Its.Package.Id;
+		Info.Name = text::Utf8ToCp1252(Its.Package.Name);
+		Info.Author = text::Utf8ToCp1252(Its.Package.Author);
+		Info.Version = text::Utf8ToCp1252(Its.Package.Version);
+		Info.State = text::Utf8ToCp1252(Its.State);
+		Info.On = Its.IsOn;
+		Info.CanTurnOn = Its.Package.Problem.empty();
+		Info.IsModule = true;
+		Info.CanRestore = Its.CanRestore;
+		if (const TMod *Running = Find(Info.Id); Running != nullptr) {
+			Info.HasClosedWindows = std::ranges::any_of(Running->Windows, &TMod::CanShow);
+			Info.Keys = KeysOf(*Running);
+		}
+		Out.push_back(std::move(Info));
+	}
 }
 
 // ---- Requests ----
@@ -1066,10 +1349,18 @@ void THost::Fulfil(const TRequest &Request)
 {
 	if (Request.Kind == TRequest::TKind::Stop) {
 		Session = TSession::Left;
+		LeaveGame();
 		End(true);
 		// The client may be about to close: no later pass tries again.
 		for (TKept &Kept : Unsaved) Save(Kept, 1);
 		std::erase_if(Unsaved, [](const TKept &Kept) { return !Kept.Values.IsChanged(); });
+		return;
+	}
+	if (Request.Kind == TRequest::TKind::Close) {
+		Session = TSession::Left;
+		LeaveGame();
+		EndModules();
+		IsClosed = true;
 		return;
 	}
 	const std::string &Id = Request.Id;
@@ -1078,6 +1369,7 @@ void THost::Fulfil(const TRequest &Request)
 		if (Running != nullptr) Running->ShowWindows();
 		return;
 	}
+	if (Request.Kind == TRequest::TKind::Restore || Id.starts_with('@')) return FulfilForModule(Request);
 	const bool IsOff = Request.Kind == TRequest::TKind::Off;
 	Watched.erase(Id); // Start looks at the files anew
 	if (IsOff) {
@@ -1146,55 +1438,110 @@ void THost::Pass()
 {
 	FulfilRequests(); // from a print of the last pass
 	SaveUnsaved();
-	const bool IsInGame = Game.InGame();
-	if (!IsInGame || !Settings.Allowed()) {
-		Session = TSession::Outside;
-		End(!IsInGame);
+	PrepareModules();
+	if (!Abandoned) FollowGame();
+	if (Abandoned) return;
+	// Outside there are only the modules, which have their timers and windows there, too.
+	const bool IsInside = Session == TSession::Inside;
+	if (IsInside && HaveModsBegun) {
+		LookForChanges();
+		if (!Starting.empty()) StartMods();
+	}
+	if (Mods.empty()) {
+		if (IsInside && Starting.empty()) Lines.clear();
 		return;
+	}
+	for (const std::unique_ptr<TMod> &Mod : Mods) Mod->PassSpent = 0;
+	AllLeft = NoLimit;
+	const double PagesMs = CountPages();
+	const bool HaveAllStarted = Starting.empty();                    // else the lines wait for the others
+	const auto HasLeft = [&] { return IsInside && !Game.InGame(); }; // an action ended the game: its values are none
+	if (!Presses.empty()) {
+		DeliverPresses();
+		if (HasLeft()) return;
+	}
+	TakeWindowEvents();
+	if (!WindowEvents.empty()) {
+		DeliverWindowEvents();
+		if (HasLeft()) return;
+	}
+	TakeScreenEvents();
+	if (!ScreenEvents.empty()) {
+		DeliverScreenEvents();
+		if (HasLeft()) return;
+	}
+	if (!Lines.empty() && HaveAllStarted && IsInside) DeliverLines();
+	TSight Sight(Game);
+	const double Now = Game.Milliseconds();
+	const auto Modules = static_cast<std::size_t>(std::ranges::count_if(Mods, &TMod::IsModule, [](const std::unique_ptr<TMod> &Mod) -> const TMod & { return *Mod; }));
+	const auto Workers = std::ranges::count_if(Mods, [](const std::unique_ptr<TMod> &Mod) { return !Mod->IsModule() || Mod->HasWork(); });
+	if (Workers > 1) AllLeft = (std::max)(AllPassMs - PagesMs, LeastPassMs);
+	const auto Visit = [&](TMod &Mod) {
+		DeliverEvents(Mod);
+		// Only once it knows all that happened before: a slow mod gets the later changes put together.
+		if (Mod.Pending.empty() && MayCall(Mod) && IsInside && Mod.IsInside()) {
+			FindChanges(Mod, Sight);
+			DeliverEvents(Mod);
+		}
+		RunTimers(Mod, Now);
+	};
+	// The modules before the mods. Where the time isn't enough for all, they take turns in being the first.
+	const std::size_t First = FirstMod;
+	for (std::size_t Index = 0; Index < Modules; ++Index) Visit(*Mods[(First + Index) % Modules]);
+	const std::size_t Others = Mods.size() - Modules;
+	for (std::size_t Index = 0; Index < Others; ++Index) Visit(*Mods[Modules + (First + Index) % Others]);
+	if (AllLeft <= 0) FirstMod = First + 1;
+	if (Abandoned) return;
+	UpdateScreen();
+	SaveOne(Now);
+}
+
+// Notices what the client says of the game: that it has begun, is over, or is another one.
+void THost::FollowGame()
+{
+	const bool IsInGame = Game.InGame();
+	if (!IsInGame || (Session == TSession::Inside && IsOtherLogin())) {
+		Session = TSession::Outside;
+		LeaveGame();
+		End(true);
+		if (!IsInGame) return;
 	}
 	if (Session != TSession::Inside) {
 		const bool IsReady = Game.Ready();
 		if (Session == TSession::Left && !IsReady) Session = TSession::Outside;
 		if (Session == TSession::Left || !IsReady) return;
+		Session = TSession::Inside;
+		ModsWait = true;
+		CharacterFile.clear();
+		ToldOfLines = ToldOfGame = false;
+	}
+	EnterGame();
+	if (Abandoned || Session != TSession::Inside) return;
+	if (!Settings.Allowed()) {
+		End(false);
+		ModsWait = false;
+	} else if (!HaveModsBegun) {
 		Begin();
 	}
-	LookForChanges();
-	if (!Starting.empty()) StartMods();
-	if (Mods.empty()) {
-		if (Starting.empty()) Lines.clear();
-		return;
-	}
-	for (const std::unique_ptr<TMod> &Mod : Mods) Mod->PassStart = Mod->Machine.SpentMs();
-	AllLeft = NoLimit;
-	const double PagesMs = CountPages();
-	const bool HaveAllStarted = Starting.empty(); // else the lines wait for the others
-	if (!Presses.empty()) {
-		DeliverPresses();
-		if (!Game.InGame()) return; // the action ended the game: its values are none
-	}
-	TakeWindowEvents();
-	if (!WindowEvents.empty()) {
-		DeliverWindowEvents();
-		if (!Game.InGame()) return;
-	}
-	if (!Lines.empty() && HaveAllStarted) DeliverLines();
-	TSight Sight(Game);
-	const double Now = Game.Milliseconds();
-	if (Mods.size() > 1) AllLeft = (std::max)(AllPassMs - PagesMs, LeastPassMs);
-	const std::size_t First = FirstMod % Mods.size();
-	for (std::size_t Index = 0; Index < Mods.size(); ++Index) {
-		TMod &Mod = *Mods[(First + Index) % Mods.size()];
-		DeliverEvents(Mod);
-		// Only once it knows all that happened before: a slow mod gets the later changes put together.
-		if (Mod.Pending.empty() && MayCall(Mod)) {
-			FindChanges(Mod, Sight);
-			DeliverEvents(Mod);
-		}
-		RunTimers(Mod, Now);
-	}
-	// Where the time isn't enough for all, they take turns in being the first.
-	if (AllLeft <= 0) FirstMod = First + 1;
-	if (!Abandoned) SaveOne(Now);
+}
+
+// Without a logout that anybody told of.
+bool THost::IsOtherLogin()
+{
+	if (!Game.Ready()) return true;
+	if (Set == nullptr || CharacterFile.empty()) return false;
+	const TPlayerView Now = Game.Player();
+	return Now.Id != Login.Id || (!Now.Name.empty() && Now.Name != Login.Name) || Game.World() != Login.World;
+}
+
+// Of whom the values are that are kept from now on. Early, since at the end the game may have forgotten the names.
+void THost::NoteLogin()
+{
+	if (!CharacterFile.empty()) return;
+	const TPlayerView Now = Game.Player();
+	TLogin Its{Now.Id, Now.Name, Game.World()};
+	CharacterFile = CharacterValuesFile(Its.World, Its.Name);
+	Login = std::move(Its);
 }
 
 void THost::Begin()
@@ -1203,11 +1550,10 @@ void THost::Begin()
 	std::deque<std::string> Ids;
 	for (const std::string &Entry : Settings.Mods())
 		if (const std::string_view Id = IdOf(Entry); !Id.empty() && std::ranges::find(Ids, Id) == Ids.end()) Ids.emplace_back(Id);
-	Session = TSession::Inside;
+	HaveModsBegun = true;
+	ModsWait = false;
 	Starting = std::move(Ids);
 	Reasons.clear();
-	CharacterFile.clear();
-	ToldOfLines = ToldOfGame = false;
 	Watched.clear();
 }
 
@@ -1215,16 +1561,20 @@ void THost::Begin()
 void THost::End(bool Tell)
 {
 	AllLeft = NoLimit;
+	HaveModsBegun = false;
 	Starting.clear();
-	Presses.clear();
-	WindowEvents.clear();
-	Lines.clear();
+	if (Session != TSession::Inside) { // else they are the modules'
+		Presses.clear();
+		WindowEvents.clear();
+		Lines.clear();
+	}
 	for (const std::unique_ptr<TMod> &Mod : Mods) {
-		if (Mod->IsLeaving) continue; // this End was asked for by its handler
+		if (Mod->IsModule()) continue; // LeaveGame has them
+		if (Mod->IsLeaving) continue;  // this End was asked for by its handler
 		Mod->IsLeaving = true;
 		try {
 			if (Tell && !Mod->IsOver && Mod->Watches(Events().Leave)) {
-				Mod->PassStart = Mod->Machine.SpentMs();
+				Mod->PassSpent = 0;
 				Mod->Pending.clear();
 				Mod->Queue(Events().Leave, [](lua_State *) { return 0; });
 				DeliverEvents(*Mod);
@@ -1243,15 +1593,20 @@ void THost::Finish(TMod &Mod)
 {
 	if (std::exchange(Mod.IsOver, true)) return;
 	Windows.CloseAll(Mod.Package.Id);
-	for (TKept *Kept : {&Mod.Own, &Mod.Shared}) {
-		// Where another file waits already, the trouble is not a short one: the client doesn't stand still for each.
-		Save(*Kept, Unsaved.empty() ? LastTries : 1);
-		if (!Kept->Values.IsChanged()) continue;
-		try {
-			Unsaved.push_back(std::move(*Kept));
-		} catch (...) {
-			// No memory for it. The player was told that it isn't saved.
-		}
+	Keep(Mod.Own);
+	Keep(Mod.Shared);
+}
+
+// The last save of the one that has them.
+void THost::Keep(TKept &Kept)
+{
+	// Where another file waits already, the trouble is not a short one: the client doesn't stand still for each.
+	Save(Kept, Unsaved.empty() ? LastTries : 1);
+	if (!Kept.Values.IsChanged()) return;
+	try {
+		Unsaved.push_back(std::move(Kept));
+	} catch (...) {
+		// No memory for it. The player was told that it isn't saved.
 	}
 }
 
@@ -1313,7 +1668,7 @@ void THost::LookForChanges()
 	NextLook = Now + LookMs; // also when the look fails
 	// Developer mode may have been switched on meanwhile.
 	for (const std::unique_ptr<TMod> &Mod : Mods)
-		if (!Mod->IsOver) Watch(Mod->Package.Id, Mod->Package.Folder, Mod->Package.Name);
+		if (!Mod->IsOver && !Mod->IsModule()) Watch(Mod->Package.Id, Mod->Package.Folder, Mod->Package.Name);
 	for (const auto &[Id, Reason] : Reasons)
 		if (Reason.IsError) Watch(Id, Folders.Mods / Id, Id);
 	struct TChange {
@@ -1325,8 +1680,7 @@ void THost::LookForChanges()
 	for (const auto &[Id, Mod] : Watched) {
 		std::optional<std::vector<TStamp>> Files = StampsOf(Mod.Folder);
 		if (!Files || *Files == Mod.Files) continue;
-		const auto Rest = [](const std::vector<TStamp> &All) { return All | std::views::filter([](const TStamp &Stamp) { return !IsStyleFile(Stamp.File); }); };
-		const bool IsStyle = std::ranges::equal(Rest(*Files), Rest(Mod.Files));
+		const bool IsStyle = IsStyleChange(*Files, Mod.Files);
 		Changed.push_back({Id, {Mod.Folder, Mod.Name, std::move(*Files)}, IsStyle});
 	}
 	// Folders with thousands of files take long.
@@ -1350,34 +1704,6 @@ void THost::Watch(const std::string &Id, const fs::path &Folder, const std::stri
 {
 	if (Watched.contains(Id)) return;
 	if (std::optional<std::vector<TStamp>> Files = StampsOf(Folder)) Watched.emplace(Id, TWatched{Folder, Name, std::move(*Files)});
-}
-
-// The files that make the mod what it is, sorted. Nothing when they can't be told, for example while the folder is away.
-std::optional<std::vector<THost::TStamp>> THost::StampsOf(const fs::path &Folder)
-{
-	std::vector<TStamp> Stamps;
-	std::size_t Entries = 0;
-	std::error_code Error;
-	for (fs::recursive_directory_iterator Entry(Folder, Error), End; !Error && Entry != End; Entry.increment(Error)) {
-		if (++Entries > MaxWatchedEntries) return std::nullopt;
-		const fs::file_status Status = Entry->symlink_status(Error);
-		if (Error) break;
-		// A link that a mod may use leads to a file in the same folder.
-		if (IsLink(Entry->path(), Status)) {
-			Entry.disable_recursion_pending();
-			continue;
-		}
-		const bool Counts = Entry->path().extension() == ".luau" || Entry->path().extension() == ".rml" || IsStyleFile(Entry->path()) || Entry->path().filename() == "mod.json";
-		if (!Counts || !fs::is_regular_file(Status)) continue;
-		TStamp Stamp{Entry->path(), Entry->file_size(Error), {}};
-		if (Error) break;
-		Stamp.Changed = Entry->last_write_time(Error);
-		if (Error) break;
-		Stamps.push_back(std::move(Stamp));
-	}
-	if (Error) return std::nullopt;
-	std::ranges::sort(Stamps, {}, &TStamp::File);
-	return Stamps;
 }
 
 void THost::StartMods()
@@ -1415,10 +1741,9 @@ void THost::Start(const std::string &Id, const std::vector<TPackage> &Packages, 
 		Print(Package->Name, "is off until you agree to what it may do now (options, Mods)", false);
 		return;
 	}
-	if (Problem.empty() && CharacterFile.empty()) {
-		// Now, since at the end the game may have forgotten them.
+	if (Problem.empty()) {
 		try {
-			CharacterFile = CharacterValuesFile(Game.World(), Game.Player().Name);
+			NoteLogin();
 		} catch (...) {
 			Problem = CaughtText();
 		}
@@ -1448,6 +1773,13 @@ void THost::Start(const std::string &Id, const std::vector<TPackage> &Packages, 
 
 void THost::SwitchOff(TMod &Mod, std::string_view Reason)
 {
+	if (Mod.IsModule()) {
+		// The next pass makes a new set. One fault at a time: another module makes its mistake again.
+		if (Fault || Mod.IsTolerated) return;
+		Fault = TModuleFault{{}, Mod.PlainId(), std::string(Reason), {}, false};
+		Mod.IsStopped = true;
+		return;
+	}
 	Finish(Mod);
 	std::string Text = std::format("switched off: {}", Reason);
 	Print(Mod.ModName, Text, true);
@@ -1458,50 +1790,65 @@ void THost::SwitchOff(TMod &Mod, std::string_view Reason)
 
 bool THost::MayCall(const TMod &Mod) const
 {
-	return !Mod.IsOver && !Abandoned && AllLeft > 0 && Mod.Machine.SpentMs() - Mod.PassStart < PassMs;
+	return !Mod.IsOver && !Mod.IsStopped && !Abandoned && AllLeft > 0 && Mod.PassSpent < PassMs;
+}
+
+// The mod's code runs, and nothing else happens: errors are the caller's.
+std::optional<TError> THost::Invoke(TMod &Mod, int Handler, const TPush &Push)
+{
+	Mod.Refresh();
+	Mod.GameRefusal.clear();
+	const double Before = Mod.Machine.SpentMs();
+	Mod.Machine.TellStack(IsDeveloper);
+	std::optional<TError> Error;
+	{
+		const TCalling Scope(Calling, Mod);
+		try {
+			Error = Mod.Machine.Call(Handler, Push);
+		} catch (...) {
+			Error = TError{CaughtText(), {}};
+		}
+	}
+	if (Abandoned) return Error;
+	if (Mod.Set == nullptr) {
+		Mod.Release();
+	} else {
+		const bool HasRemoved = std::exchange(Mod.Set->HasRemoved, false);
+		for (const TModuleSet::TMember &Member : Mod.Set->Members) { // it may have ended another's handlers
+			TMod &Its = static_cast<TMod &>(*Member.Context);
+			if (HasRemoved) Its.SweepNodes();
+			Its.Release();
+		}
+	}
+	const double Spent = Mod.Machine.SpentMs() - Before;
+	Mod.PassSpent += Spent;
+	AllLeft -= Spent;
+	return Error;
 }
 
 // The caller finds its place again afterwards: the call may have changed the mod's handlers, or ended all mods. A press that
 // several calls share says in IsUsed whether one of them used it.
 void THost::Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress, bool *IsUsed)
 {
-	Mod.Refresh();
-	Mod.GameRefusal.clear();
 	Mod.Press = !IsPress ? TMod::TPressState::None : IsUsed != nullptr && *IsUsed ? TMod::TPressState::Used
 																				  : TMod::TPressState::Fresh;
-	const double Before = Mod.Machine.SpentMs();
-	Mod.Machine.TellStack(IsDeveloper);
-	std::string Problem;
-	std::vector<std::string> Stack;
-	{
-		const TCalling Scope(Calling, Mod);
-		try {
-			if (std::optional<TError> Error = Mod.Machine.Call(Handler, Push)) {
-				Problem = std::move(Error->Text);
-				Stack = std::move(Error->Stack);
-			}
-		} catch (...) {
-			Problem = CaughtText();
-		}
-	}
+	const double Before = Mod.PassSpent;
+	const std::optional<TError> Error = Invoke(Mod, Handler, Push);
 	if (Abandoned) return;
 	if (IsUsed != nullptr) *IsUsed = Mod.Press == TMod::TPressState::Used;
 	Mod.Press = TMod::TPressState::None;
-	Mod.Release();
-	if (Problem.empty()) {
+	if (!Error) {
 		Mod.ErrorsInARow = 0;
-	} else if (!Mod.GameRefusal.empty() && Problem.ends_with(Mod.GameRefusal)) {
-		Print(Mod.ModName, Problem, false);
-	} else {
+	} else if (!Mod.GameRefusal.empty() && Error->Text.ends_with(Mod.GameRefusal)) {
+		Print(Mod.ModName, Error->Text, false);
+	} else if (!Mod.IsTolerated) {
 		++Mod.ErrorsInARow;
-		PrintError(Mod.ModName, Problem, Stack);
+		PrintError(Mod.ModName, Error->Text, Error->Stack);
 	}
-	const double Spent = Mod.Machine.SpentMs() - Before;
 	const double Now = Game.Milliseconds();
-	AllLeft -= Spent;
-	Mod.Workload.Add(Now, Spent);
+	Mod.Workload.Add(Now, Mod.PassSpent - Before);
 	if (Mod.ErrorsInARow >= MaxErrorsInARow)
-		SwitchOff(Mod, "ten errors in a row");
+		SwitchOff(Mod, Mod.IsModule() && Error ? std::string_view(Error->Text) : "ten errors in a row");
 	else
 		Limit(Mod, Now);
 	FulfilRequests();
@@ -1519,14 +1866,15 @@ void THost::Limit(TMod &Mod, double Now)
 void THost::LimitAll(double Now)
 {
 	double Sum = 0;
-	double Most = 0;
 	TMod *Largest = nullptr;
+	std::pair Most(false, 0.0); // a mod goes before any module
 	for (const std::unique_ptr<TMod> &Mod : Mods) {
-		if (Mod->IsOver) continue;
+		if (Mod->IsOver || Mod->IsStopped) continue;
 		const double Work = Mod->Workload.Sum(Now);
 		Sum += Work;
-		if (Work <= Most) continue;
-		Most = Work;
+		const std::pair Its(!Mod->IsModule(), Work);
+		if (Work <= 0 || Mod->IsTolerated || Its <= Most) continue;
+		Most = Its;
 		Largest = Mod.get();
 	}
 	if (Largest != nullptr && Sum > AllWindowMs) SwitchOff(*Largest, "all mods together take more than half of the client's time, and this one the most of it");
@@ -1583,7 +1931,7 @@ void THost::DeliverWindowEvents()
 {
 	std::vector<const TMod *> Waiting;
 	for (std::size_t Index = 0; Index < WindowEvents.size();) {
-		if (!Game.InGame()) {
+		if (Session == TSession::Inside && !Game.InGame()) {
 			WindowEvents.clear();
 			return;
 		}
@@ -1697,6 +2045,400 @@ void THost::RunTimers(TMod &Mod, double Now)
 	}
 }
 
+// ---- The client's modules ----
+
+// The first set, and a new one where the files, the player's choice or the version have changed, or where the running one
+// failed. Never while code of a module runs.
+void THost::PrepareModules()
+{
+	if (!Parts.MakeScreen || IsClosed) return;
+	const double Now = Game.Milliseconds();
+	try {
+		IsDeveloper = Settings.Developer();
+		if (Shelf == nullptr) {
+			auto Made = std::make_unique<TModuleShelf>(Folders.Modules, Parts.Own);
+			Made->Open(Settings.OwnModulesOnly());
+			Shelf = std::move(Made);
+			Wish = TModuleShelf::TWhy::Asked;
+		} else if (Now >= NextModuleLook) {
+			LookAtModules();
+		}
+		if (Fault) {
+			Wish = TModuleShelf::TWhy::Failed;
+		} else if (!Wish && Game.Version() != ModulesVersion) {
+			Wish = TModuleShelf::TWhy::Asked;
+		}
+		if (!Wish || Now < NextStart) return;
+		StartModules(*Wish);
+		if (Abandoned) return;
+		Wish.reset();
+		Fault.reset();
+	} catch (...) {
+		// No memory, or the game or Patella.ini can't be read. What runs goes on.
+		DropNewcomers();
+		NextStart = Now + RetryMs;
+	}
+	FulfilRequests(); // of the new set's handlers
+}
+
+void THost::LookAtModules()
+{
+	const double Now = Game.Milliseconds();
+	NextModuleLook = Now + LookMs; // also when the look fails
+	const TModuleShelf::TNews News = Shelf->Look();
+	const double Ended = Game.Milliseconds();
+	NextModuleLook = (std::max)(NextModuleLook, Ended + LookShare * (Ended - Now));
+	if (News == TModuleShelf::TNews::Files) Wish = TModuleShelf::TWhy::Saved;
+	if (News != TModuleShelf::TNews::Styles || Wish || Set == nullptr) return;
+	std::vector<TModuleShelf::TLine> Told;
+	Shelf->Restyled(Set->Screen->Restyle(), Told);
+	Tell(Told);
+}
+
+void THost::StartModules(TModuleShelf::TWhy Why)
+{
+	Shelf->SetOff(Settings.ModulesOff());
+	if (Session == TSession::Inside) NoteLogin();
+	ModulesVersion = Game.Version();
+	const bool HasRunning = Set != nullptr && Why != TModuleShelf::TWhy::Failed;
+	Shelf->Begin(Why);
+	if (Why == TModuleShelf::TWhy::Failed && Shelf->HasNewer()) { // the player may have mended it already
+		Why = TModuleShelf::TWhy::Saved;
+		Shelf->Begin(Why);
+	}
+	std::vector<TModuleShelf::TLine> Told;
+	try {
+		if (Why == TModuleShelf::TWhy::Failed && !RepairModules(*Fault, Told)) return Tell(Told);
+		while (true) {
+			TModulePlan Plan = Shelf->Plan();
+			const std::optional<TModuleFault> Wrong = Plan.Fault ? Plan.Fault : TryModules(Plan);
+			if (Abandoned) return;
+			if (!Wrong) {
+				TakeOver(std::move(Plan));
+				return Tell(Told);
+			}
+			if (Wrong->IsNoMemory) throw std::bad_alloc();
+			const TModuleShelf::TAnswer Answer = Shelf->Blame(*Wrong, Plan, HasRunning, Told);
+			if (Answer == TModuleShelf::TAnswer::Again) {
+				DropNewcomers();
+				continue;
+			}
+			// The old ones run on, or none. What the last ones showed may help to find the mistake.
+			std::vector<THeldLine> Its = std::move(Held);
+			DropNewcomers();
+			Held = std::move(Its);
+			ShowHeld();
+			if (Answer == TModuleShelf::TAnswer::Nothing) {
+				EndModules();
+				Told.push_back({"modules", std::format("no module runs: {}", Wrong->Text), Wrong->Stack});
+				Shelf->End(Told.back().Text);
+			}
+			return Tell(Told);
+		}
+	} catch (...) {
+		Shelf->Cancel();
+		throw;
+	}
+}
+
+// False: no new set is needed, or none is of use.
+bool THost::RepairModules(const TModuleFault &Its, std::vector<TModuleShelf::TLine> &Told)
+{
+	if (Shelf->Blame(Its, Shelf->Running(), false, Told) == TModuleShelf::TAnswer::Again) return true;
+	// The client's own.
+	if (!Its.Owner.empty()) {
+		if (Shelf->LeaveOut(Its.Owner, Its.Text, Told)) return true;
+		TMod *Mod = Find("@" + Its.Owner);
+		if (Mod == nullptr) return true;
+		std::string Note = std::format("runs with errors: {}", Its.Text.starts_with(Its.Owner + "/") ? Its.Text.substr(Its.Owner.size() + 1) : Its.Text);
+		Told.push_back({Its.Owner, Note, {}});
+		Shelf->SetNote(Its.Owner, std::move(Note));
+		Mod->IsTolerated = true;
+		Mod->IsStopped = false;
+		return false;
+	}
+	const double Now = Game.Milliseconds();
+	if (!LastRepair || Now - *LastRepair > RepairMs) {
+		LastRepair = Now;
+		Told.push_back({"modules", std::format("start again: {}", Its.Text), {}});
+		return true;
+	}
+	EndModules();
+	Told.push_back({"modules", std::format("no module runs: {}", Its.Text), {}});
+	Shelf->End(Told.back().Text);
+	return false;
+}
+
+// Starts the plan's modules beside those that run. Nothing: they are in Newcomers and may take over. Else what went wrong.
+std::optional<TModuleFault> THost::TryModules(const TModulePlan &Plan)
+{
+	if (Plan.Modules.empty()) return std::nullopt; // the player has removed all
+	std::string Owner;
+	const auto Failure = [&](std::string Text, std::vector<std::string> Stack = {}) {
+		// An error in Luau says where the file was asked for. What is wrong is in the file.
+		const std::string &Layout = NewSet == nullptr ? std::string() : NewSet->LayoutProblem;
+		if (!Layout.empty() && Text.contains(std::string_view(Layout).substr(0, 100))) Text = Layout;
+		return TModuleFault{{}, Owner, std::move(Text), std::move(Stack), false};
+	};
+	try {
+		std::expected<std::unique_ptr<ui::IScreen>, std::string> Screen = Parts.MakeScreen();
+		if (!Screen) return Failure(Screen.error());
+		NewSet = std::make_shared<TModuleSet>(DeepStack, std::move(*Screen), Plan);
+		TMod::Prepare(*NewSet);
+		for (std::size_t Index = 0; Index < Plan.Modules.size(); ++Index) {
+			Newcomers.push_back(std::make_unique<TMod>(*this, Plan.Modules[Index], NewSet));
+			NewSet->Members[Index].Context = Newcomers.back().get();
+		}
+		for (const std::unique_ptr<TMod> &Mod : Newcomers) {
+			Owner = Mod->PlainId();
+			TError Error;
+			{
+				const TCalling Scope(Calling, *Mod);
+				Error = Mod->Load();
+			}
+			if (Abandoned) return std::nullopt;
+			if (!Error.Text.empty()) return Failure(std::move(Error.Text), std::move(Error.Stack));
+		}
+		if (Session == TSession::Inside && Game.InGame() && !IsOtherLogin()) {
+			NewSet->IsInside = true;
+			for (const std::unique_ptr<TMod> &Mod : Newcomers) Mod->BeginGame();
+			for (const std::unique_ptr<TMod> &Mod : Newcomers) {
+				Owner = Mod->PlainId();
+				TMod::TPending Event{&Events().Enter, [](lua_State *) { return 0; }, 0, INT_MAX, false};
+				// One that takes too long for one pass goes on in the next.
+				while (const TMod::THandler *Handler = Mod->NextHandler(Event)) {
+					if (Mod->PassSpent >= PassMs) {
+						Mod->Pending.push_front(std::move(Event));
+						break;
+					}
+					Event.From = Handler->Number + 1;
+					const std::optional<TError> Error = Invoke(*Mod, Handler->Reference, Event.Push);
+					if (Abandoned) return std::nullopt;
+					if (Error) return Failure(Error->Text, Error->Stack);
+				}
+			}
+		}
+		Owner.clear();
+		for (int Times = 0; Times < FirstUpdates; ++Times)
+			if (std::string Problem = NewSet->Screen->Update(); !Problem.empty()) return Failure(std::move(Problem));
+		return std::nullopt;
+	} catch (const std::bad_alloc &) {
+		TModuleFault Its;
+		Its.IsNoMemory = true;
+		return Its;
+	} catch (...) {
+		return Failure(CaughtText());
+	}
+}
+
+void THost::DropNewcomers() noexcept
+{
+	Newcomers.clear();
+	NewSet.reset();
+	Held.clear();
+}
+
+void THost::ShowHeld()
+{
+	const std::vector<THeldLine> Its = std::exchange(Held, {});
+	for (const THeldLine &Line : Its) Tell(Line.Text, Line.IsError, Line.InChat);
+}
+
+// The newcomers' turn. First what can fail; from then on the old ones are over.
+void THost::TakeOver(TModulePlan Plan)
+{
+	Mods.reserve(Mods.size() + Newcomers.size());
+	Shelf->Accept(std::move(Plan));
+	for (const std::unique_ptr<TMod> &Mod : Newcomers) {
+		try {
+			Mod->TakeValues();
+		} catch (...) {
+			// No memory for the texts. The values are there.
+		}
+		Mod->PassSpent = 0;
+	}
+	EndModules();
+	Set = std::move(NewSet);
+	Mods.insert(Mods.begin(), std::make_move_iterator(Newcomers.begin()), std::make_move_iterator(Newcomers.end()));
+	Newcomers.clear();
+	if (Set != nullptr) Set->IsStarting = false;
+	ShowHeld();
+	for (const std::unique_ptr<TMod> &Mod : Mods)
+		if (Mod->Set != nullptr && Mod->Set == Set) Mod->OpenWanted();
+}
+
+std::size_t THost::Machines() const
+{
+	std::set<const TMachine *> Different; // the modules of a set have one together
+	for (const auto *All : {&Mods, &Newcomers})
+		for (const std::unique_ptr<TMod> &Mod : *All) Different.insert(&Mod->Machine);
+	return Different.size();
+}
+
+// Of all modules that run. Their machine and screen go at the end of the pass.
+void THost::EndModules()
+{
+	for (const std::unique_ptr<TMod> &Mod : Mods)
+		if (Mod->IsModule()) Finish(*Mod);
+	Set.reset();
+	Fault.reset();
+	ScreenEvents.clear();
+	LastClick.reset();
+}
+
+void THost::FulfilForModule(const TRequest &Request)
+{
+	if (Shelf == nullptr || IsClosed) return;
+	const std::string Id = Request.Id.substr(Request.Id.starts_with('@') ? 1 : 0);
+	try {
+		using enum TRequest::TKind;
+		if (Request.Kind == On || Request.Kind == Off) {
+			std::vector<std::string> Ids = Settings.ModulesOff();
+			const bool WasOff = std::erase(Ids, Id) > 0;
+			if (Request.Kind == Off) Ids.push_back(Id);
+			if (WasOff != (Request.Kind == Off)) Settings.SetModulesOff(Ids);
+			Shelf->Forgive(Id);
+		} else if (Request.Kind == Restore) {
+			if (const std::string Problem = Shelf->Restore(Id); !Problem.empty()) return Print(Id, Problem, true);
+		} else {
+			Shelf->ForgiveAll();
+		}
+		Wish = TModuleShelf::TWhy::Asked;
+		NextStart = 0;
+	} catch (...) {
+		const std::string Text = CaughtText();
+		Print("Mods", std::format("the choice for \"{}\" could not be saved or read: {}", Id, Text), true);
+	}
+}
+
+// Before anything else of the game reaches them.
+void THost::EnterGame()
+{
+	const std::shared_ptr<TModuleSet> Its = Set;
+	if (Its == nullptr || Its->IsInside) return;
+	const auto Read = [this](const auto &Job) {
+		try {
+			Job();
+			return true;
+		} catch (...) {
+			if (!std::exchange(ToldOfGame, true)) Print("Mods", std::format("the game could not be read: {}", CaughtText()), true);
+			return false;
+		}
+	};
+	if (!Read([this] { NoteLogin(); })) return; // the next pass tries again
+	Its->IsInside = true;
+	AllLeft = NoLimit;
+	for (const TModuleSet::TMember &Member : Its->Members) {
+		TMod &Mod = static_cast<TMod &>(*Member.Context);
+		(void)Read([&Mod] { Mod.BeginGame(); });
+		Mod.PassSpent = 0;
+		if (Mod.Watches(Events().Enter)) Mod.Queue(Events().Enter, [](lua_State *) { return 0; });
+	}
+	for (const TModuleSet::TMember &Member : Its->Members) {
+		if (Abandoned || !Its->IsInside) return; // a handler ended it
+		DeliverEvents(static_cast<TMod &>(*Member.Context));
+	}
+}
+
+void THost::LeaveGame()
+{
+	const std::shared_ptr<TModuleSet> Its = Set;
+	if (Its == nullptr || !Its->IsInside || std::exchange(Its->IsLeaving, true)) return;
+	AllLeft = NoLimit;
+	for (const TModuleSet::TMember &Member : Its->Members) {
+		TMod &Mod = static_cast<TMod &>(*Member.Context);
+		try {
+			Mod.PassSpent = 0;
+			std::erase_if(Mod.Pending, [](const TMod::TPending &Event) { return Event.Window == 0; });
+			Mod.PendingLines = 0;
+			if (Mod.Watches(Events().Leave)) Mod.Queue(Events().Leave, [](lua_State *) { return 0; });
+			DeliverEvents(Mod);
+		} catch (...) {
+			// The rest of its onLeave is lost.
+		}
+		if (Abandoned) return;
+	}
+	Its->IsInside = Its->IsLeaving = false;
+	for (const TModuleSet::TMember &Member : Its->Members) {
+		TMod &Mod = static_cast<TMod &>(*Member.Context);
+		try {
+			if (!Mod.IsOver) Mod.EndGame();
+		} catch (...) {
+			// No memory. Its values are saved by then, or wait.
+		}
+	}
+}
+
+void THost::TakeScreenEvents()
+{
+	if (Set == nullptr) return;
+	for (ui::TNodeEvent &Its : Set->Screen->TakeNodeEvents()) {
+		const auto Event = std::make_shared<const ui::TNodeEvent>(std::move(Its));
+		if (!Event->Action.IsPress || !Event->Action.IsSame || LastClick == nullptr) LastClick = std::make_shared<bool>(false);
+		const auto Add = [&](TMod &Mod, int Handler) {
+			if (ScreenEvents.size() < MaxScreenEvents) ScreenEvents.push_back({&Mod, Handler, Event, LastClick});
+		};
+		for (const TModuleSet::TMember &Member : Set->Members) {
+			TMod &Mod = static_cast<TMod &>(*Member.Context);
+			if (!Event->Action.Name.empty()) {
+				if (std::ranges::contains(Mod.Loads, Event->Node, &TMod::TLoaded::Node)) Add(Mod, 0);
+				continue;
+			}
+			for (const TMod::TNodeHandler &Handler : Mod.NodeHandlers)
+				if (Handler.Node == Event->Node && Handler.Kind == Event->Kind) Add(Mod, Handler.Number);
+		}
+	}
+}
+
+// Each module gets its own in their order, and waits for the next pass when it has worked enough in this one.
+void THost::DeliverScreenEvents()
+{
+	for (std::size_t Index = 0; Index < ScreenEvents.size();) {
+		if (Session == TSession::Inside && !Game.InGame()) return ScreenEvents.clear();
+		if (!MayCall(*ScreenEvents[Index].Mod)) {
+			++Index;
+			continue;
+		}
+		const TScreenEvent Its = std::move(ScreenEvents[Index]);
+		ScreenEvents.erase(ScreenEvents.begin() + static_cast<std::ptrdiff_t>(Index));
+		const std::optional<int> Function = Its.Mod->FunctionFor(Its); // it may be gone since
+		if (!Function) continue;
+		const ui::TNodeEvent &Event = *Its.Event;
+		const TPush Push = [&](lua_State *L) {
+			if (Its.Handler == 0) return PushArguments(L, Event.Action);
+			lua_createtable(L, 0, 3);
+			lua_pushinteger(L, Event.MouseX);
+			lua_rawsetfield(L, -2, "x");
+			lua_pushinteger(L, Event.MouseY);
+			lua_rawsetfield(L, -2, "y");
+			if (!Event.Action.Arguments.empty()) {
+				PushValue(L, Event.Action.Arguments.front());
+				lua_rawsetfield(L, -2, "value");
+			}
+			return 1;
+		};
+		const bool IsPress = Event.Action.IsPress;
+		Call(*Its.Mod, *Function, Push, IsPress, IsPress ? Its.IsUsed.get() : nullptr);
+	}
+}
+
+void THost::UpdateScreen()
+{
+	if (Set == nullptr) return;
+	std::string Problem = Set->Screen->Update();
+	for (const std::string &Message : Set->Screen->TakeMessages()) {
+		const std::string Id = Message.substr(0, (std::min)(Message.find('/'), Message.size()));
+		const TMod *Its = Find("@" + Id);
+		Print(Its == nullptr ? "modules" : Its->ModName, Message, true);
+	}
+	if (!Problem.empty() && !Fault) Fault = TModuleFault{{}, {}, std::move(Problem), {}, false};
+}
+
+void THost::Tell(const std::vector<TModuleShelf::TLine> &Its)
+{
+	for (const TModuleShelf::TLine &Line : Its) PrintError(Line.Module, Line.Text, Line.Stack);
+}
+
 // ---- Help ----
 
 THost::TMod *THost::Find(std::string_view Id) const
@@ -1729,7 +2471,23 @@ std::string THost::CaughtText() noexcept
 void THost::Print(std::string_view Name, std::string_view Text, bool IsError) noexcept
 {
 	try {
-		Game.Print(std::format("[{}] {}", Name, Text), IsError);
+		Tell(std::format("[{}] {}", Name, Text), IsError, false);
+	} catch (...) {
+		// No memory for it.
+	}
+}
+
+// What a starting set shows waits until it is known whether it takes over.
+void THost::Tell(std::string_view Text, bool IsError, bool InChat) noexcept
+{
+	try {
+		if (NewSet != nullptr) {
+			if (Held.size() < MaxHeld) Held.push_back({std::string(Text), IsError, InChat});
+		} else if (InChat) {
+			Game.ShowLine(Text);
+		} else {
+			Game.Print(Text, IsError);
+		}
 	} catch (...) {
 		// There is nobody to tell.
 	}

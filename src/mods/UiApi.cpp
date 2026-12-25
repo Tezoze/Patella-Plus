@@ -1,6 +1,7 @@
 #include "mods/UiApi.h"
 
 #include "mods/Json.h"
+#include "mods/ScreenApi.h"
 
 #include <lua.h>
 #include <lualib.h>
@@ -19,24 +20,14 @@
 
 namespace patella::mods {
 
-namespace {
+namespace script {
 
-using ui::TValue;
-
-constexpr std::size_t MaxValueBytes = std::size_t{1} << 20; // in all data of a mod
-constexpr std::size_t ValueBytes = 16;                      // what counts for each value besides its text
-constexpr int MaxSide = 2000;                               // of a window
-constexpr std::size_t MaxName = 40;
-constexpr std::size_t MaxQuoted = 60;
-constexpr int DataTag = 1; // of the userdata
-
-// Ends the running call when its time is over.
 void CheckTime(lua_State *L)
 {
 	lua_callbacks(L)->interrupt(L, -1);
 }
 
-[[noreturn]] void Raise(lua_State *L, const std::string &Text)
+void Raise(lua_State *L, const std::string &Text)
 {
 	lua_settop(L, 0);
 	luaL_where(L, 1);
@@ -57,6 +48,73 @@ std::string TypeAt(lua_State *L, int Index)
 	const std::string_view Type = luaL_typename(L, Index);
 	return Type == "nil" ? "nil" : std::format("a {}", Type);
 }
+
+TReferences::~TReferences()
+{
+	for (const auto &[Name, Reference] : Its) lua_unref(L, Reference);
+}
+
+void TReferences::Add(std::string Name, int Index)
+{
+	auto &Added = Its.emplace_back(std::move(Name), LUA_NOREF);
+	Added.second = lua_ref(L, Index);
+}
+
+void TReferences::AddAll(int Index)
+{
+	if (!lua_istable(L, Index)) return;
+	for (int Place = 0; (Place = lua_rawiter(L, Index, Place)) >= 0;) {
+		Add(std::string(TextAt(L, -2)), -1);
+		lua_pop(L, 2);
+	}
+	std::ranges::sort(Its);
+}
+
+// Upvalues: the context, the connection's number.
+static int CallStop(lua_State *L)
+{
+	CheckTime(L);
+	ContextOf(L).Disconnect(lua_tointeger(L, lua_upvalueindex(2)));
+	return 0;
+}
+
+// As in Api.cpp's PushConnection, all that takes the mod's memory comes first.
+int PushConnection(lua_State *L, TModContext &Owner, int Index, std::string_view Function, const std::function<std::expected<int, std::string>(int Handler)> &Connect)
+{
+	if (lua_isnone(L, Index)) Raise(L, std::format("{}: handler is missing", Function));
+	if (!lua_isfunction(L, Index)) Raise(L, std::format("{}: handler must be a function, not {}", Function, TypeAt(L, Index)));
+	TReferences Handler(L);
+	Handler.Add({}, Index);
+	lua_createtable(L, 0, 1);
+	lua_pushlightuserdata(L, ContextPointer(Owner.Place()));
+	lua_pushnil(L); // the number
+	lua_pushcclosure(L, CallStop, "stop", 2);
+	lua_pushvalue(L, -1);
+	lua_rawsetfield(L, -3, "stop");
+	const std::expected<int, std::string> Made = Connect(Handler.All().front().second);
+	if (!Made) Raise(L, std::format("{}: {}", Function, Made.error()));
+	Handler.Take();
+	lua_pushinteger(L, *Made);
+	lua_setupvalue(L, -2, 2);
+	lua_pop(L, 1);
+	lua_setreadonly(L, -1, 1);
+	return 1;
+}
+
+} // namespace script
+
+using namespace script;
+
+namespace {
+
+using ui::TValue;
+
+constexpr std::size_t MaxValueBytes = std::size_t{1} << 20; // in all data of a mod
+constexpr std::size_t ValueBytes = 16;                      // what counts for each value besides its text
+constexpr int MaxSide = 2000;                               // of a window
+constexpr std::size_t MaxName = 40;
+constexpr std::size_t MaxQuoted = 60;
+constexpr int DataTag = 1; // of the userdata
 
 // ---- From Luau to a page's value ----
 
@@ -277,12 +335,8 @@ int IterateData(lua_State *L)
 }
 
 // ---- Windows ----
-
-// Of a window's three functions and its metatable's __index. Upvalues: the context, the window's number.
-TModContext &ContextOf(lua_State *L)
-{
-	return *static_cast<TModContext *>(lua_tolightuserdata(L, lua_upvalueindex(1)));
-}
+//
+// The upvalues of a window's three functions and of its metatable's __index: the context, and the window's number.
 
 int WindowOf(lua_State *L)
 {
@@ -295,7 +349,7 @@ int CallOpen(lua_State *L)
 	const TWindowRefusal Refusal = ContextOf(L).OpenWindow(WindowOf(L));
 	if (Refusal.Text.empty()) return 0;
 	const std::string Text = std::format("window.open: {}", Refusal.Text);
-	if (Refusal.IsNoMistake) ContextOf(L).GameRefusal = Text;
+	if (Refusal.IsNoMistake) ContextOf(L).Running().GameRefusal = Text;
 	Raise(L, Text);
 }
 
@@ -306,62 +360,13 @@ int CallClose(lua_State *L)
 	return 0;
 }
 
-// Upvalues: the context, the connection's number.
-int CallStop(lua_State *L)
-{
-	CheckTime(L);
-	ContextOf(L).Disconnect(WindowOf(L));
-	return 0;
-}
-
-// References that go again unless somebody takes them.
-class TReferences {
-public:
-	explicit TReferences(lua_State *State) : L(State) {}
-	~TReferences()
-	{
-		for (const auto &[Name, Reference] : Its) lua_unref(L, Reference);
-	}
-	TReferences(const TReferences &) = delete;
-	TReferences &operator=(const TReferences &) = delete;
-	// The value at Index.
-	void Add(std::string Name, int Index)
-	{
-		auto &Added = Its.emplace_back(std::move(Name), LUA_NOREF);
-		Added.second = lua_ref(L, Index);
-	}
-	[[nodiscard]] const std::vector<std::pair<std::string, int>> &All() const { return Its; }
-	void Take() { Its.clear(); }
-
-private:
-	lua_State *L;
-	std::vector<std::pair<std::string, int>> Its;
-};
-
-// Called as window.onClose(handler) or window:onClose(handler). As in Api.cpp's PushConnection, all that takes the mod's memory
-// comes first.
+// Called as window.onClose(handler) or window:onClose(handler).
 int CallOnClose(lua_State *L)
 {
 	CheckTime(L);
-	const int Index = lua_istable(L, 1) ? 2 : 1;
-	if (lua_isnone(L, Index)) Raise(L, "window.onClose: handler is missing");
-	if (!lua_isfunction(L, Index)) Raise(L, std::format("window.onClose: handler must be a function, not {}", TypeAt(L, Index)));
-	TReferences Handler(L);
-	Handler.Add({}, Index);
-	lua_createtable(L, 0, 1);
-	lua_pushvalue(L, lua_upvalueindex(1));
-	lua_pushnil(L); // the number
-	lua_pushcclosure(L, CallStop, "stop", 2);
-	lua_pushvalue(L, -1);
-	lua_rawsetfield(L, -3, "stop");
-	const std::expected<int, std::string> Made = ContextOf(L).ConnectClose(WindowOf(L), Handler.All().front().second);
-	if (!Made) Raise(L, std::format("window.onClose: {}", Made.error()));
-	Handler.Take();
-	lua_pushinteger(L, *Made);
-	lua_setupvalue(L, -2, 2);
-	lua_pop(L, 1);
-	lua_setreadonly(L, -1, 1);
-	return 1;
+	TModContext &Owner = ContextOf(L);
+	const int Window = WindowOf(L);
+	return PushConnection(L, Owner, lua_istable(L, 1) ? 2 : 1, "window.onClose", [&Owner, Window](int Handler) { return Owner.ConnectClose(Window, Handler); });
 }
 
 constexpr std::pair<const char *, lua_CFunction> WindowFunctions[] = {{"open", CallOpen}, {"close", CallClose}, {"onClose", CallOnClose}};
@@ -493,6 +498,12 @@ std::string DataProblem(lua_State *L, int Index, std::string_view Name)
 	return DataAt(L, Index) != nullptr ? std::string() : std::format("{} must be made by ui.data, not {}", Name, TypeAt(L, Index));
 }
 
+std::shared_ptr<ui::TPageData> SharedData(lua_State *L, int Index)
+{
+	const auto *Data = static_cast<const TCountedPointer *>(lua_touserdatatagged(L, Index, DataTag));
+	return Data == nullptr ? nullptr : std::shared_ptr<ui::TPageData>(*Data, &(*Data)->Data);
+}
+
 std::string ActionsProblem(lua_State *L, int Index, std::string_view Name)
 {
 	if (!lua_istable(L, Index)) return std::format("{} must be a table, not {}", Name, TypeAt(L, Index));
@@ -525,6 +536,10 @@ std::string OptionsProblem(lua_State *L, int Index, std::string_view Name, std::
 			if (!(Side >= 1 && Side <= MaxSide)) return std::format("{}.{} must be 1 to {}", Name, Option, MaxSide);
 			return {};
 		}
+		const int Value = lua_gettop(L);
+		if (Option == "parent") return ElementProblem(L, Value, std::format("{}.parent", Name));
+		if (Option == "data") return DataProblem(L, Value, std::format("{}.data", Name));
+		if (Option == "actions") return ActionsProblem(L, Value, std::format("{}.actions", Name));
 		if (lua_type(L, -1) != LUA_TSTRING) return std::format("{}.{} must be a string, not {}", Name, Option, TypeAt(L, -1));
 		const std::string_view Text = TextAt(L, -1);
 		if (Option == "place") return Text == "side" || Text == "float" ? "" : std::format("{}.place must be \"side\" or \"float\", not \"{}\"", Name, Text.substr(0, MaxQuoted));
@@ -570,21 +585,16 @@ TWindowRefusal PushWindow(lua_State *L, TModContext &Context, TWindowRequest::TK
 	Wish.Width = SideOption(L, "width");
 	Wish.Height = SideOption(L, "height");
 	Wish.Floats = TextOption(L, "place") == "float";
-	if (const auto *Data = static_cast<const TCountedPointer *>(lua_touserdatatagged(L, 2, DataTag)); Data != nullptr) Wish.Data = std::shared_ptr<ui::TPageData>(*Data, &(*Data)->Data);
+	Wish.Data = SharedData(L, 2);
 	TReferences Actions(L);
-	if (lua_istable(L, 3)) {
-		for (int Place = 0; (Place = lua_rawiter(L, 3, Place)) >= 0;) {
-			Actions.Add(std::string(TextAt(L, -2)), -1);
-			lua_pop(L, 2);
-		}
-	}
+	Actions.AddAll(3);
 	Wish.Actions = Actions.All();
-	std::ranges::sort(Wish.Actions);
+	Wish.Caller = L;
 
 	// All that takes the mod's memory comes before the window: one that the mod never gets couldn't be closed.
 	luaL_checkstack(L, 10, "too many values");
 	const auto PushFunction = [&](lua_CFunction Function, const char *Name) {
-		lua_pushlightuserdata(L, &Context);
+		lua_pushlightuserdata(L, ContextPointer(Context.Place()));
 		lua_pushnil(L); // the number
 		lua_pushcclosure(L, Function, Name, 2);
 	};
@@ -598,7 +608,7 @@ TWindowRefusal PushWindow(lua_State *L, TModContext &Context, TWindowRequest::TK
 	}
 	lua_newtable(L); // its metatable
 	for (const auto &[Name, Function] : {std::pair("__index", ReadWindow), std::pair("__newindex", WriteWindow)}) {
-		lua_pushlightuserdata(L, &Context);
+		lua_pushlightuserdata(L, ContextPointer(Context.Place()));
 		lua_pushnil(L);
 		lua_pushvalue(L, -4); // the functions
 		lua_pushcclosure(L, Function, Name, 3);

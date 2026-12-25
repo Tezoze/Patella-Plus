@@ -31,6 +31,10 @@ public:
 
 	// Reads the file; there may be none. A damaged one is renamed to FileName.broken, or .broken2 and so on: then the result says so to the player.
 	[[nodiscard]] std::string Read();
+	// The two halves of Read: Look changes nothing on the disk, and PutAside does what it left: it renames a damaged file, with
+	// Read's answer. In between the values can be used, but not saved.
+	void Look();
+	[[nodiscard]] std::string PutAside();
 	// Why the file can't be read. Until another Read succeeds, nothing can be kept and nothing is written over it.
 	[[nodiscard]] const std::string &Problem() const { return ReadProblem; }
 
@@ -47,6 +51,7 @@ public:
 
 	[[nodiscard]] std::filesystem::path Path() const { return Folder / FileName; }
 	[[nodiscard]] bool IsChanged() const { return Changed; } // since it was read or saved
+	void Leave() { Changed = false; }                        // another has a copy of the values, and saves them
 	// Writes the file. Not empty: what is wrong; the old file is still there and IsChanged stays true.
 	[[nodiscard]] std::string Save();
 
@@ -65,6 +70,7 @@ private:
 	std::size_t Size; // of the file with these values
 	std::string ReadProblem;
 	bool Changed = false;
+	bool Damaged = false; // the file is, and still in its place
 };
 
 } // namespace patella::mods

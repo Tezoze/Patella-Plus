@@ -1,11 +1,12 @@
-// Host.h: runs the mods: starting and stopping them, their events, keys, timers and stored values. Portable: the standard
-// library, and Luau in Host.cpp. Storage.h has the stored values.
+// Host.h: runs the mods and the client's own modules: starting and stopping them, their events, keys, timers and stored values.
+// Portable: the standard library, and Luau in Host.cpp. Storage.h has the stored values, ModuleSet.h what the modules share.
 
 #pragma once
 
 #include "mods/Machine.h"
 #include "mods/ModGame.h"
 #include "mods/ModWindows.h"
+#include "mods/ModuleSet.h"
 #include "mods/Mods.h"
 #include "mods/Package.h"
 
@@ -26,7 +27,7 @@ namespace patella::mods {
 struct TApiEntry;
 
 struct THostFolders {
-	std::filesystem::path Mods, Data;
+	std::filesystem::path Mods, Data, Modules;
 };
 
 // What the player chose. ClientGame.cpp has it over Preferences(), the tests in memory.
@@ -41,6 +42,9 @@ public:
 	virtual bool Developer() = 0;
 	virtual std::vector<std::string> Mods() = 0; // the mods that are on, each as "id permission permission"
 	virtual void SetMods(const std::vector<std::string> &Entries) = 0;
+	virtual bool OwnModulesOnly() = 0;                 // the folder modules/ is never touched; asked once
+	virtual std::vector<std::string> ModulesOff() = 0; // ids
+	virtual void SetModulesOff(const std::vector<std::string> &Ids) = 0;
 };
 
 // The word of TalkWords and TextWords for a mode of Talk.h, or an empty one. Here for ClientGame.cpp, which can compare them
@@ -93,12 +97,12 @@ public:
 
 class THost final : public IMods {
 public:
-	THost(IModGame &InGame, IModWindows &InWindows, TDeepStack InDeepStack, THostFolders InFolders, THostSettings &InSettings);
+	THost(IModGame &InGame, IModWindows &InWindows, TDeepStack InDeepStack, THostFolders InFolders, THostSettings &InSettings, TModuleParts InParts = {});
 	~THost() override;
 
 	void Update() override;
 	void Stop() override;
-	void Close() noexcept override {} // the windows are the caller's
+	void Close() noexcept override; // the modules end; the windows are the caller's
 	void Abandon() noexcept override;
 	bool TakeKey(int Code, bool Repeat) override;
 	void Talk(int Mode, const char *Speaker, int Level, int Channel, const char *Text) override;
@@ -108,8 +112,11 @@ public:
 	void SetOn(const std::string &Id, bool On) override;
 	void Reload(const std::string &Id) override;
 	void ShowWindows(const std::string &Id) override;
+	void Restore(const std::string &Id) override;
 
-	[[nodiscard]] std::size_t Machines() const { return Mods.size(); }
+	[[nodiscard]] std::size_t Machines() const; // one for each mod, and one for all modules
+	// Of the modules that run, until the next Update or Close; or nullptr.
+	[[nodiscard]] ui::IScreen *Screen() const { return Set == nullptr || Abandoned ? nullptr : Set->Screen.get(); }
 
 private:
 	class TMod;
@@ -132,12 +139,21 @@ private:
 		const TApiEntry *Event;
 		TPush Push;
 	};
-	// One file of a mod, for developer mode.
-	struct TStamp {
-		std::filesystem::path File;
-		std::uintmax_t Size;
-		std::filesystem::file_time_type Changed;
-		bool operator==(const TStamp &) const = default;
+	// Something that happened on the modules' screen, on its way to one handler.
+	struct TScreenEvent {
+		TMod *Mod;
+		int Handler; // its number; 0: an action that a file names
+		std::shared_ptr<const ui::TNodeEvent> Event;
+		std::shared_ptr<bool> IsUsed; // the press, by an action; all handlers of one click share it
+	};
+	// A line that a starting set wanted to show.
+	struct THeldLine {
+		std::string Text;
+		bool IsError, InChat;
+	};
+	struct TLogin {
+		std::uint32_t Id = 0;
+		std::string Name, World;
 	};
 	struct TReason {
 		std::string Text;
@@ -154,7 +170,9 @@ private:
 			Off,
 			Reload,
 			ShowWindows,
-			Stop } Kind;
+			Restore,
+			Stop,
+			Close } Kind;
 		std::string Id;
 	};
 
@@ -166,14 +184,38 @@ private:
 	std::optional<std::vector<std::string>> ChangeSettings(const std::string &Id, bool On);
 
 	void Pass();
+	void FollowGame();
+	[[nodiscard]] bool IsOtherLogin();
+	void NoteLogin();
 	void Begin();
 	void End(bool Tell);
 	void LookForChanges();
 	void Watch(const std::string &Id, const std::filesystem::path &Folder, const std::string &Name);
-	[[nodiscard]] static std::optional<std::vector<TStamp>> StampsOf(const std::filesystem::path &Folder);
 	void StartMods();
 	void Start(const std::string &Id, const std::vector<TPackage> &Packages, const std::vector<std::string> &Entries);
 	void Finish(TMod &Mod);
+	void Keep(TKept &Kept);
+
+	void PrepareModules();
+	void LookAtModules();
+	void StartModules(TModuleShelf::TWhy Why);
+	[[nodiscard]] bool RepairModules(const TModuleFault &Fault, std::vector<TModuleShelf::TLine> &Lines);
+	[[nodiscard]] std::optional<TModuleFault> TryModules(const TModulePlan &Plan);
+	void TakeOver(TModulePlan Plan);
+	void DropNewcomers() noexcept;
+	void ShowHeld();
+	void EndModules();
+	void FulfilForModule(const TRequest &Request);
+	void EnterGame();
+	void LeaveGame();
+	void TakeScreenEvents();
+	void DeliverScreenEvents();
+	void UpdateScreen();
+	void Tell(std::string_view Text, bool IsError, bool InChat) noexcept;
+	void Tell(const std::vector<TModuleShelf::TLine> &Its);
+	void DescribeModules(std::vector<TModInfo> &Out) const;
+	[[nodiscard]] static std::string KeysOf(const TMod &Mod);
+
 	void SaveUnsaved();
 	void SaveOne(double Now);
 	void Save(TKept &Kept, int Tries) noexcept;
@@ -191,6 +233,7 @@ private:
 	void QueueLine(const TApiEntry &Event, TPush Push);
 
 	[[nodiscard]] bool MayCall(const TMod &Mod) const;
+	std::optional<TError> Invoke(TMod &Mod, int Handler, const TPush &Push);
 	void Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress, bool *IsUsed = nullptr);
 	void Limit(TMod &Mod, double Now);
 	void LimitAll(double Now);
@@ -205,12 +248,14 @@ private:
 	TDeepStack DeepStack;
 	THostFolders Folders;
 	THostSettings &Settings;
+	TModuleParts Parts;
 
 	TSession Session = TSession::Outside;
-	std::vector<std::unique_ptr<TMod>> Mods;                            // those that are over stay until the end of the pass
+	std::vector<std::unique_ptr<TMod>> Mods;                            // the modules first; those that are over stay until the end of the pass
 	std::vector<TKept> Unsaved;                                         // values of mods that ended, whose last save failed
 	std::deque<std::string> Starting;                                   // ids
-	std::string CharacterFile;                                          // of the character in the game, from the first mod's start on
+	std::string CharacterFile;                                          // of the character in the game, from the first start on
+	TLogin Login;                                                       // as CharacterFile
 	std::map<std::string, TReason, std::less<>> Reasons;                // by id: why a mod that is on doesn't run
 	std::map<std::string, std::vector<std::string>, std::less<>> Shown; // by id: the permissions that List gave last
 	bool IsDeveloper = false;                                           // in this pass
@@ -224,6 +269,23 @@ private:
 	std::vector<TWindowEvent> WindowEvents; // actions and closed windows that wait
 	std::vector<TLine> Lines;
 	std::deque<TRequest> Requests;
+	bool HaveModsBegun = false; // in this game
+	bool ModsWait = false;      // they will, and the lines wait for them
+
+	std::unique_ptr<TModuleShelf> Shelf;          // from the first pass on, where there are modules
+	std::shared_ptr<TModuleSet> Set;              // the one that runs; each of its modules has it, too
+	std::shared_ptr<TModuleSet> NewSet;           // the one that starts,
+	std::vector<std::unique_ptr<TMod>> Newcomers; // its modules,
+	std::vector<THeldLine> Held;                  // and what they showed
+	std::optional<TModuleShelf::TWhy> Wish;       // a new set is wanted
+	std::optional<TModuleFault> Fault;            // of the one that runs
+	double NextModuleLook = 0, NextStart = 0;
+	std::optional<double> LastRepair; // of a screen that failed without a changed module
+	int ModulesVersion = 0;           // of the game, when they started
+	bool IsClosed = false;
+	std::deque<TScreenEvent> ScreenEvents;
+	std::shared_ptr<bool> LastClick; // whether it was used
+
 	TMod *Calling = nullptr; // whose code runs now
 	bool Busy = false;       // inside Run
 	bool Fulfilling = false;

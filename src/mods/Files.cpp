@@ -5,6 +5,7 @@
 #include <format>
 #include <fstream>
 #include <new>
+#include <ranges>
 #include <system_error>
 
 namespace patella::mods {
@@ -12,6 +13,8 @@ namespace patella::mods {
 namespace {
 
 namespace fs = std::filesystem;
+
+constexpr std::size_t MaxWatchedEntries = 10000;
 
 std::expected<std::string, std::string> ReadSource(const fs::path &Path, std::string_view Name, std::uintmax_t MaxMB)
 {
@@ -110,6 +113,41 @@ std::shared_ptr<IPackageFiles> FolderFiles(TPackage Package)
 std::shared_ptr<IPackageFiles> OwnPackageFiles(std::string_view Module, std::span<const TOwnFile> Files)
 {
 	return std::make_shared<TOwnFiles>(Module, Files);
+}
+
+std::optional<std::vector<TStamp>> StampsOf(const fs::path &Folder)
+{
+	std::vector<TStamp> Stamps;
+	std::size_t Entries = 0;
+	std::error_code Error;
+	for (fs::recursive_directory_iterator Entry(Folder, Error), End; !Error && Entry != End; Entry.increment(Error)) {
+		if (++Entries > MaxWatchedEntries) return std::nullopt;
+		const fs::file_status Status = Entry->symlink_status(Error);
+		if (Error) break;
+		// A link that a package may use leads to a file in the same folder.
+		if (IsLink(Entry->path(), Status)) {
+			Entry.disable_recursion_pending();
+			continue;
+		}
+		const bool Counts = Entry->path().extension() == ".luau" || Entry->path().extension() == ".rml" || IsStyleFile(Entry->path()) || Entry->path().filename() == "mod.json" || Entry->path().filename() == "module.json";
+		if (!Counts || !fs::is_regular_file(Status)) continue;
+		TStamp Stamp{Entry->path(), Entry->file_size(Error), {}};
+		if (Error) break;
+		Stamp.Changed = Entry->last_write_time(Error);
+		if (Error) break;
+		Stamps.push_back(std::move(Stamp));
+	}
+	if (Error) return std::nullopt;
+	std::ranges::sort(Stamps, {}, &TStamp::File);
+	return Stamps;
+}
+
+bool IsStyleFile(const fs::path &File) { return File.extension() == ".rcss" || File.extension() == ".png"; }
+
+bool IsStyleChange(const std::vector<TStamp> &One, const std::vector<TStamp> &Other)
+{
+	const auto Rest = [](const std::vector<TStamp> &All) { return All | std::views::filter([](const TStamp &Stamp) { return !IsStyleFile(Stamp.File); }); };
+	return std::ranges::equal(Rest(One), Rest(Other));
 }
 
 } // namespace patella::mods

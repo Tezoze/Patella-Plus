@@ -6,12 +6,47 @@
 #include "mods/Api.h"
 #include "ui/Page.h"
 
+#include <expected>
+#include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 struct lua_State;
 
 namespace patella::mods {
+
+// For the functions that the machine calls (here and in ScreenApi.cpp).
+namespace script {
+
+void CheckTime(lua_State *L);                                   // ends the running call when its time is over
+[[noreturn]] void Raise(lua_State *L, const std::string &Text); // an error at the caller's line
+[[nodiscard]] std::string_view TextAt(lua_State *L, int Index);
+[[nodiscard]] std::string TypeAt(lua_State *L, int Index); // "a table"
+
+// References that go again unless somebody takes them.
+class TReferences {
+public:
+	explicit TReferences(lua_State *State) : L(State) {}
+	~TReferences();
+	TReferences(const TReferences &) = delete;
+	TReferences &operator=(const TReferences &) = delete;
+	void Add(std::string Name, int Index); // the value at Index
+	void AddAll(int Index);                // the checked table of actions there, or nil; sorted
+	[[nodiscard]] const std::vector<std::pair<std::string, int>> &All() const { return Its; }
+	void Take() { Its.clear(); }
+
+private:
+	lua_State *L;
+	std::vector<std::pair<std::string, int>> Its;
+};
+
+// Has Connect take the function at Index, and pushes the connection, which is Owner's. Function: for the errors.
+int PushConnection(lua_State *L, TModContext &Owner, int Index, std::string_view Function, const std::function<std::expected<int, std::string>(int Handler)> &Connect);
+
+} // namespace script
 
 // Before the first call; the machine's.
 void RegisterUi(lua_State *L);
@@ -22,6 +57,7 @@ int PushArguments(lua_State *L, const ui::TPageAction &Action); // the number of
 
 // What is wrong with the argument at Index, or an empty text. Words: the options that there are.
 [[nodiscard]] std::string DataProblem(lua_State *L, int Index, std::string_view Name);
+[[nodiscard]] std::shared_ptr<ui::TPageData> SharedData(lua_State *L, int Index); // null: there is no data
 [[nodiscard]] std::string ActionsProblem(lua_State *L, int Index, std::string_view Name);
 [[nodiscard]] std::string OptionsProblem(lua_State *L, int Index, std::string_view Name, std::string_view Words);
 

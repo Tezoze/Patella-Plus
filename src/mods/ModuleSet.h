@@ -1,0 +1,202 @@
+// ModuleSet.h: the client's own modules, which run together in one machine with one screen: in which order they start, whose
+// files run (the player's or the client's own copy), who is to blame when something fails, and what one running set of them
+// shares. Host.h runs their code. Portable: the standard library, and Luau in ModuleSet.cpp.
+
+#pragma once
+
+#include "mods/Api.h"
+#include "mods/Files.h"
+#include "mods/Machine.h"
+#include "mods/ModuleFolder.h"
+#include "mods/OwnModules.h"
+#include "mods/Package.h"
+#include "ui/Screen.h"
+
+#include <expected>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace patella::mods {
+
+// What the client gives for its modules, and a test instead of it. Without MakeScreen there are no modules.
+struct TModuleParts {
+	std::span<const TOwnFile> Own; // OwnFiles(); outlives the host
+	std::function<std::expected<std::unique_ptr<ui::IScreen>, std::string>()> MakeScreen;
+};
+
+// The ids in the order in which the modules start: what one needs comes before it, else they go by name. The error is a text for
+// the player.
+[[nodiscard]] std::expected<std::vector<std::string>, std::string> LoadOrder(std::span<const TPackage> Packages);
+
+// A module that is to run. All ids here are without the "@".
+struct TModule {
+	std::string Id;
+	TPackage Package;
+	std::shared_ptr<IPackageFiles> Files;
+	bool IsInFolder = false; // it runs from modules/, not from the client's copy
+	bool IsChanged = false;  // and is not as the client has it
+};
+
+// What went wrong while a set started or ran.
+struct TModuleFault {
+	std::vector<std::string> Modules; // those at fault, where that is known
+	std::string Owner;                // else whose code ran, if any did
+	std::string Text;
+	std::vector<std::string> Stack;
+	bool IsNoMemory = false; // of the client: nobody's fault, and another try may do
+};
+
+struct TModulePlan {
+	std::vector<TModule> Modules;                             // in their order
+	std::map<std::string, std::string, std::less<>> Replaced; // by id: the module in its place
+	std::map<std::string, std::string, std::less<>> Notes;    // by id: what the State says instead of "runs"
+	std::optional<TModuleFault> Fault;                        // then it can't run
+
+	[[nodiscard]] const TModule *Find(std::string_view Id) const;
+};
+
+// The folder modules/ and the client's copies: which modules there are, which of them run, and why not the others. A module that
+// fails is left out or replaced by the client's own until its files are saved again. A start is Begin, then Plan and Blame
+// in turn until a plan runs or Blame gives up, and Accept in the first case.
+class TModuleShelf {
+public:
+	enum class TWhy {
+		Asked, // the first start, a wish of the player, another version of the client
+		Saved, // files changed: what was refused before gets another chance
+		Failed // the running modules
+	};
+	enum class TNews { None,
+		Styles,
+		Files };
+	enum class TAnswer {
+		Again,   // with another plan
+		KeepOld, // the set that runs is better than what the new files make
+		Nothing  // there is no one left to blame
+	};
+	// A line for the player.
+	struct TLine {
+		std::string Module, Text;
+		std::vector<std::string> Stack;
+	};
+
+	TModuleShelf(std::filesystem::path InFolder, std::span<const TOwnFile> InOwn) : Folder(std::move(InFolder)), Own(InOwn) {}
+
+	// Brings the folder up to date. OwnOnly: nothing in it is ever touched, and the client's copies run.
+	void Open(bool OwnOnly);
+	void SetOff(std::vector<std::string> Ids) { Off = std::set<std::string, std::less<>>(Ids.begin(), Ids.end()); }
+
+	// What has changed since the last look or start.
+	[[nodiscard]] TNews Look();
+
+	void Begin(TWhy InWhy);
+	// After Begin: files of the modules that run were saved since they started.
+	[[nodiscard]] bool HasNewer() const;
+	[[nodiscard]] TModulePlan Plan() const;
+	// HasRunning: a set runs on if this one doesn't start. Lines gets what the player should hear.
+	[[nodiscard]] TAnswer Blame(const TModuleFault &Fault, const TModulePlan &Plan, bool HasRunning, std::vector<TLine> &Lines);
+	// Where it throws, all is as it was.
+	void Accept(TModulePlan Plan);
+	void Cancel() noexcept { Refused = std::move(Before); } // instead of Accept, where the client had no memory for it
+	// The plan that Accept got last.
+	[[nodiscard]] const TModulePlan &Running() const { return Accepted; }
+	// Nothing runs, and why.
+	void End(std::string Reason);
+
+	// An own copy that fails can't be replaced. True: nobody needs this one, and it is left out from the next plan on.
+	bool LeaveOut(const std::string &Id, const std::string &Text, std::vector<TLine> &Lines);
+	void SetNote(const std::string &Id, std::string Note) { Accepted.Notes.insert_or_assign(Id, std::move(Note)); }
+	// After the screen has read the styles again: what was wrong with them.
+	void Restyled(const std::vector<std::string> &Problems, std::vector<TLine> &Lines);
+
+	// The player wants it to run again, whatever it did.
+	void Forgive(const std::string &Id) { Refused.erase(Id); }
+	void ForgiveAll() { Refused.clear(); }
+	// Not empty: why not.
+	[[nodiscard]] std::string Restore(const std::string &Id);
+
+	// For the Mods page.
+	struct TShown {
+		TPackage Package;
+		std::string State;
+		bool IsOn = false, CanRestore = false;
+	};
+	[[nodiscard]] std::vector<TShown> List() const;
+
+private:
+	using TStamps = std::map<std::string, std::vector<TStamp>, std::less<>>; // by id
+	struct TRefusal {
+		bool IsOut;       // it doesn't run at all; else the client's copy does
+		std::string Note; // for its State
+		std::vector<TStamp> Files;
+	};
+	using TRefusals = std::map<std::string, TRefusal, std::less<>>;
+
+	[[nodiscard]] bool HasOwn(std::string_view Id) const;
+	[[nodiscard]] std::shared_ptr<IPackageFiles> FilesOf(const std::string &Id, bool IsInFolder) const;
+	[[nodiscard]] TModule MakeModule(const std::string &Id, bool IsInFolder, bool IsChanged) const;
+	[[nodiscard]] std::vector<std::string> Ids() const;
+	[[nodiscard]] TModuleState StateNow(const std::string &Id) const;
+	[[nodiscard]] std::optional<TStamps> ReadStamps() const;
+	[[nodiscard]] bool HasNewFiles(const std::string &Id) const;
+	static const std::vector<TStamp> &FilesIn(const TStamps &Stamps, std::string_view Id);
+	void Refuse(const std::string &Id, const TModuleFault &Fault, bool IsNews, std::vector<TLine> &Lines);
+
+	std::filesystem::path Folder;
+	std::span<const TOwnFile> Own;
+	bool OwnOnly = false, IsOpen = false;
+	std::set<std::string, std::less<>> Off;
+	std::set<std::string, std::less<>> Unwritable;           // the client could not bring them up to date
+	std::map<std::string, TModuleState, std::less<>> States; // at the last Begin
+	bool HasFolder = false;                                  // at the last Begin
+	TStamps Seen;                                            // at the last look or start
+	TStamps Taken;                                           // what runs was made of
+	TRefusals Refused;
+	TRefusals Before; // Refused, as it was when the start began
+	TWhy Why = TWhy::Asked;
+	TModulePlan Accepted;
+	std::map<std::string, std::string, std::less<>> NotTaken; // by id: what is wrong with files that were saved since
+	std::string Ended = "waits to start";                     // why nothing runs
+	bool IsRunning = false;
+};
+
+// One set of modules: a machine and a screen, and what is common to those in them. Each module's own things are the host's.
+class TModuleSet {
+public:
+	struct TMember {
+		std::string Id;
+		std::vector<std::string> Needs;
+		TModContext *Context = nullptr;
+		std::optional<int> Value; // what main.luau returned, as a reference; nothing while it hasn't run
+	};
+
+	TModuleSet(TDeepStack DeepStack, std::unique_ptr<ui::IScreen> InScreen, const TModulePlan &Plan);
+
+	// "corelib/window.luau"
+	[[nodiscard]] static std::string FileName(std::string_view Id, std::string_view Name);
+	// The module in whose file the code stands that called the running C function, or nullptr.
+	[[nodiscard]] TMember *Asking(lua_State *L);
+	// For modules.require.
+	[[nodiscard]] std::string Push(lua_State *L, std::string_view Id);
+
+	TModContext *Running = nullptr; // whose code runs now; before the machine, which knows its place
+	std::vector<TMember> Members;   // in their order; doesn't change
+	std::map<std::string, std::string, std::less<>> Replaced;
+	std::unique_ptr<ui::IScreen> Screen;
+	bool IsStarting = true; // nothing of it may be seen outside
+	bool IsInside = false;  // the game: its onEnter handlers were or are being called
+	bool IsLeaving = false;
+	bool HasRemoved = false;   // elements: their handlers are to go
+	std::string LayoutProblem; // of the last file that didn't load
+	TMachine Machine;          // the last: it goes before what its functions use
+};
+
+} // namespace patella::mods

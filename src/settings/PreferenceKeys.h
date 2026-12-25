@@ -41,6 +41,7 @@
 //	BuyWithBackpacks, IgnoreCapacity, SellEquipped   Patella-Plus: its other options
 //	Mods="id permission","id"             Patella-Plus: the mods that are on, each with what the player lets it do; no line
 //	                                      while there never was one
+//	ModulesOff="game_skills"              Patella-Plus: the client's modules that are off; no line while there never was one
 //	ModDeveloper=no                       Patella-Plus: a mod whose files change starts again by itself
 //
 // A value is a list of fields separated by ',' (spaces and tabs around them dropped): a number (decimal,
@@ -65,7 +66,7 @@
 //
 // Mods is not the client's text: its entries are the file's UTF-8, so one the client does not understand (an unknown mod
 // or permission, characters Windows-1252 does not have) is written back as it was. The line changes only with the list: one
-// that cannot be read counts as no mods and stays until the player switches a mod on.
+// that cannot be read counts as no mods and stays until the player switches a mod on. ModulesOff is as Mods.
 //
 // No platform header.
 
@@ -104,7 +105,7 @@ inline constexpr int PreferenceHotkeys = 36;
 inline constexpr int PreferenceSkills = 7;
 // The longest hotkey text (Preferences.h HOTKEY_LENGTH - 1).
 inline constexpr std::size_t PreferenceHotkeyLength = 255;
-// Patella-Plus: the longest value of Mods in the file, over a thousand mods: far below Settings.h's MaxFileSize, above
+// Patella-Plus: the longest value of Mods and of ModulesOff in the file, over a thousand mods: far below Settings.h's MaxFileSize, above
 // which none of the options could be read.
 inline constexpr std::size_t MaxModsLength = std::size_t{64} * 1024;
 
@@ -191,8 +192,9 @@ struct TPreferenceValues {
 	bool IgnoreCapacity = false;
 	bool SellEquipped = false;
 	std::array<bool, PreferenceSkills> SkillBars{true, true, true, true, true, true, true};
-	std::vector<std::string> Mods; // Patella-Plus: "id permission permission" each, in UTF-8
-	bool ModDeveloper = false;     // Patella-Plus
+	std::vector<std::string> Mods;       // Patella-Plus: "id permission permission" each, in UTF-8
+	std::vector<std::string> ModulesOff; // Patella-Plus: ids
+	bool ModDeveloper = false;           // Patella-Plus
 
 	bool operator==(const TPreferenceValues &) const = default;
 };
@@ -237,7 +239,7 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 // in UTF-8 is left as it is. Its PreferencesVersion stays: WritePreferences sets it.
 void ConvertToUtf8(TSettingsFile &File);
 
-// Patella-Plus: the value of Mods for a list of mods; nothing for one that could not be read back: longer than
+// Patella-Plus: the value of Mods or ModulesOff for a list; nothing for one that could not be read back: longer than
 // MaxModsLength, or with a NUL.
 [[nodiscard]] std::optional<std::string> ModsValue(const std::vector<std::string> &Mods);
 

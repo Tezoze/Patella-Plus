@@ -651,6 +651,25 @@ bool TPreferences::SetMods(std::vector<std::string> Value)
 	return true;
 }
 
+// As GetModsAllowed: the developer's choice, without a key.
+bool TPreferences::GetModulesInFolder() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionModules, true);
+}
+
+const std::vector<std::string> &TPreferences::GetModulesOff() const
+{
+	return ModulesOff;
+}
+
+bool TPreferences::SetModulesOff(std::vector<std::string> Value)
+{
+	if (!patella::settings::ModsValue(Value))
+		return false;
+	ModulesOff = std::move(Value);
+	return true;
+}
+
 void TPreferences::SetMagLevelBar(bool Value)
 {
 	MagLevelBar = Value;
@@ -723,6 +742,7 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	IgnoreCapacity = false;
 	SellEquipped = false;
 	Mods.clear(); // Patella-Plus
+	ModulesOff.clear();
 	ModDeveloper = false;
 	for (int i = 0; i < SKILLS; i++)
 		SkillBars[i] = true;
@@ -1265,6 +1285,7 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.IgnoreCapacity = IgnoreCapacity;
 	Values.SellEquipped = SellEquipped;
 	Values.Mods = Mods; // Patella-Plus
+	Values.ModulesOff = ModulesOff;
 	Values.ModDeveloper = ModDeveloper;
 	for (std::size_t i = 0; i < SKILLS; i++)
 		Values.SkillBars[i] = SkillBars[i];
@@ -1374,6 +1395,7 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	IgnoreCapacity = Values.IgnoreCapacity;
 	SellEquipped = Values.SellEquipped;
 	Mods = Values.Mods; // Patella-Plus
+	ModulesOff = Values.ModulesOff;
 	ModDeveloper = Values.ModDeveloper;
 	for (std::size_t i = 0; i < SKILLS; i++)
 		SkillBars[i] = Values.SkillBars[i];

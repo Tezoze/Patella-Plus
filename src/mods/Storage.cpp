@@ -327,41 +327,58 @@ void TStoredValues::RemoveOldTemporaries() const
 
 std::string TStoredValues::Read()
 {
+	Look();
+	return PutAside();
+}
+
+void TStoredValues::Look()
+{
 	const std::string Shown = std::format("{}/{}", ShownFolder, FileName);
 	Values.clear();
 	Size = EmptySize;
-	Changed = false;
+	Changed = Damaged = false;
 	ReadProblem = NotAFolder(Folder, ShownFolder);
-	if (!ReadProblem.empty()) return {};
-	RemoveOldTemporaries();
+	if (!ReadProblem.empty()) return;
 
 	const fs::path File = Path();
 	std::error_code Error;
 	const fs::file_status Status = fs::symlink_status(File, Error);
-	if (Status.type() == fs::file_type::not_found) return {};
+	if (Status.type() == fs::file_type::not_found) return;
 	ReadProblem = Shown + " can't be read"; // until it is
-	if (Error) return {};
+	if (Error) return;
 	if (!fs::is_regular_file(Status)) {
 		ReadProblem = Shown + " is not a file";
-		return {};
+		return;
 	}
 	const std::optional<std::string> Text = ReadTextFile(File, MaxStoredBytes);
-	if (!Text) return {};
-	if (TakeOver(*Text)) {
-		ReadProblem.clear();
-		return {};
+	if (!Text) return;
+	Damaged = !TakeOver(*Text);
+	if (Damaged) {
+		Values.clear();
+		Size = EmptySize;
 	}
-	Values.clear();
-	Size = EmptySize;
+	ReadProblem.clear();
+}
+
+std::string TStoredValues::PutAside()
+{
+	if (NotAFolder(Folder, ShownFolder).empty()) RemoveOldTemporaries();
+	if (!Damaged) return {};
+	const std::string Shown = std::format("{}/{}", ShownFolder, FileName);
+	const fs::path File = Path();
+	std::error_code Error;
 	// Beside those of earlier times, which may hold more. After so many only the last is given up.
 	std::string End = ".broken";
 	for (int Number = 2; Number <= MaxBroken && fs::symlink_status(fs::path(File).concat(End), Error).type() != fs::file_type::not_found; ++Number) End = std::format(".broken{}", Number);
 	fs::rename(File, fs::path(File).concat(End), Error);
 	if (Error) {
 		ReadProblem = std::format("{} is damaged, and can't be renamed to {}{}", Shown, FileName, End);
+		Values.clear(); // what was kept since Look must not be written over it
+		Size = EmptySize;
+		Changed = false;
 		return {};
 	}
-	ReadProblem.clear();
+	Damaged = false;
 	return std::format("the values it kept were damaged, and it starts without them; what is left of them is in {}{}", Shown, End);
 }
 

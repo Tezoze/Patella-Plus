@@ -21,6 +21,7 @@
 #include "sysinc.h"
 #include "types/Cp1252.h"
 #include "ui/Page.h"
+#include "ui/Screen.h"
 
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_surface.h>
@@ -272,6 +273,12 @@ std::string ClientText(std::string_view Utf8)
 
 // ---- The windows ----
 
+class TNoParts final : public ui::IParts {
+public:
+	void Place(std::string_view, std::optional<ui::TArea>) override {}
+	void Draw(std::string_view, ui::TArea, platform::TEdgeRect) override {}
+};
+
 class TClientWindows final : public IClientWindows, private IModFrameOwner {
 public:
 	TClientWindows(IModGame &ItsGame, std::filesystem::path ItsData) : Game(ItsGame), Data(std::move(ItsData)) {}
@@ -349,6 +356,12 @@ public:
 		return std::exchange(SpentMs, {});
 	}
 
+	std::expected<std::unique_ptr<ui::IScreen>, std::string> MakeScreen() override
+	{
+		if (IsOver || !ui::StartPages(Pictures)) return std::unexpected("the client can't show windows of modules");
+		return ui::MakeScreen(Parts);
+	}
+
 	void End() noexcept override
 	{
 		IsOver = true;
@@ -386,6 +399,7 @@ private:
 	IModGame &Game;
 	std::filesystem::path Data;
 	TClientPictures Pictures;
+	TNoParts Parts;
 	std::unique_ptr<TWindows> Left = std::make_unique<TWindows>();
 	TWindows &Windows = *Left;
 	std::map<std::string, TMod, std::less<>> Mods;

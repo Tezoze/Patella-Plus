@@ -5,6 +5,7 @@
 
 #include "mods/ModGame.h"
 #include "mods/ModWindows.h"
+#include "ui/Screen.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -53,6 +54,7 @@ enum class TType {
 	Actions, // of a window: functions by name
 	Options, // Words are their names
 	Window,
+	Element, // of the modules' screen
 	Nothing,
 };
 
@@ -76,6 +78,8 @@ struct TApiEntry {
 	const char *Help;                                       // one line
 	int (*Function)(TCallContext &);                        // null for events
 	std::string (*Problem)(const TCallContext &) = nullptr; // checks what the types can't say; empty: all is well
+	bool AnyTime = false;                                   // works outside the game, too, as every event can be connected there
+	bool ModulesOnly = false;                               // an error in a mod
 };
 
 [[nodiscard]] std::span<const TApiEntry> ApiTable();
@@ -88,6 +92,16 @@ struct TWindowWish {
 	bool Floats = false;
 	std::shared_ptr<ui::TPageData> Data;              // may be null
 	std::vector<std::pair<std::string, int>> Actions; // references, as of handlers
+	lua_State *Caller = nullptr;                      // whose file asks: it is a name in that one's folder
+};
+
+// What ui.load asks for.
+struct TLoadWish {
+	std::string File;
+	ui::TNode Parent = 0; // 0: the screen itself
+	std::shared_ptr<ui::TPageData> Data;
+	std::vector<std::pair<std::string, int>> Actions;
+	lua_State *Caller = nullptr;
 };
 
 // An empty text: none. IsNoMistake: such as a dialog of another mod that is open; it is no error of the mod.
@@ -96,11 +110,15 @@ struct TWindowRefusal {
 	bool IsNoMistake = false;
 };
 
-// What the functions need of the mod that calls them. The host has one for each machine, which must not outlive it. The
-// texts it answers with say what is wrong; the function's name is put in front.
+// What the functions need of the mod or module that calls them. The host has one for each, which the machine must not outlive.
+// The texts it answers with say what is wrong; the function's name is put in front.
 class TModContext {
 public:
 	TModContext(IModGame &InGame, std::string InModName) : Game(InGame), ModName(std::move(InModName)) {}
+	// The machine's functions find their context through a pointer: one to this for what belongs to one mod or module alone.
+	[[nodiscard]] TModContext *const *Place() const { return &Itself; }
+	// The one whose handler runs now: another module's function may be at work in it. Its press is the one that counts.
+	virtual TModContext &Running() { return *this; }
 	virtual ~TModContext() = default;
 	TModContext(const TModContext &) = delete;
 	TModContext &operator=(const TModContext &) = delete;
@@ -136,6 +154,21 @@ public:
 	// Keeps the value at Index; nil removes it. Not empty: why it can't be kept.
 	virtual std::string Store(lua_State *L, int Index, std::string_view Name, bool Shared) = 0;
 
+	// A line of print or chat.print.
+	virtual void Show(std::string_view Line, bool InChat);
+
+	// Of the client's own modules; a mod can't call what needs these.
+	virtual bool IsModule() const { return false; }
+	virtual bool IsInside() const { return true; } // the game; a mod always is
+	virtual ui::IScreen *Screen() { return nullptr; }
+	// With a number the references are the host's.
+	virtual std::expected<ui::TNode, std::string> LoadFile(TLoadWish) { return std::unexpected(std::string()); }
+	virtual std::string RemoveNode(ui::TNode) { return {}; }
+	// As Connect.
+	virtual std::expected<int, std::string> ConnectNode(ui::TNode, std::string_view /*Kind*/, int /*Handler*/) { return std::unexpected(std::string()); }
+	// Pushes what the module's main.luau returned. Not empty: why not, and nothing is pushed.
+	virtual std::string PushModule(lua_State *, std::string_view /*Id*/) { return {}; }
+
 	IModGame &Game;
 	const std::string ModName;
 	// Set where the game refused an action: the error's text without its place, "act.stop: a mouse button is held". The host
@@ -145,13 +178,18 @@ public:
 	const std::shared_ptr<std::size_t> ValueBytes = std::make_shared<std::size_t>(0);
 
 private:
+	TModContext *const Itself = this;
 	std::optional<TPlayerView> KnownPlayer;
 	std::optional<std::vector<TCreatureView>> KnownCreatures;
 	std::optional<std::vector<TContainerView>> KnownContainers;
 };
 
-// One guarded function for each entry, and print; between the machine's making and its Seal.
-void RegisterApi(TMachine &Machine, TModContext &Context);
+// One guarded function for each entry, and print; between the machine's making and its Seal. For several modules in one machine:
+// Running is where the context of the one whose code runs stands at each call.
+void RegisterApi(TMachine &Machine, TModContext *const *Running);
+inline void RegisterApi(TMachine &Machine, TModContext &Context) { RegisterApi(Machine, Context.Place()); }
+[[nodiscard]] inline void *ContextPointer(TModContext *const *Place) { return const_cast<void *>(static_cast<const void *>(Place)); } // as an upvalue
+[[nodiscard]] TModContext &ContextOf(lua_State *L);                                                                                   // of the first upvalue
 
 // Each pushes one read-only table, for the arguments of events.
 void PushView(lua_State *L, const TPosition &View);

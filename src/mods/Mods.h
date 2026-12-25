@@ -22,6 +22,10 @@ struct TModInfo {
 
 	bool HasClosedWindows = false; // that ShowWindows opens
 
+	// One of the client's own modules, or one of the player's beside them: Id is "@game_skills".
+	bool IsModule = false;
+	bool CanRestore = false; // the player changed or removed it, and the client has its own
+
 	bool operator==(const TModInfo &) const = default;
 };
 
@@ -46,6 +50,7 @@ public:
 	virtual void SetOn(const std::string &Id, bool On) = 0;                                         // On also agrees to the permissions that List showed last, and starts it again after errors
 	virtual void Reload(const std::string &Id) = 0;                                                 // starts it afresh from its files, if it is on
 	virtual void ShowWindows(const std::string &Id) = 0;                                            // opens those of its windows that are closed
+	virtual void Restore(const std::string &Id) = 0;                                                // a module: the client's own again; the player's is put aside
 };
 
 } // namespace patella::mods

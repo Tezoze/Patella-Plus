@@ -222,7 +222,7 @@ private:
 	TEncoding Encoding;
 };
 
-// Patella-Plus: the entries of the file's Mods, in UTF-8; nothing for a value that is not a list of them. TEncoding::Cp1252
+// Patella-Plus: the entries of the file's Mods or ModulesOff, in UTF-8; nothing for a value that is not a list of them. TEncoding::Cp1252
 // here and in ModsValue: the texts' bytes as they are, which the client's own encoding would lose.
 std::optional<std::vector<std::string>> ModsOf(std::string_view Value, TEncoding Encoding)
 {
@@ -536,11 +536,14 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	Put(File, "IgnoreCapacity", YesNo(Values.IgnoreCapacity));
 	Put(File, "SellEquipped", YesNo(Values.SellEquipped));
 	// Patella-Plus: a list that did not change keeps its line as the player wrote it, a damaged one too.
-	const std::optional<std::string> OldMods = File.Get("Mods");
-	if (ModsOf(OldMods.value_or(""), TEncoding::Utf8).value_or(std::vector<std::string>()) != Values.Mods) {
-		if (const std::optional<std::string> Mods = ModsValue(Values.Mods))
-			Put(File, "Mods", *Mods);
-	}
+	const auto PutMods = [&File](const char *Key, const std::vector<std::string> &Mods) {
+		if (ModsOf(File.Get(Key).value_or(""), TEncoding::Utf8).value_or(std::vector<std::string>()) == Mods)
+			return;
+		if (const std::optional<std::string> Value = ModsValue(Mods))
+			Put(File, Key, *Value);
+	};
+	PutMods("Mods", Values.Mods);
+	PutMods("ModulesOff", Values.ModulesOff);
 	Put(File, "ModDeveloper", YesNo(Values.ModDeveloper));
 	std::vector<int> Skills;
 	for (int i = 0; i < PreferenceSkills; i++) {
@@ -679,6 +682,12 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 			Values.Mods = std::move(*Mods);
 		else
 			Read.Problem("Mods: not a list of quoted texts of at most " + std::to_string(MaxModsLength) + " bytes; no mod is on, and the line stays until one is switched on");
+	}
+	if (const std::optional<std::string> Line = File.Get("ModulesOff")) {
+		if (std::optional<std::vector<std::string>> Ids = ModsOf(*Line, EncodingOf(File)))
+			Values.ModulesOff = std::move(*Ids);
+		else
+			Read.Problem("ModulesOff: not a list of quoted texts of at most " + std::to_string(MaxModsLength) + " bytes; every module is on, and the line stays until one is switched off");
 	}
 	Read.Flag("ModDeveloper", Values.ModDeveloper);
 	if (const auto Fields = Read.Fields("SkillBars", "*n")) {

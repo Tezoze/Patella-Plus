@@ -222,6 +222,11 @@ public:
 	void SetModDeveloper(bool Value);
 	[[nodiscard]] const std::vector<std::string> &GetMods() const;
 	[[nodiscard]] bool SetMods(std::vector<std::string> Value);
+	// Patella-Plus: the client's modules: whether those of the folder modules run, or the client's own copies; and the ids of
+	// those that the player switched off. SetModulesOff as SetMods.
+	[[nodiscard]] bool GetModulesInFolder() const;
+	[[nodiscard]] const std::vector<std::string> &GetModulesOff() const;
+	[[nodiscard]] bool SetModulesOff(std::vector<std::string> Value);
 	void SetDefaults(TTalkLists &Lists);
 	void SetContentWindowSize(int ID, int Size);
 	int GetContentWindowSize(int ID);
@@ -275,8 +280,8 @@ private:
 	bool BuyWithBackpacks{};
 	bool IgnoreCapacity{};
 	bool SellEquipped{};
-	// Patella-Plus: the mods that are on.
-	std::vector<std::string> Mods;
+	// Patella-Plus: the mods that are on, and the modules that are off.
+	std::vector<std::string> Mods, ModulesOff;
 	bool ModDeveloper{};
 	bool LevelBar{};
 	bool ShowNewHints{};

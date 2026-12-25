@@ -25,6 +25,7 @@
 #include "mods/Host.h"
 #include "mods/ModGame.h"
 #include "mods/Mods.h"
+#include "mods/OwnModules.h"
 #include "platform/KeyInput.h"
 #include "platform/Process.h"
 #include "sysinc.h"
@@ -613,6 +614,15 @@ public:
 		if (!::Preferences().SetMods(Entries)) throw std::runtime_error("Patella.ini can't hold this list of mods");
 		::Preferences().SavePreferences(::Talk());
 	}
+
+	bool OwnModulesOnly() override { return !::Preferences().GetModulesInFolder() || platform::HasArgument("--own-modules"); }
+	std::vector<std::string> ModulesOff() override { return ::Preferences().GetModulesOff(); }
+
+	void SetModulesOff(const std::vector<std::string> &Ids) override
+	{
+		if (!::Preferences().SetModulesOff(Ids)) throw std::runtime_error("Patella.ini can't hold this list of modules");
+		::Preferences().SavePreferences(::Talk());
+	}
 };
 
 // ---- The deep stack ----
@@ -649,8 +659,7 @@ bool RunOnDeepStack(void (*Job)(void *), void *Data)
 
 // ---- The one IMods ----
 
-// The host is made where it is first needed, so that a client whose developer forbade mods has nothing of it, and never by the
-// functions that only pass something on.
+// The host is made where it is first needed, never by the functions that only pass something on.
 class TClientMods final : public IMods {
 public:
 	void Update() override
@@ -671,12 +680,14 @@ public:
 	void Close() noexcept override
 	{
 		IsOver = true;
+		if (Host) Host->Close(); // the modules' screen goes before the library that draws it
 		if (Windows) Windows->End();
 	}
 	void Abandon() noexcept override
 	{
 		IsOver = true;
 		if (Host) Host->Abandon();
+		static_cast<void>(Host.release()); // NOLINT(bugprone-unused-return-value): as the windows, all of it is left
 		if (Windows) Windows->Abandon();
 	}
 	bool TakeKey(int Code, bool Repeat) override { return Host && Host->TakeKey(Code, Repeat); }
@@ -710,6 +721,10 @@ public:
 	{
 		if (Host) Host->ShowWindows(Id);
 	}
+	void Restore(const std::string &Id) override
+	{
+		if (THost *Used = MakeHost()) Used->Restore(Id);
+	}
 
 private:
 	TClientGame Game;
@@ -722,10 +737,10 @@ private:
 	{
 		if (Host || IsOver) return Host.get();
 		try {
-			if (!Settings.Allowed()) return nullptr;
 			const std::filesystem::path Folder = platform::SystemFileSystem().SettingsFolder();
 			Windows = MakeClientWindows(Game, Folder / "mod-data");
-			Host = std::make_unique<THost>(Game, *Windows, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data"}, Settings);
+			TModuleParts Parts{OwnFiles(), [this] { return Windows->MakeScreen(); }};
+			Host = std::make_unique<THost>(Game, *Windows, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data", Folder / "modules"}, Settings, std::move(Parts));
 		} catch (...) {
 			return nullptr; // no memory: the next pass tries again
 		}

@@ -761,7 +761,7 @@ std::optional<TError> TMachine::Resume(lua_State *Thread, lua_State *From, int A
 	return Failure(Thread, Status, FileName);
 }
 
-std::optional<TError> TMachine::RunFile(lua_State *From, const std::string &FileName, std::string_view Source)
+std::optional<TError> TMachine::RunFile(lua_State *From, const std::string &FileName, std::string_view Source, int *Value)
 {
 	const auto Refuse = [&FileName](std::string_view Reason) { return TError{Readable(std::format("{}: {}", FileName, Reason)), {}}; };
 	// Compiled Luau begins with its version, and would be run unchecked.
@@ -785,6 +785,10 @@ std::optional<TError> TMachine::RunFile(lua_State *From, const std::string &File
 		return Refuse("not enough memory");
 	}
 	if (std::optional<TError> Error = Resume(Thread.Get(), From, 0, FileName)) return Error;
+	if (Value != nullptr) {
+		lua_settop(Thread.Get(), 1);
+		*Value = lua_ref(Thread.Get(), 1);
+	}
 	if (From == nullptr) return std::nullopt;
 	if (lua_gettop(Thread.Get()) != 1) return Refuse("a file for require must return one value");
 	if (lua_checkstack(From, 1) == 0) return Refuse("not enough memory");
@@ -793,11 +797,11 @@ std::optional<TError> TMachine::RunFile(lua_State *From, const std::string &File
 }
 
 // Load and Call inside a call: each would begin with a fresh count of nested C calls, and overflow the program's stack.
-std::optional<TError> TMachine::Load(const std::string &FileName, std::string_view Source)
+std::optional<TError> TMachine::Load(const std::string &FileName, std::string_view Source, int *Value)
 {
 	if (Depth > 0) return TError{FileName + ": this can't be loaded during a call", {}};
 	const TTurn Turn(*this, Limits.LoadMs);
-	return RunFile(nullptr, FileName, Source);
+	return RunFile(nullptr, FileName, Source, Value);
 }
 
 std::optional<TError> TMachine::Require(lua_State *T, const std::string &FileName, std::string_view Source)
@@ -805,7 +809,7 @@ std::optional<TError> TMachine::Require(lua_State *T, const std::string &FileNam
 	if (Depth == 0) return TError{FileName + ": require works only during a call", {}};
 	const TInnerTurn Turn(*this);
 	ForgetPassing(); // of an earlier file: the script went on after it
-	return RunFile(T, FileName, Source);
+	return RunFile(T, FileName, Source, nullptr);
 }
 
 std::optional<TError> TMachine::Call(int Reference, const std::function<int(lua_State *T)> &Push)

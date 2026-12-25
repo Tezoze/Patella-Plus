@@ -4,14 +4,19 @@
 
 #include "mods/ModGame.h"
 #include "mods/ModWindows.h"
+#include "ui/Screen.h"
 
+#include <expected>
 #include <filesystem>
 #include <memory>
+#include <string>
 
 namespace patella::mods {
 
 class IClientWindows : public IModWindows {
 public:
+	// For the modules; it goes before End. Nothing draws it yet, and the client's parts in it are nowhere.
+	[[nodiscard]] virtual std::expected<std::unique_ptr<ui::IScreen>, std::string> MakeScreen() = 0;
 	virtual void End() noexcept = 0;     // the client ends: no page is left, and none comes any more
 	virtual void Abandon() noexcept = 0; // a fatal error: all stays as it is, and nothing of it runs again
 };
