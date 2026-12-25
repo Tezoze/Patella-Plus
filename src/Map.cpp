@@ -90,9 +90,12 @@ void patella::TMap::SetAmbientLight(int Brightness, int Color)
 	}
 }
 
-// One step of the fade toward the set light.
+// One step of the fade toward the set light. Patella-Plus: none before the server's first light, which SetAmbientLight(-1, ...)
+// waits for: the original fades down to -1 if that comes late, and ends with GetAmbientBrightness's assertion.
 void patella::TMap::UpdateAmbientLight()
 {
+	if (AmbienteBrightness == -1)
+		return;
 	if (AmbienteActualBrightness < AmbienteBrightness)
 		AmbienteActualBrightness++;
 	if (AmbienteActualBrightness > AmbienteBrightness)
