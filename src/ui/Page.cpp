@@ -290,13 +290,13 @@ std::expected<Rml::SharedPtr<Rml::StyleSheetContainer>, std::string> TStyleReade
 	const auto File = AddFile(Source);
 	Rml::SharedPtr<Rml::StyleSheetContainer> Rules;
 	bool IsInTime = true;
-	Run([&] {
+	{
+		const TPlace Its(*this); // without a context: RmlUi's isn't safe where memory ends while it is made
 		Rml::StreamMemory Stream(reinterpret_cast<const Rml::byte *>(Text.data()), Text.size());
 		Stream.SetSourceURL(File->Whole());
 		Rules = Rml::Factory::InstanceStyleSheetStream(&Stream);
 		IsInTime = !Deadline->Passed();
-	});
-	if (!Problem.empty()) return std::unexpected(Problem);
+	}
 	const std::vector<std::string> Found = Messages.Take();
 	if (!Found.empty()) return std::unexpected(FirstOf(Found));
 	if (!IsInTime) return Refuse("it takes too long");
@@ -314,6 +314,8 @@ std::string SetBaseStyle(std::string_view Text)
 		if (!Its) return Its.error();
 		Shared->SetStyle(**Its);
 		return {};
+	} catch (const std::bad_alloc &) {
+		throw;
 	} catch (const std::exception &Error) {
 		return std::format("{}: {}", BaseStyleFile, Error.what());
 	}

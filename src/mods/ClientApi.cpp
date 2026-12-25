@@ -20,11 +20,13 @@ using TDoing = TPartEvent::TKind;
 constexpr std::size_t MaxQuoted = 40;
 constexpr std::string_view WindowPart = "map"; // there as long as the game's window
 
+// Without a member: corelib says it of its windows, and the client doesn't keep it.
 struct TPlaceField {
 	std::string_view Name;
 	std::optional<int> TPartPlace::*Side;
 	std::optional<bool> TPartPlace::*Is;
 };
+constexpr std::string_view ColumnField = "column"; // the one that is a text
 constexpr TPlaceField PlaceFields[] = {
 	{"height", &TPartPlace::Height, nullptr},
 	{"width", &TPartPlace::Width, nullptr},
@@ -32,6 +34,8 @@ constexpr TPlaceField PlaceFields[] = {
 	{"y", &TPartPlace::y, nullptr},
 	{"isMinimized", nullptr, &TPartPlace::IsMinimized},
 	{"isFloating", nullptr, &TPartPlace::IsFloating},
+	{ColumnField, nullptr, nullptr},
+	{"index", nullptr, nullptr},
 };
 
 // Those of Now that are there replace those of Its.
@@ -88,6 +92,7 @@ std::string PlaceProblem(lua_State *L, int Index, std::string_view Name)
 			return std::format("{} has no \"{}\"; it has: {}", Name, Its.substr(0, MaxQuoted), All);
 		}
 		if (Field->Is != nullptr) return lua_isboolean(L, -1) ? std::string() : std::format("{}.{} must be true or false, not {}", Name, Its, TypeAt(L, -1));
+		if (Its == ColumnField) return lua_type(L, -1) == LUA_TSTRING ? std::string() : std::format("{}.{} must be a string, not {}", Name, Its, TypeAt(L, -1));
 		if (lua_type(L, -1) != LUA_TNUMBER) return std::format("{}.{} must be a number, not {}", Name, Its, TypeAt(L, -1));
 		const double Side = lua_tonumber(L, -1);
 		const bool IsGood = Side >= 0 && Side <= MaxPartSide && Side == static_cast<int>(Side); // NaN isn't

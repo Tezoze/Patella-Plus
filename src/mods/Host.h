@@ -201,8 +201,8 @@ private:
 	void Watch(const std::string &Id, const std::filesystem::path &Folder, const std::string &Name);
 	void StartMods();
 	void Start(const std::string &Id, const std::vector<TPackage> &Packages, const std::vector<std::string> &Entries);
-	void Finish(TMod &Mod);
-	void Keep(TKept &Kept);
+	void Finish(TMod &Mod) noexcept;
+	void Keep(TKept &Kept) noexcept;
 
 	void PrepareModules();
 	void LookAtModules();
@@ -213,10 +213,11 @@ private:
 	void TakeOver(TModulePlan Plan);
 	[[nodiscard]] std::expected<std::string, std::string> StyleOf(const TModulePlan &Plan) const;
 	[[nodiscard]] std::string UseStyle(const std::string &Text);
+	void TakeStyleBack();
 	void RestyleWindows() noexcept;
 	void DropNewcomers() noexcept;
 	void ShowHeld();
-	void EndModules();
+	void EndModules() noexcept;
 	void FulfilForModule(const TRequest &Request);
 	void EnterGame();
 	void LeaveGame();
@@ -262,7 +263,8 @@ private:
 
 	[[nodiscard]] bool MayCall(const TMod &Mod) const;
 	std::optional<TError> Invoke(TMod &Mod, int Handler, const TPush &Push);
-	void Judge(TMod &Mod, const std::optional<TError> &Error);
+	void Judge(TMod &Mod, const std::optional<TError> &Error, const void *Function = nullptr);
+	void Count(TMod &Mod);
 	void Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress, TPressState *Shared = nullptr);
 	void Limit(TMod &Mod, double Now);
 	void LimitAll(double Now);
@@ -308,6 +310,7 @@ private:
 	std::vector<THeldLine> Held;                  // what they showed,
 	std::deque<TScreenEvent> NewScreenEvents;     // and what they haven't heard yet
 	std::string Style, NewStyle, UsedStyle;       // what all pages begin with: of the set that runs, of that which starts, and now
+	bool HasLostStyle = false;                    // Style isn't in use, for want of memory
 	std::optional<TModuleShelf::TWhy> Wish;       // a new set is wanted
 	std::optional<TModuleFault> Fault;            // of the one that runs
 	double NextModuleLook = 0, NextStart = 0;

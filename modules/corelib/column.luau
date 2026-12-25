@@ -6,7 +6,7 @@
 export type Window = { read height: number, read least: number, read most: number }
 
 export type Change =
-	{ kind: "new", window: Window } -- it comes in below the others
+	{ kind: "new", window: Window, index: number? } -- it comes in at this place from the top, or below the others
 	| { kind: "size", window: Window, height: number } -- it is to have this height
 	| { kind: "drag", window: Window, top: number } -- the mouse holds it there
 
@@ -59,7 +59,7 @@ end
 
 -- From the bottom up: each gets lower for the new one, or closes when that isn't enough. It takes no more than it needs at
 -- least, but all that is free.
-local function makeRoom(column: number, rows: { Row }, window: Window, closed: { Window })
+local function makeRoom(column: number, rows: { Row }, window: Window, index: number?, closed: { Window })
 	if window.least > column then
 		table.insert(closed, window)
 		return
@@ -77,7 +77,7 @@ local function makeRoom(column: number, rows: { Row }, window: Window, closed: {
 			free += given
 		end
 	end
-	table.insert(rows, { window = window, height = math.min(window.height, free) })
+	table.insert(rows, math.min(index or math.huge, #rows + 1), { window = window, height = math.min(window.height, free) })
 end
 
 -- The dragged one changes places with each neighbour whose middle it has passed.
@@ -115,7 +115,7 @@ local function arrange(column: number, windows: { Window }, change: Change?): Re
 	if change == nil then
 		rows = fit(column, rows, closed)
 	elseif change.kind == "new" then
-		makeRoom(column, rows, change.window, closed)
+		makeRoom(column, rows, change.window, change.index, closed)
 	elseif change.kind == "drag" then
 		drag(rows, changed, change.top)
 	else

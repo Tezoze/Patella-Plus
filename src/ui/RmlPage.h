@@ -153,14 +153,10 @@ protected:
 	// The base, and all the sheets after it.
 	[[nodiscard]] Rml::SharedPtr<Rml::StyleSheetContainer> AllStyles() const;
 
-	// Every call into RmlUi goes through here.
+	// Every call into RmlUi goes through here, but for TStyleReader's.
 	template <typename TJob> void Do(TJob Job)
 	{
-		if (Context != nullptr && Problem.empty()) Run(Job);
-	}
-	// For what needs no context. RmlUi's isn't safe where memory ends while it is made.
-	template <typename TJob> void Run(TJob Job)
-	{
+		if (Context == nullptr || !Problem.empty()) return;
 		TPlace Its(*this);
 		try {
 			Job();
@@ -203,7 +199,6 @@ protected:
 	std::string CursorName; // of the element under the mouse
 	double SpentMs = 0;
 
-private:
 	// Around a call.
 	class TPlace {
 	public:
@@ -218,6 +213,7 @@ private:
 		const TDeadline *Outer;
 	};
 
+private:
 	void Break(const std::exception &Error) noexcept;
 	void Again();
 

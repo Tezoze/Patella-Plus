@@ -2,6 +2,7 @@
 -- A window as the modules have it: how it is made, and what they can ask of it.
 -- layout.luau knows where the windows are, mouse.luau what the mouse does with them, window.rml is the frame.
 
+local check = require("check")
 local layout = require("layout")
 local listen = require("mouse")
 
@@ -34,23 +35,6 @@ type Fields = layout.Window & {
 }
 export type Window = setmetatable<Fields, typeof(Window)>
 
--- ---- What the modules give ----
-
--- error's 3: the line of the module that asked, so that a mistake is told as that module's.
-local function pixels(value: any, name: string): number
-	if type(value) ~= "number" or value ~= value or math.abs(value) == math.huge then
-		error(`{name} must be a number of pixels, not {value}`, 3)
-	end
-	return math.floor(value)
-end
-
-local function words(value: any, name: string): string
-	if type(value) ~= "string" then
-		error(`{name} must be a text, not {value}`, 3)
-	end
-	return value
-end
-
 local function sizesOf(height: number, least: number, most: number?): layout.Sizes
 	local lowest = math.max(least, 0) + FRAME
 	local highest = if most then math.max(most + FRAME, lowest) else math.huge
@@ -79,35 +63,40 @@ end
 
 -- ---- What a module can ask of its window. All heights are the content's ----
 
--- Into the column with this name, or the first that has room for it. It may get less than its height, down to minHeight; for that
--- the others get lower, and the last ones close.
-function Window.dock(self: Window, name: string?)
-	local column = if name then layout.findColumn(name) else layout.columnFor(self)
+-- Into the column with this name. Without one it stays in its own, or goes into the first that has room for it. index: its place
+-- there, 1 is the top; without one, or beyond the end, it is the last. It may get less than its height, down to minHeight; for
+-- that the others get lower, and the last ones close.
+function Window.dock(self: Window, name: string?, index: number?)
+	if index then
+		index = math.max(check.number(index, "index"), 1)
+	end
+	local column = if name then layout.findColumn(name) else self.column or layout.columnFor(self)
 	if column == nil then
 		error(if name then `there is no column "{name}"` else "there is no column", 2)
 	end
-	if not self.isClosed and self.column ~= column then
-		layout.tell(layout.dock(self, column))
+	if not self.isClosed and (index or self.column ~= column) then
+		layout.tell(layout.dock(self, column, index))
 	end
 end
 
 -- Out of its column, with the upper left corner there.
 function Window.float(self: Window, x: number, y: number)
-	x, y = pixels(x, "x"), pixels(y, "y")
+	local left, top = check.number(x, "x"), check.number(y, "y")
 	if not self.isClosed then
-		layout.float(self, x, y)
+		layout.float(self, left, top)
 		layout.tell({})
 	end
 end
 
 function Window.setTitle(self: Window, text: string, tooltip: string?)
-	text, tooltip = words(text, "text"), words(tooltip or "", "tooltip")
+	text, tooltip = check.text(text, "text"), check.text(tooltip or "", "tooltip")
 	if not self.isClosed then
 		showTitle(self, text, tooltip or "")
 	end
 end
 
 function Window.setIcon(self: Window, icon: string | number)
+	icon = check.icon(icon)
 	local problem = if self.isClosed then nil else showIcon(self, icon)
 	if problem then
 		error(problem, 2)
@@ -123,7 +112,7 @@ end
 
 -- A minimized one gets it when it is restored.
 function Window.setHeight(self: Window, height: number)
-	height = pixels(height, "height") + FRAME
+	height = check.number(height, "height") + FRAME
 	local restored = self.restored
 	if restored then
 		restored.height = math.max(math.min(height, restored.most), restored.least)
@@ -134,7 +123,7 @@ end
 
 function Window.setLimits(self: Window, least: number, most: number?)
 	local height = (if self.restored then self.restored.height else self.height) - FRAME
-	local sizes = sizesOf(height, pixels(least, "least"), if most then pixels(most, "most") else nil)
+	local sizes = sizesOf(height, check.number(least, "least"), if most then check.number(most, "most") else nil)
 	if self.restored then
 		self.restored = sizes
 	elseif not self.isClosed then
@@ -163,34 +152,36 @@ end
 
 -- Whoever closes it: the player, a module, or another window that needs the room.
 function Window.onClose(self: Window, handler: () -> ())
-	table.insert(self.closeHandlers, handler)
+	table.insert(self.closeHandlers, check.handler(handler, "handler"))
 end
 
--- It has another place or size, and the mouse has let go of it.
+-- It has another place or size, and the mouse has let go of it. Another place is also another index in its column.
 function Window.onPlace(self: Window, handler: (place: Place) -> ())
-	table.insert(self.placeHandlers, handler)
+	table.insert(self.placeHandlers, check.handler(handler, "handler"))
 end
 
 function Window.onUp(self: Window, handler: () -> ())
-	table.insert(self.upHandlers, handler)
+	table.insert(self.upHandlers, check.handler(handler, "handler"))
 end
 
 -- ---- A new window ----
 
 -- It is on the screen when it has a place: dock or float.
 local function newWindow(options: Options): Window
-	local id = options.id
+	options = check.options(options)
+	local id = if options.id then check.text(options.id, "id") else nil
 	for _, other in layout.windows do
 		if id and other.id == id then
 			error(`the window "{id}" is open already`, 2)
 		end
 	end
-	local title, titleTooltip = words(options.title or "", "title"), words(options.titleTooltip or "", "titleTooltip")
-	local floatWidth = pixels(options.width or WIDTH, "width")
+	local title, titleTooltip = check.text(options.title or "", "title"), check.text(options.titleTooltip or "", "titleTooltip")
+	local icon = check.icon(options.icon or "")
+	local floatWidth = check.number(options.width or WIDTH, "width")
 	local sizes = sizesOf(
-		pixels(options.height or 100, "height"),
-		pixels(options.minHeight or 0, "minHeight"),
-		if options.maxHeight then pixels(options.maxHeight, "maxHeight") else nil
+		check.number(options.height or 100, "height"),
+		check.number(options.minHeight or 0, "minHeight"),
+		if options.maxHeight then check.number(options.maxHeight, "maxHeight") else nil
 	)
 
 	local root = ui.load("window.rml", { parent = layout.layer })
@@ -217,7 +208,7 @@ local function newWindow(options: Options): Window
 	end
 	showTitle(window, title, titleTooltip)
 	window:setUp(options.hasUp == true)
-	local problem = showIcon(window, options.icon or "")
+	local problem = showIcon(window, icon)
 	if problem == nil and options.file then
 		-- caller: the file is one of the module that has called this one.
 		local inside: any = { parent = window.content, data = options.data, actions = options.actions, caller = true }

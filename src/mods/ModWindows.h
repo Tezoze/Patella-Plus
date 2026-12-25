@@ -45,8 +45,8 @@ public:
 	// Force: also where another window must shrink, and one that the player had closed. No window and no problem: the player
 	// keeps it closed, there is no room, or another dialog is open. A problem may have several lines, one for each mistake.
 	virtual std::expected<std::optional<int>, std::string> Open(TWindowRequest Request, bool Force) = 0;
-	virtual void Close(int Window) = 0;                // by the mod; gives no event
-	virtual void CloseAll(std::string_view ModId) = 0; // the mod ended
+	virtual void Close(int Window) = 0;                         // by the mod; gives no event
+	virtual void CloseAll(std::string_view ModId) noexcept = 0; // the mod ended; also without memory
 	// The files of its styles or pictures have changed. What is wrong with them: such a window stays as it was.
 	virtual std::vector<std::string> Restyle(std::string_view ModId) = 0;
 	virtual std::vector<TWindowEvent> TakeEvents() = 0;      // in order

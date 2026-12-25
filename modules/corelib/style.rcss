@@ -70,8 +70,9 @@ scrollbarvertical sliderarrowinc { width: 12px; height: 12px; decorator: skin(sc
 .corelib-window > .bar > .icon > item { display: block; width: 12px; height: 12px; }
 .corelib-window > .bar > .title {
 	position: absolute; left: 20px; top: 2px; right: 41px; height: 14px; overflow: hidden; clip: always;
-	white-space: nowrap; text-overflow: "..."; color: #909090;
+	white-space: nowrap; color: #909090;
 }
+.corelib-window.of-mod > .bar > .title { text-overflow: "..."; } /* the client's own titles are cut */
 
 .corelib-window > .up, .corelib-window > .minimize, .corelib-window > .close {
 	position: absolute; top: 2px; width: 12px; height: 12px; drag: block;

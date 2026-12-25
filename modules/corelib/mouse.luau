@@ -36,6 +36,7 @@ local function listen(window: layout.Window, controls: Controls, canFloat: boole
 	-- ---- The place ----
 
 	root:on("dragstart", function()
+		isDoubleClick = false
 		layout.hold(window, true)
 		root:toFront()
 	end)
@@ -80,6 +81,7 @@ local function listen(window: layout.Window, controls: Controls, canFloat: boole
 
 	for _, element in { height, corner } do
 		element:on("dragstart", function()
+			isDoubleClick = false
 			layout.hold(window, false)
 		end)
 		element:on("dragend", function()

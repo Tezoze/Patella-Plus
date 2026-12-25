@@ -151,6 +151,12 @@ void PushMember(lua_State *L, const TView &View)
 	PushValue(L, View.*Member);
 }
 
+template <typename TView>
+void PushNothing(lua_State *L, const TView &)
+{
+	lua_pushnil(L);
+}
+
 constexpr TViewField<TPosition> PositionFields[] = {
 	{"x", TType::Integer, false, nullptr, "Grows to the east.", PushMember<&TPosition::X>},
 	{"y", TType::Integer, false, nullptr, "Grows to the south.", PushMember<&TPosition::Y>},
@@ -200,6 +206,8 @@ constexpr TViewField<TPartPlace> PlaceFields[] = {
 	{"y", TType::Integer, true, nullptr, "Where it floats.", PushMember<&TPartPlace::y>},
 	{"isMinimized", TType::Boolean, true, nullptr, "Whether only its title is shown.", PushMember<&TPartPlace::IsMinimized>},
 	{"isFloating", TType::Boolean, true, nullptr, "Whether it is in no column.", PushMember<&TPartPlace::IsFloating>},
+	{"column", TType::Text, true, nullptr, "The name of its column. Only corelib says it, in window:onPlace: the client doesn't keep it.", PushNothing},
+	{"index", TType::Integer, true, nullptr, "Its place there, 1 is the top. The client doesn't keep it either.", PushNothing},
 };
 
 constexpr TViewField<TPartView> PartFields[] = {

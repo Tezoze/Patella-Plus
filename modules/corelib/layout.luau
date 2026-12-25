@@ -125,7 +125,8 @@ local function placeOf(window: Window): Place
 	local isMinimized = window.restored ~= nil
 	local height = (if window.restored then window.restored.height else window.height) - FRAME
 	if window.column then
-		return { height = height, isMinimized = isMinimized, isFloating = false }
+		local index = table.find(window.column.windows, window)
+		return { height = height, isMinimized = isMinimized, isFloating = false, column = window.column.name, index = index }
 	end
 	return { height = height, isMinimized = isMinimized, isFloating = true, width = window.width, x = window.x, y = window.y }
 end
@@ -134,29 +135,37 @@ local function isSame(one: Place, other: Place): boolean
 	return one.height == other.height
 		and one.isMinimized == other.isMinimized
 		and one.isFloating == other.isFloating
+		and one.column == other.column
+		and one.index == other.index
 		and one.width == other.width
 		and one.x == other.x
 		and one.y == other.y
 end
 
--- After each change, when everything is in its place: what the modules do then is a change of its own. closed: the windows that
--- it has ended. The functions are other modules', so modules.call runs them: a mistake in one is that module's.
-local function tell(closed: { Window })
-	for _, window in closed do
-		for _, handler in window.closeHandlers do
-			modules.call(handler)
+-- What the modules are still to hear, the oldest first: which handler of the window is called with what.
+type News = { window: Window, handler: (any) -> (), place: Place? }
+local news: { News } = {}
+local rest: Connection? = nil -- the timer for what one call couldn't deliver
+
+-- The functions are other modules', so modules.call runs them: a mistake in one is that module's.
+local function deliver()
+	local isFirst = news[1] ~= nil and rest == nil
+	if isFirst then
+		-- One that takes too long ends this call, too. Then the others hear of it here.
+		rest = timers.after(50, function()
+			rest = nil
+			deliver()
+		end)
+	end
+	while news[1] do
+		local its = table.remove(news, 1) :: News
+		if its.place == nil or not its.window.isClosed then
+			modules.call(its.handler, its.place)
 		end
 	end
-	if held == nil then -- else it isn't in its place yet
-		for _, window in table.clone(windows) do
-			local place = placeOf(window)
-			if window.isPlaced and not window.isClosed and (window.told == nil or not isSame(window.told, place)) then
-				window.told = place
-				for _, handler in window.placeHandlers do
-					modules.call(handler, place)
-				end
-			end
-		end
+	if isFirst and rest then
+		rest:stop()
+		rest = nil
 	end
 	local room = -1
 	for _, column in columns do
@@ -166,6 +175,26 @@ local function tell(closed: { Window })
 		lastRoom = room
 		client.setRoom(room) -- mods ask for it before they open a window
 	end
+end
+
+-- After each change, when everything is in its place: what the modules do then is a change of its own. closed: the windows that
+-- it has ended.
+local function tell(closed: { Window })
+	for _, window in closed do
+		for _, handler in window.closeHandlers do
+			table.insert(news, { window = window, handler = handler })
+		end
+	end
+	for _, window in if held then {} else windows do -- held: it isn't in its place yet
+		local place = placeOf(window)
+		if window.isPlaced and (window.told == nil or not isSame(window.told, place)) then
+			window.told = place
+			for _, handler in window.placeHandlers do
+				table.insert(news, { window = window, handler = handler, place = place })
+			end
+		end
+	end
+	deliver()
 end
 
 -- ---- Changes: each gives the windows that it has closed, for tell ----
@@ -217,15 +246,16 @@ local function leave(window: Window)
 	end
 end
 
-local function dock(window: Window, column: Column): { Window }
+-- index: from 1 at the top; nil: below the others.
+local function dock(window: Window, column: Column, index: number?): { Window }
 	leave(window)
 	window.root:setClass("floating", false)
 	window.root:setStyle("z-index", nil) -- not in front any more
 	window.column = column
 	if not column.isMeasured then
-		table.insert(column.windows, window)
+		table.insert(column.windows, math.min(index or math.huge, #column.windows + 1), window)
 	end
-	return share(column, { kind = "new", window = window })
+	return share(column, { kind = "new", window = window, index = index })
 end
 
 local function float(window: Window, x: number, y: number)

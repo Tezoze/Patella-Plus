@@ -106,6 +106,47 @@ bool SkinsExist(std::string_view Value)
 	return true;
 }
 
+constexpr std::string_view OwnStylesOnly = "only a page's own styles can say this";
+
+// What the base style's decorator may not have, else empty. A picture is found from the file of its page, and what a variable
+// stands for is known only in a page, which would then fail for it: so it is skins alone.
+std::string_view RefusedInBase(std::string_view Decorator)
+{
+	if (Decorator.contains("var(")) return "var() in a decorator";
+	int Depth = 0;
+	for (std::size_t Pos = 0; Pos < Decorator.size(); ++Pos) {
+		if (Decorator[Pos] == ')') --Depth;
+		if (Decorator[Pos] != '(' || Depth++ > 0) continue;
+		const std::string_view Before = Decorator.substr(0, Pos);
+		if (!Before.ends_with("skin") || (Pos > 4 && IsNameLetter(Before[Pos - 5]))) return "a picture";
+	}
+	return {};
+}
+
+std::string WithoutComments(std::string_view Style)
+{
+	std::string Result;
+	while (true) {
+		const std::size_t Start = Style.find("/*");
+		Result += Style.substr(0, Start);
+		const std::size_t End = Start == std::string_view::npos ? Start : Style.find("*/", Start + 2);
+		if (End == std::string_view::npos) return Result;
+		Style.remove_prefix(End + 2);
+	}
+}
+
+// The rule that gives pictures names, else empty.
+std::string_view PictureRule(std::string_view Style)
+{
+	for (std::size_t Pos = Style.find('@'); Pos != std::string_view::npos; Pos = Style.find('@', Pos + 1)) {
+		const std::size_t Start = Style.find_first_not_of(" \t\r\n", Pos + 1);
+		if (Start == std::string_view::npos) break;
+		for (const std::string_view Name : {"@spritesheet", "@decorator"})
+			if (Style.substr(Start).starts_with(Name.substr(1))) return Name;
+	}
+	return {};
+}
+
 constexpr std::array<std::string_view, 9> RefusedProperties{"box-shadow", "filter", "backdrop-filter", "mask-image", "transform", "transform-origin", "perspective", "perspective-origin", "font-effect"};
 constexpr std::array<std::string_view, 5> RefusedParts{"transform-origin-x", "transform-origin-y", "transform-origin-z", "perspective-origin-x", "perspective-origin-y"};
 constexpr std::array<std::string_view, 4> FontFamilies{"smooth", "sharp", "bordered", "small"};
@@ -245,10 +286,15 @@ bool PatellaAllows(const String &Property, const String &Value)
 	if (Running.OwnStyles > 0) return true;
 	const TPageCount *const Page = Running.Page();
 	const bool IsBase = Page != nullptr && Page->IsBase;
-	// The mouse goes through the overlays of the mods because of the first, and a picture is found from the file of its page.
-	if (IsBase && (Property == "pointer-events" || (Property == "decorator" && (Value.contains("image(") || Value.contains("tiled-"))))) {
-		Tell(std::format("{}: only a page's own styles can say this", Property == "decorator" ? std::string_view("a picture") : std::string_view(Property)));
-		return false;
+	if (IsBase) {
+		std::string_view Refused;
+		if (Property == "pointer-events") Refused = Property; // the mouse goes through the overlays of the mods because of it
+		if (Property == "fill-image") Refused = "a picture";
+		if (Property == "decorator") Refused = RefusedInBase(Value);
+		if (!Refused.empty()) {
+			Tell(std::format("{}: {}", Refused, OwnStylesOnly));
+			return false;
+		}
 	}
 	if ((Property == "font-size" && !IsBase) || Property == "font") {
 		Tell(std::format("{}: {}", Property, NoSizes));
@@ -319,6 +365,12 @@ bool PatellaMayRead(const String &Style)
 	if (Style.contains("@font-face")) {
 		Tell("@font-face: a page has the client's four fonts");
 		return false;
+	}
+	if (Page->IsBase) {
+		if (const std::string_view Rule = PictureRule(WithoutComments(Style)); !Rule.empty()) {
+			Tell(std::format("{}: {}", Rule, OwnStylesOnly));
+			return false;
+		}
 	}
 	int Rules = 0, Selectors = 1, Brackets = 0;
 	for (std::size_t Pos = 0; Pos < Style.size(); ++Pos) {

@@ -70,6 +70,7 @@ local function open(part)
 		canFloat = part.canFloat,
 		hasUp = part.hasUp,
 	})
+	window.root:setClass("of-mod", string.sub(part.name, 1, 4) == "mod-")
 	addPart(part.name, window.content)
 	windows[part.name] = { window = window, part = part }
 

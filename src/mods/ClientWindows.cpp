@@ -328,7 +328,7 @@ public:
 		if (const auto Window = Find(Number); Window != Windows.end()) Remove(Window);
 	}
 
-	void CloseAll(std::string_view ModId) override
+	void CloseAll(std::string_view ModId) noexcept override
 	{
 		NotePlaces();
 		for (auto Window = Windows.begin(); Window != Windows.end();) {
