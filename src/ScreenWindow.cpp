@@ -1,0 +1,258 @@
+// ScreenWindow.cpp (Patella-Plus, not in the original): see ScreenWindow.h.
+
+#include "ScreenWindow.h"
+
+#include "Help.h"
+#include "MainWindow.h"
+#include "Status.h"
+#include "Surface.h"
+#include "mods/ClientScreen.h"
+
+#include <algorithm>
+#include <utility>
+
+namespace patella {
+
+TScreenWindow::~TScreenWindow()
+{
+	CheckClosed("TScreenWindow");
+	if (Interaction().GetMouseOverText() == Tooltip.c_str()) Interaction().SetMouseOverText(nullptr);
+}
+
+// What the mouse holds belongs to the picture that the player saw, a scroll bar as well as a window's title.
+void TScreenWindow::SetScreen(ui::IScreen *Its)
+{
+	if (Its == Screen) return;
+	LetGoOfMouse();
+	if (Page) Page->Leave();
+	Page.reset();
+	if (Screen != nullptr) Screen->SetParts(NoParts());
+	Screen = Its;
+	Areas.clear();
+	for (TPart &Part : Parts) Part.IsShown = false;
+	if (Screen == nullptr) return;
+	Page.emplace(*Screen, ToUtf8);
+	Screen->SetParts(*this);
+}
+
+// ---- The parts ----
+
+void TScreenWindow::AddPart(std::string_view Name, TComponent *Part, int LeastWidth, int LeastHeight)
+{
+	Parts.push_back({std::string(Name), Part, LeastWidth, LeastHeight});
+	AppendChild(Part);
+	PlacePart(Parts.back());
+}
+
+void TScreenWindow::ExchangePart(TComponent *Old, TComponent *New, int LeastHeight)
+{
+	const auto Its = std::ranges::find(Parts, Old, &TPart::Its);
+	if (Its == Parts.end()) return;
+	Its->Its = New; // before RemoveChild looks for Old
+	Its->LeastHeight = LeastHeight;
+	InsertChildAfter(Old, New);
+	DeleteChild(Old);
+	PlacePart(*std::ranges::find(Parts, New, &TPart::Its));
+}
+
+void TScreenWindow::PlaceParts()
+{
+	for (TPart &Part : Parts) PlacePart(Part);
+}
+
+void TScreenWindow::PlacePart(TPart &Part)
+{
+	const auto Found = Areas.find(Part.Name);
+	TComponent &Its = *Part.Its;
+	// Left of or above the edge the client can't draw.
+	Part.IsShown = Found != Areas.end() && Found->second.x >= 0 && Found->second.y >= 0 && Found->second.Width >= Part.LeastWidth
+		&& Found->second.Height >= (std::max)(Part.LeastHeight, Its.GetMinimumHeight());
+	if (!Part.IsShown) {
+		if (Capture == &Its) LetGoOfMouse();
+		return;
+	}
+	const ui::TArea &Area = Found->second;
+	Its.SetPosition(Area.x, Area.y);
+	Its.SetSize(Area.Width, Area.Height);
+	Its.Arrange();
+}
+
+void TScreenWindow::Place(std::string_view Name, std::optional<ui::TArea> Area)
+{
+	try {
+		if (Area)
+			Areas.insert_or_assign(std::string(Name), *Area);
+		else if (const auto Its = Areas.find(Name); Its != Areas.end())
+			Areas.erase(Its);
+		if (const auto Its = std::ranges::find(Parts, Name, &TPart::Name); Its != Parts.end()) PlacePart(*Its);
+	} catch (...) {
+		KeepException(); // the page would swallow it
+	}
+}
+
+void TScreenWindow::Draw(std::string_view Name, ui::TArea Area, platform::TEdgeRect Clip)
+{
+	const auto Part = std::ranges::find(Parts, Name, &TPart::Name);
+	if (Part == Parts.end() || !Part->IsShown || Area.x < 0 || Area.y < 0) return;
+	struct TClip {
+		explicit TClip(const platform::TEdgeRect &Its) { GraphicsEngine().GetSurface()->SetPartClip(Its); }
+		~TClip() { GraphicsEngine().GetSurface()->SetPartClip(std::nullopt); }
+		TClip(const TClip &) = delete;
+		TClip &operator=(const TClip &) = delete;
+	};
+	try {
+		const TClip Cut(Clip);
+		Part->Its->Draw(SCREEN_SURFACE, Area.x, Area.y);
+	} catch (...) {
+		KeepException();
+	}
+}
+
+// The release that follows does nothing: else it would go to what is under the mouse then, a click on the map. What is held needs no
+// capture: neither the map nor an item that is dragged has it.
+void TScreenWindow::LetGoOfMouse()
+{
+	if (TMainWindow *Main = GUI().MainWindow.get(); Main != nullptr) Main->StopDragging();
+	switch (Interaction().GetActionState()) {
+	case ACTIONSTATE_LEFT_BUTTON_DOWN:
+	case ACTIONSTATE_RIGHT_BUTTON_DOWN:
+	case ACTIONSTATE_BOTH_BUTTONS_DOWN:
+	case ACTIONSTATE_LEFT_RELEASED:
+	case ACTIONSTATE_RIGHT_RELEASED:
+	case ACTIONSTATE_DRAGGING: Interaction().SetActionState(ACTIONSTATE_NONE); break;
+	default: break;
+	}
+}
+
+void TScreenWindow::RemoveChild(TComponent *Child)
+{
+	if (Child == Capture) LetGoOfMouse();
+	std::erase_if(Parts, [Child](const TPart &Part) { return Part.Its == Child; });
+	TWindow::RemoveChild(Child);
+	PartGone(Child);
+}
+
+// ---- The picture ----
+
+void TScreenWindow::Draw(int Surface, int x, int y)
+{
+	ThrowKept();
+	if (Screen != nullptr && !IsReady) return;
+	// Where the page has nothing the last picture would stay; without modules, everywhere but under the dialogs.
+	GraphicsEngine().GetSurface()->FillRectangle(Surface, TRect(x, y, Width, Height), TRGBColor(0, 0, 0));
+	if (Screen == nullptr) return;
+	Page->NoteMouse();
+	Screen->Draw(PagePainter(), x, y, {x, y, x + Width, y + Height});
+	ThrowKept();
+}
+
+// ---- The mouse ----
+
+TComponent *TScreenWindow::PartAt(int x, int y)
+{
+	const std::string Name = Screen->PartAt(x, y);
+	if (Name.empty()) return nullptr;
+	const auto Part = std::ranges::find(Parts, Name, &TPart::Name);
+	return Part == Parts.end() || !Part->IsShown ? nullptr : Part->Its;
+}
+
+// The page hears of it over a part, too: the window around the part is under the mouse as well.
+bool TScreenWindow::MouseMove(int x, int y)
+{
+	if (Capture != nullptr) return TWindow::MouseMove(x, y);
+	if (!IsSeen()) return false;
+	const bool IsHeld = Page->IsHeld();
+	Page->MouseMove(x, y);
+	if (IsHeld) return true;
+	TComponent *Part = PartAt(x, y);
+	return Part == nullptr || Part->MouseMove(x - Part->OffsetX, y - Part->OffsetY);
+}
+
+// A press that no part takes is the page's, also over a part: the window around it may be moved with it.
+bool TScreenWindow::PressPage(int x, int y)
+{
+	Page->LeftButtonDown(x, y);
+	SetCapture(nullptr);
+	return true;
+}
+
+bool TScreenWindow::LeftButtonDown(int x, int y, int Flags)
+{
+	if (Capture != nullptr) return TWindow::LeftButtonDown(x, y, Flags);
+	if (!IsSeen() || Page->IsHeld()) return IsSeen();
+	TComponent *Part = PartAt(x, y);
+	return (Part != nullptr && Part->LeftButtonDown(x - Part->OffsetX, y - Part->OffsetY, Flags)) || PressPage(x, y);
+}
+
+bool TScreenWindow::LeftButtonDoubleClick(int x, int y, int Flags)
+{
+	if (Capture != nullptr) return TWindow::LeftButtonDoubleClick(x, y, Flags);
+	if (!IsSeen() || Page->IsHeld()) return IsSeen();
+	TComponent *Part = PartAt(x, y);
+	return (Part != nullptr && Part->LeftButtonDoubleClick(x - Part->OffsetX, y - Part->OffsetY, Flags)) || PressPage(x, y);
+}
+
+bool TScreenWindow::LeftButtonUp(int x, int y, int Flags)
+{
+	if (Capture != nullptr) return TWindow::LeftButtonUp(x, y, Flags);
+	if (!IsSeen()) return false;
+	if (Page->IsHeld()) {
+		Page->LeftButtonUp(x, y);
+		ReleaseCapture(nullptr);
+		return true;
+	}
+	TComponent *Part = PartAt(x, y);
+	if (Part != nullptr) return Part->LeftButtonUp(x - Part->OffsetX, y - Part->OffsetY, Flags);
+	return Page->LeftButtonUp(x, y);
+}
+
+bool TScreenWindow::RightButtonUp(int x, int y, int Flags)
+{
+	if (Capture != nullptr) return TWindow::RightButtonUp(x, y, Flags);
+	if (!IsSeen()) return false;
+	TComponent *Part = PartAt(x, y);
+	return (Part != nullptr && Part->RightButtonUp(x - Part->OffsetX, y - Part->OffsetY, Flags)) || Page->RightButtonUp(x, y);
+}
+
+bool TScreenWindow::MouseWheel(int x, int y, int Direction)
+{
+	if (Capture != nullptr) return TWindow::MouseWheel(x, y, Direction);
+	if (!IsSeen()) return false;
+	TComponent *Part = Page->IsHeld() ? nullptr : PartAt(x, y);
+	return (Part != nullptr && Part->MouseWheel(x - Part->OffsetX, y - Part->OffsetY, Direction)) || Page->MouseWheel(x, y, Direction);
+}
+
+void TScreenWindow::MouseHover(int x, int y)
+{
+	if (!IsSeen()) return;
+	if (TComponent *Part = PartAt(x, y)) return Part->MouseHover(x - Part->OffsetX, y - Part->OffsetY);
+	Interaction().SetMouseOverText(nullptr); // it may show the old one
+	Tooltip = ToClient(Screen->TooltipAt(x, y));
+	if (!Tooltip.empty()) Interaction().SetMouseOverText(Tooltip.c_str());
+}
+
+// The client's help knows nothing of the page.
+bool TScreenWindow::HelpMouseMove(int x, int y)
+{
+	TComponent *Part = IsSeen() ? PartAt(x, y) : nullptr;
+	if (Part != nullptr && Part->HelpMouseMove(x - Part->OffsetX, y - Part->OffsetY)) {
+		Help().MovePosition(Part->OffsetX, Part->OffsetY);
+		return true;
+	}
+	Help().SetHandle(HELP_NONE);
+	return false;
+}
+
+void TScreenWindow::ReleaseCapture(TComponent *Component)
+{
+	if (Page && Page->IsHeld()) Page->StopMouse();
+	TWindow::ReleaseCapture(Component);
+}
+
+void TScreenWindow::StopDragging()
+{
+	if (Page) Page->StopMouse();
+	TWindow::StopDragging();
+}
+
+} // namespace patella

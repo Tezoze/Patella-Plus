@@ -17,6 +17,7 @@
 #include "Status.h"
 #include "Utils.h"
 #include "graphics.h"
+#include "mods/ClientScreen.h"
 #include "mods/WindowPlaces.h"
 #include "sysinc.h"
 #include "types/Cp1252.h"
@@ -82,6 +83,12 @@ ui::TSkinParts SkinFrame(int TopLeft, int Top, int TopRight, int Left, int Middl
 	const std::array Its{TopLeft, Top, TopRight, Left, Middle, Right, BottomLeft, Bottom, BottomRight};
 	std::ranges::transform(Its, Parts.Areas.begin(), AreaOf); // SKIN_NONE is 0 wide
 	return Parts;
+}
+
+// As large as Size, in the middle of Its.
+ui::TArea Inside(const ui::TArea &Its, const TRect &Size)
+{
+	return {Its.x + (Its.Width - Size.width) / 2, Its.y + (Its.Height - Size.height) / 2, Size.width, Size.height};
 }
 
 ui::TSkinParts Alone(int Skin) { return SkinFrame(SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_NONE, Skin, SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_NONE); }
@@ -206,6 +213,16 @@ public:
 				Out.Fill = 0xFF363636U;
 			} else if (Name == "check-on" || Name == "check-off")
 				Out = Alone(Name == "check-on" ? SKIN_CHECKBOX_CHECKED : SKIN_CHECKBOX_UNCHECKED);
+			else if (Name == "icon-skills")
+				Out = Alone(SKIN_SKILLS_ICON);
+			else if (Name == "icon-battle")
+				Out = Alone(SKIN_BATTLE_ICON);
+			else if (Name == "icon-vip")
+				Out = Alone(SKIN_VIP_ICON);
+			else if (Name == "icon-trade")
+				Out = Alone(SKIN_TRADE_ICON);
+			else if (Name == "icon-mod")
+				Out.Areas[TParts::Middle] = Inside(AreaOf(SKIN_HELP_BUTTON_UP), ::SkinProperties().SubWindow.Icon); // its "?" without the button's frame
 			else if (Name == "scroll-up" || Name == "scroll-down")
 				Out = Alone(Name == "scroll-up" ? SKIN_SCROLL_UP_BUTTON_UP : SKIN_SCROLL_DOWN_BUTTON_UP);
 			else if (Name == "scroll-back")
@@ -273,13 +290,7 @@ std::string ClientText(std::string_view Utf8)
 
 // ---- The windows ----
 
-class TNoParts final : public ui::IParts {
-public:
-	void Place(std::string_view, std::optional<ui::TArea>) override {}
-	void Draw(std::string_view, ui::TArea, platform::TEdgeRect) override {}
-};
-
-class TClientWindows final : public IClientWindows, private IModFrameOwner {
+class TClientWindows final : public IClientWindows, private IModFrameOwner, private IModPartOwner {
 public:
 	TClientWindows(IModGame &ItsGame, std::filesystem::path ItsData) : Game(ItsGame), Data(std::move(ItsData)) {}
 
@@ -362,7 +373,7 @@ public:
 	std::expected<std::unique_ptr<ui::IScreen>, std::string> MakeScreen() override
 	{
 		if (IsOver || !ui::StartPages(Pictures)) return std::unexpected("the client can't show windows of modules");
-		return ui::MakeScreen(Parts);
+		return ui::MakeScreen(NoParts());
 	}
 
 	void End() noexcept override
@@ -387,6 +398,7 @@ private:
 		TWindowRequest::TKind Kind = TWindowRequest::TKind::Window;
 		bool IsOpen = false;            // a dialog also while it waits for its turn
 		TSubWindow *Frame = nullptr;    // of an open window
+		TWindowPlace Place;             // of a window: as the modules say it
 		TModOverlay *Overlay = nullptr; // an open one
 		bool ClosedByPlayer = false;
 		bool HasFailed = false;
@@ -402,7 +414,6 @@ private:
 	IModGame &Game;
 	std::filesystem::path Data;
 	TClientPictures Pictures;
-	TNoParts Parts;
 	std::unique_ptr<TWindows> Left = std::make_unique<TWindows>();
 	TWindows &Windows = *Left;
 	std::map<std::string, TMod, std::less<>> Mods;
@@ -446,30 +457,30 @@ private:
 			const auto Mod = Mods.find(Window.ModId);
 			if (Window.Frame == nullptr || Mod == Mods.end()) continue;
 			try {
-				Mod->second.Places.Set(Window.Name, PlaceOf(Window));
+				Mod->second.Places.Set(Window.Name, Window.Place);
 			} catch (...) {
 				// No memory. It is as it was before.
 			}
 		}
 	}
 
-	static TWindowPlace PlaceOf(const TWindow &Window)
+	static TPartPlace PartPlaceOf(const TWindowPlace &Its)
 	{
-		TWindowPlace Place;
-		Place.Height = Window.Frame->GetBody()->Height;
-		Place.Minimized = Window.Frame->IsMinimized;
-		Place.Width = static_cast<const TModWindowBody *>(Window.Frame->GetBody())->FloatWidth;
-		Place.Floats = Window.Frame->Floats;
-		if (Place.Floats) {
-			Place.x = Window.Frame->OffsetX;
-			Place.y = Window.Frame->OffsetY;
+		TPartPlace Place;
+		if (Its.Height > 0) Place.Height = Its.Height;
+		if (Its.Width > 0) Place.Width = Its.Width;
+		Place.IsMinimized = Its.Minimized;
+		Place.IsFloating = Its.Floats;
+		if (Its.Floats) {
+			Place.x = Its.x;
+			Place.y = Its.y;
 		}
 		return Place;
 	}
 
 	std::expected<std::optional<int>, std::string> OpenWindow(TWindowRequest &Request, bool Force)
 	{
-		if (IsOver || ::GUI().MainWindow == nullptr || ::GUI().MainWindow->DialogWindow == nullptr) return std::nullopt;
+		if (IsOver || ::GUI().MainWindow == nullptr || ::GUI().MainWindow->Screen == nullptr) return std::nullopt;
 		using TKind = TWindowRequest::TKind;
 		const bool HasPlace = Request.Kind == TKind::Window;
 		if (Request.Kind == TKind::Dialog && HasDialog()) return std::nullopt;
@@ -502,18 +513,14 @@ private:
 				return Window.Number;
 			}
 			TMod &Mod = ModOf(Request);
-			const int Wanted = Place.Height > 0 ? Place.Height : Request.Height;
-			if (Place.Floats) {
-				Float(Window, Place, Wanted);
-			} else if (!Dock(Window, Place.Width, Wanted, Force)) {
+			if (!Show(Window, Request, Place, Force)) {
 				if (Mod.WithoutRoom.insert(Request.Name).second)
 					Tell(Request.ModName, std::format("{}: no room in the side bar. Options, Mods, \"Show windows\" opens it.", Window.Page->Title()), false);
 				Remove(Its);
 				return std::nullopt;
 			}
 			Mod.WithoutRoom.erase(Request.Name);
-			if (Place.Minimized && !Force) Window.Frame->Minimize();
-			Mod.Places.Set(Request.Name, PlaceOf(Window));
+			Mod.Places.Set(Request.Name, Window.Place);
 		} catch (...) {
 			Remove(Its);
 			throw;
@@ -559,35 +566,26 @@ private:
 		return (std::max)(Wanted, MinModWindowHeight);
 	}
 
-	TSubWindow *MakeFrame(TWindow &Window, int FloatWidth, int PageHeight)
+	// Opens the window's part. Without Force only where nothing else must shrink.
+	bool Show(TWindow &Window, const TWindowRequest &Request, const TWindowPlace &Place, bool Force)
 	{
-		return CreateModWindow({*Window.Body, *this, Window.Number, ClientText(Window.Page->Title()), ClientText(Window.ModName), PageHeight, FloatWidth > 0 ? FloatWidth : ::SkinProperties().SideBarWidth});
-	}
-
-	void Float(TWindow &Window, const TWindowPlace &Place, int PageHeight)
-	{
-		const int Width = Place.Width > 0 ? Place.Width : ::SkinProperties().SideBarWidth;
-		PageHeight = PageHeightOf(Window, Width, PageHeight);
-		Window.Frame = MakeFrame(Window, Width, PageHeight);
-		Window.IsOpen = true;
-		::GUI().MainWindow->Floating->AddWindow(Window.Frame, Place.x, Place.y, PageHeight + TSubWindow::GetFrameHeight());
-	}
-
-	// Puts it into the side bar. Without Force only where nothing else must shrink.
-	bool Dock(TWindow &Window, int FloatWidth, int PageHeight, bool Force)
-	{
-		TDialogWindow &Column = *::GUI().MainWindow->DialogWindow;
-		const int Edges = TSubWindow::GetFrameHeight();
-		PageHeight = PageHeightOf(Window, ::SkinProperties().SideBarWidth, PageHeight);
-		if (const int Room = Column.GetFreeHeight() - Edges; !Force && Room < PageHeight) {
+		const int Wanted = Place.Height > 0 ? Place.Height : Request.Height;
+		const int SideBar = ::SkinProperties().SideBarWidth;
+		int PageHeight = PageHeightOf(Window, Place.Floats && Place.Width > 0 ? Place.Width : SideBar, Wanted);
+		if (const int Room = FreePartRoom() - TSubWindow::GetFrameHeight(); !Place.Floats && !Force && Room < PageHeight) {
 			if (Room < MinModWindowHeight) return false;
 			PageHeight = Room;
 		}
-		TSubWindow *Frame = MakeFrame(Window, FloatWidth, PageHeight);
-		Window.Frame = Frame;
+		Window.Place = Place;
+		Window.Place.Open = true;
+		Window.Place.Height = PageHeight;
+		if (Window.Place.Width <= 0) Window.Place.Width = SideBar;
+		if (Force) Window.Place.Minimized = false;
+		const std::string &Title = Window.Page->Title();
+		Window.Frame = CreateModWindow({*Window.Body, *this, Window.Number, PageHeight});
 		Window.IsOpen = true;
-		Column.Rearrange(16, Frame); // it may be closed at once, where the column is very low
-		return Window.IsOpen;
+		OpenModPart({Window.Number, this, Title, std::format("{} - a window of the mod {}", Title, Window.ModName), Force, PartPlaceOf(Window.Place)}, Window.Frame);
+		return true;
 	}
 
 	void TakeEventsOf(TWindow &Window, std::vector<TWindowEvent> &Events)
@@ -602,9 +600,8 @@ private:
 			Events.push_back({Window.Number, TWindowEvent::TKind::Closed, {}, {}});
 			const auto Mod = Mods.find(Window.ModId);
 			if (Mod == Mods.end() || !Window.ClosedByPlayer) return;
-			TWindowPlace Place = Mod->second.Places.Find(Window.Name).value_or(TWindowPlace());
-			Place.Open = false;
-			Mod->second.Places.Set(Window.Name, Place);
+			Window.Place.Open = false;
+			Mod->second.Places.Set(Window.Name, Window.Place);
 		}
 	}
 
@@ -622,6 +619,21 @@ private:
 			// It isn't counted.
 		}
 		Windows.erase(Window);
+	}
+
+	// IModPartOwner
+	TPartPlace RememberPart(int Number, const TPartPlace &Place) override
+	{
+		const auto Window = Find(Number);
+		if (Window == Windows.end()) return {};
+		TWindowPlace &Its = Window->Place;
+		Its.Height = Place.Height.value_or(Its.Height);
+		Its.Width = Place.Width.value_or(Its.Width);
+		Its.x = Place.x.value_or(Its.x);
+		Its.y = Place.y.value_or(Its.y);
+		Its.Minimized = Place.IsMinimized.value_or(Its.Minimized);
+		Its.Floats = Place.IsFloating.value_or(Its.Floats);
+		return PartPlaceOf(Its);
 	}
 
 	// IModFrameOwner

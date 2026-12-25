@@ -147,7 +147,7 @@ TSubWindow *CreateNpcTradeWindow();
 // the window closes without a packet), the window closed (MESSAGE_NPC_TRADE_CLOSED: the inventory the opening minimised
 // is restored), the game left.
 void OpenNpcTradeWindow(TMainWindow &MainWindow);
-void UpdateNpcTradeGoods(TMainWindow &MainWindow);
+void UpdateNpcTradeGoods();
 void CloseNpcTradeWindow(TMainWindow &MainWindow);
 void RestoreNpcTradeInventory(TMainWindow &MainWindow);
 void ResetNpcTradeWindow();

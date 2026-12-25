@@ -13,7 +13,6 @@
 
 #include "DialogWindow.h"
 #include "DialogElements.h"
-#include "ModFrames.h"
 #include "Preferences.h"
 #include "Skins.h"
 #include "Surface.h"
@@ -33,9 +32,6 @@ int TDialogWindow::GetMinimumWidth()
 TContentWindow::TContentWindow(int _Identifier, bool _Background)
 {
 	Identifier = _Identifier;
-	Dragging = false;
-	DragX = 0;
-	DragY = 0;
 	BackgroundY = 0;
 	Background = _Background;
 }
@@ -104,6 +100,8 @@ int TSubWindow::GetFrameHeight()
 // A minimized window is its frame only.
 int TSubWindow::GetMinimumHeight()
 {
+	if (IsBare)
+		return Body->GetMinimumHeight();
 	int Result = GetFrameHeight();
 	if (Body != nullptr && !IsMinimized)
 		Result += Body->GetMinimumHeight();
@@ -494,63 +492,12 @@ void TContentWindow::Draw(int Surface, int x, int y)
 		Child->Draw(Surface, Child->OffsetX + x, Child->OffsetY + y);
 }
 
+// Patella-Plus: as in the side panel, whose border was above the first window.
 void TContentWindow::Arrange()
 {
 	TWindow::Arrange();
-	BackgroundY = OffsetY % Skins()[SKIN_BACKGROUND].height;
-}
-
-void TContentWindow::ReleaseCapture(TComponent *Component)
-{
-	Dragging = false;
-	TWindow::ReleaseCapture(Component);
-}
-
-// While dragging, the window follows the mouse inside the column, which
-// rearranges the others around it.
-bool TContentWindow::MouseMove(int x, int y)
-{
-	if (Dragging) {
-		if (Identifier == MOD_WINDOW && patella::DragModWindow(static_cast<TSubWindow *>(this), x, y)) // Patella-Plus
-			return true;
-		TDialogWindow *Column = static_cast<TDialogWindow *>(GetParent());
-		int NewY = OffsetY - DragY + y;
-		if (NewY < 0)
-			NewY = 0;
-		if (NewY > Column->Height - Height)
-			NewY = Column->Height - Height;
-		SetPosition(OffsetX, NewY);
-		Column->Rearrange(1, this);
-		return true;
-	}
-	return TWindow::MouseMove(x, y);
-}
-
-// A press that no child takes starts dragging the window:
-// SetCapture(NULL) makes the parents send every mouse event here.
-bool TContentWindow::LeftButtonDown(int x, int y, int Flags)
-{
-	if (!TWindow::LeftButtonDown(x, y, Flags)) {
-		Dragging = true;
-		SetCapture(nullptr);
-		DragX = x;
-		DragY = y;
-	}
-	return true;
-}
-
-bool TContentWindow::LeftButtonUp(int x, int y, int Flags)
-{
-	if (Dragging) {
-		ReleaseCapture(nullptr);
-		if (Floats) { // Patella-Plus
-			patella::DropModWindow(static_cast<TSubWindow *>(this), x, y);
-			return true;
-		}
-		(static_cast<TDialogWindow *>(GetParent()))->Rearrange(1, nullptr);
-		return true;
-	}
-	return TWindow::LeftButtonUp(x, y, Flags);
+	const int PatternHeight = Skins()[SKIN_BACKGROUND].height;
+	BackgroundY = (OffsetY + PatternHeight - Skins()[SKIN_BORDER_EDGE_TOP].height % PatternHeight) % PatternHeight;
 }
 
 // --- TSubWindow ------------------------------------------------------------
@@ -588,10 +535,16 @@ TSubWindow::TSubWindow(int _Identifier, TSubWindowBody *_Body, bool _Resizable, 
 // shrank (4) or kept its height (32), then fits its children into its height (8).
 void TSubWindow::SetSize(int Width, int Height)
 {
-	TDialogWindow *Column = Floats ? nullptr : static_cast<TDialogWindow *>(GetParent());
+	if (IsBare) { // Patella-Plus: exactly as large as its place; a body that needs less leaves the rest to the background
+		TWindow::SetSize(Width, Height);
+		Body->SetPosition(0, 0);
+		Body->SetSize(Width, Height);
+		Background = Body->Height < Height;
+		Arrange();
+		return;
+	}
+	TDialogWindow *Column = static_cast<TDialogWindow *>(GetParent());
 	int Change = 0;
-	if (Floats) // Patella-Plus
-		patella::LimitFloatingWindow(*this, Width, Height);
 	if (IsMinimized) {
 		TWindow::SetSize(Width, SkinProperties().SubWindow.MinimizedHeight);
 	} else {
@@ -609,8 +562,6 @@ void TSubWindow::SetSize(int Width, int Height)
 		if (Resizer2 != nullptr)
 			SetChildArea(Resizer2, SkinProperties().SubWindow.Resizer2);
 	}
-	if (Identifier == MOD_WINDOW) // Patella-Plus: the width of the others never changes
-		patella::PlaceModWindowParts(*this);
 	Arrange();
 	if (Column != nullptr) {
 		switch (Change) {
@@ -642,6 +593,8 @@ void TSubWindow::Arrange()
 		PATELLA_ASSERT(Body!=nullptr);
 		UpdateContainerUpButton(Body);
 	}
+	if (IsBare)
+		return;
 	DrawingList[0] = TDrawing(SKIN_SUBWINDOW_CORNER_TOPLEFT, 0, 0, 0, 0, 0, 0);
 	DrawingList[1] = TDrawing(SKIN_SUBWINDOW_EDGE_TOP, Skins()[SKIN_SUBWINDOW_CORNER_TOPLEFT].width, 0, Width - Skins()[SKIN_SUBWINDOW_CORNER_TOPRIGHT].width - Skins()[SKIN_SUBWINDOW_CORNER_TOPLEFT].width,
 		Skins()[SKIN_SUBWINDOW_EDGE_TOP].height, 0, 0);
@@ -687,8 +640,11 @@ bool TSubWindow::MouseMove(int x, int y)
 // (event 9).
 bool TSubWindow::LeftButtonDoubleClick(int x, int y, int Flags)
 {
-	if (!TWindow::LeftButtonDoubleClick(x, y, Flags))
-		HandleEvent(EVENT_WINDOW_MINIMISE);
+	if (TWindow::LeftButtonDoubleClick(x, y, Flags))
+		return true;
+	if (IsBare)
+		return false;
+	HandleEvent(EVENT_WINDOW_MINIMISE);
 	return true;
 }
 
@@ -703,6 +659,31 @@ void TSubWindow::HandleEvent(int Event)
 		else
 			Minimize();
 	}
+}
+
+void TSubWindow::MakeBare()
+{
+	IsBare = true;
+	TComponent *const Buttons[] = {UpButton, CloseButton, MinimizeButton, Resizer1, Resizer2};
+	UpButton = nullptr;
+	CloseButton = nullptr;
+	MinimizeButton = nullptr;
+	Resizer1 = nullptr;
+	Resizer2 = nullptr;
+	for (TComponent *Button : Buttons) {
+		if (Button == nullptr)
+			continue;
+		if (IsChild(Button))
+			DeleteChild(Button);
+		else
+			DeleteComponent(Button);
+	}
+	for (TComponent *Part : {Icon, Title}) {
+		if (Part != nullptr && IsChild(Part))
+			RemoveChild(Part);
+	}
+	DrawingListLength = 0;
+	SetSize(Body->Width, Body->Height);
 }
 
 // The body is told first (without a NULL check) and leaves the
@@ -802,6 +783,8 @@ void TSubWindow::SetIcon(TComponent *_Icon)
 			DeleteComponent(Icon);
 	}
 	Icon = _Icon;
+	if (IsBare)
+		return;
 	InsertChild(_Icon);
 	SetChildArea(Icon, SkinProperties().SubWindow.Icon);
 }
@@ -815,6 +798,8 @@ void TSubWindow::SetTitle(TComponent *_Title)
 			DeleteComponent(Title);
 	}
 	Title = _Title;
+	if (IsBare)
+		return;
 	InsertChild(_Title);
 	SetChildArea(Title, SkinProperties().SubWindow.Title);
 }

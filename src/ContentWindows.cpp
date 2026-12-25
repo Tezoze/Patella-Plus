@@ -26,6 +26,7 @@
 #include "Talk.h"
 #include "common.h"
 #include "compat/print.h"
+#include "mods/ClientScreen.h"
 #include "platform/Platform.h"
 #include "types/FixedString.h"
 #include <cstddef>
@@ -172,7 +173,7 @@ TContentWindow *CreateSmallInventoryWindow(TWindow *Receiver)
 // A container's window: close (event 10) and minimize (event 9) go to the
 // window, "up" (event 3) to the body; the icon is the container object,
 // the title its name. The window gets the body's initial height before
-// MainWindow.cpp adds it to the column.
+// MainWindow.cpp opens it as a part.
 TSubWindow *CreateContainerWindow(int Container)
 {
 	TContainerWindowBody *Body = new TContainerWindowBody(Container);
@@ -265,11 +266,9 @@ TSubWindow *CreateBuddylistWindow()
 
 // --- TButtonsWindow ---------------------------------------------------------------
 
-TButtonsWindow::TButtonsWindow(TDialogWindow *_CheckObject, TWindow *Receiver)
+TButtonsWindow::TButtonsWindow(TWindow *Receiver)
 	: TContentWindow(BUTTONS_WINDOW, true)
 {
-	PATELLA_ASSERT(_CheckObject!=nullptr);
-	CheckObject = _CheckObject;
 	SetSize(SkinProperties().SideBarWidth, SkinProperties().ButtonsWindowHeight);
 	SkillsButton = new TTextToggleButton(SkinProperties().ButtonsWindowSkillsAndBattle.x, SkinProperties().ButtonsWindowSkillsAndBattle.y, "Skills", SKIN_SMALL_BUTTON_UP, SKIN_SMALL_BUTTON_DOWN,
 		TCallback(Receiver, EVENT_TOGGLE_SKILLS), TextOpenSkillsWindow, TextCloseSkillsWindow, false);
@@ -288,9 +287,9 @@ TButtonsWindow::TButtonsWindow(TDialogWindow *_CheckObject, TWindow *Receiver)
 // A button shows as pressed while its window is open.
 void TButtonsWindow::Draw(int Surface, int x, int y)
 {
-	SkillsButton->State = CheckObject->HasContentWindow(SKILLS_WINDOW);
-	BattleButton->State = CheckObject->HasContentWindow(BATTLE_WINDOW);
-	BuddyButton->State = CheckObject->HasContentWindow(BUDDYLIST_WINDOW);
+	SkillsButton->State = patella::IsPartOpen(SKILLS_WINDOW);
+	BattleButton->State = patella::IsPartOpen(BATTLE_WINDOW);
+	BuddyButton->State = patella::IsPartOpen(BUDDYLIST_WINDOW);
 	TContentWindow::Draw(Surface, x, y);
 }
 

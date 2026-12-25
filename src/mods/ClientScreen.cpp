@@ -1,0 +1,478 @@
+// ClientScreen.cpp: see ClientScreen.h. The client's text is Windows-1252, the modules' UTF-8.
+//
+// What is opened and closed is written down where it happens; whether something about an open one is another is only looked at when
+// the host asks (TakeEvents). So nothing in the client needs to say that a title, an icon or a height has changed.
+
+#include "mods/ClientScreen.h"
+
+#include "ContentWindows.h"
+#include "DialogElements.h"
+#include "DialogWindow.h"
+#include "GUI.h"
+#include "Inventory.h"
+#include "MainWindow.h"
+#include "MapWindow.h"
+#include "NpcTradeWindow.h"
+#include "Preferences.h"
+#include "ScreenWindow.h"
+#include "Skins.h"
+#include "graphics.h"
+#include "mods/Mods.h"
+#include "types/Cp1252.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <exception>
+#include <format>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+// cppcoreguidelines-owning-memory is off for the file: the window tree owns its children, as in the original.
+// NOLINTBEGIN(cppcoreguidelines-owning-memory)
+
+namespace patella {
+
+namespace {
+
+using mods::TPartEvent;
+using mods::TPartPlace;
+using mods::TPartView;
+
+constexpr int LeastConsoleWidth = 240; // the map's, too
+
+struct TOpenPart {
+	int Identifier;
+	std::string Name;
+	int Number = 0;            // of the opening; 0: a claimed one, which the modules say is open
+	TComponent *Its = nullptr; // of a claimed one: none
+	int Height = 0;            // that it wants
+	std::optional<TModPart> OfMod;
+	TPartView Told; // as the host knows it
+};
+
+struct TPartName {
+	int Identifier;
+	std::string_view Name;
+};
+constexpr TPartName PartNames[] = {
+	{MAP_PART, "map"},
+	{CONSOLE_PART, "console"},
+	{AUTOMAP_WINDOW, "minimap"},
+	{STATUS_WINDOW, "status"},
+	{INVENTORY_WINDOW, "inventory"},
+	{SMALL_INVENTORY_WINDOW, "inventory"},
+	{BUTTONS_WINDOW, "buttons"},
+	{BATTLE_WINDOW, "battle"},
+	{BUDDYLIST_WINDOW, "vip"},
+	{SKILLS_WINDOW, "skills"},
+	{TRADE_WINDOW, "trade"},
+	{NPC_TRADE_WINDOW, "npc-trade"},
+};
+
+bool IsBag(int Identifier) { return Identifier >= CONTAINER_WINDOW; }
+bool IsFixed(int Identifier) { return Identifier < SKILLS_WINDOW; }
+bool KeepsHeight(int Identifier) { return Identifier == SKILLS_WINDOW || Identifier == BATTLE_WINDOW || Identifier == BUDDYLIST_WINDOW; }
+
+std::string NameOf(int Identifier)
+{
+	if (IsBag(Identifier)) return std::format("bag-{}", Identifier - CONTAINER_WINDOW);
+	const auto *const Its = std::ranges::find(PartNames, Identifier, &TPartName::Identifier);
+	return Its == std::end(PartNames) ? std::string() : std::string(Its->Name);
+}
+
+std::string ToUtf8(char Letter) { return text::Cp1252ToUtf8({&Letter, 1}); }
+std::string ToClient(std::string_view Utf8) { return text::Utf8ToCp1252(Utf8); }
+
+std::string IconOf(int Identifier)
+{
+	switch (Identifier) {
+	case SKILLS_WINDOW: return "icon-skills";
+	case BATTLE_WINDOW: return "icon-battle";
+	case BUDDYLIST_WINDOW: return "icon-vip";
+	case TRADE_WINDOW:
+	case NPC_TRADE_WINDOW: return "icon-trade";
+	case MOD_WINDOW: return "icon-mod";
+	default: return {};
+	}
+}
+
+std::optional<TPartPlace> KeptPlace(int Identifier)
+{
+	const int Height = Identifier == CONSOLE_PART ? Preferences().GetConsoleHeight() : KeepsHeight(Identifier) ? Preferences().GetContentWindowSize(Identifier)
+																											   : 0;
+	if (Height <= 0) return std::nullopt;
+	TPartPlace Place;
+	Place.Height = Height;
+	return Place;
+}
+
+TPartView ViewOf(const TOpenPart &Part)
+{
+	TPartView View;
+	View.Name = Part.Name;
+	View.Height = Part.Height;
+	View.IsForced = true;
+	View.Place = KeptPlace(Part.Identifier);
+	if (Part.Identifier == MAP_PART) {
+		View.MinHeight = Part.Its->GetMinimumHeight();
+		View.Height = View.MaxHeight = static_cast<const TMapFrame *>(Part.Its)->GetMaximumHeight();
+		return View;
+	}
+	if (Part.Identifier == CONSOLE_PART) {
+		View.MinHeight = Part.Its->GetMinimumHeight();
+		return View;
+	}
+	if (IsFixed(Part.Identifier)) {
+		View.MinHeight = View.MaxHeight = Part.Height;
+		return View;
+	}
+	const auto *const Holder = static_cast<const TSubWindow *>(Part.Its);
+	View.MinHeight = Holder->Body->GetMinimumHeight();
+	View.MaxHeight = Holder->Body->GetMaximumHeight();
+	View.CanFloat = true;
+	View.Icon = IconOf(Part.Identifier);
+	if (Part.OfMod) {
+		View.Title = Part.OfMod->Title;
+		View.TitleTooltip = Part.OfMod->Tooltip;
+		View.IsForced = Part.OfMod->IsForced;
+		View.Place = Part.OfMod->Place;
+		return View;
+	}
+	if (Holder->Title != nullptr) View.Title = text::Cp1252ToUtf8(static_cast<const TLabel *>(Holder->Title)->FullText.get());
+	if (IsBag(Part.Identifier)) {
+		if (Holder->Icon != nullptr) View.Icon = static_cast<const TObjectIcon *>(Holder->Icon)->Obj.Type;
+		const int Container = Part.Identifier - CONTAINER_WINDOW;
+		View.HasUp = Inventory().IsContainerOpen(Container) && Inventory().HasContainerParent(Container);
+	}
+	return View;
+}
+
+std::exception_ptr Kept;
+
+class TNoParts final : public ui::IParts {
+public:
+	void Place(std::string_view, std::optional<ui::TArea>) override {}
+	void Draw(std::string_view, ui::TArea, platform::TEdgeRect) override {}
+};
+
+class TClientScreen final : public mods::IClientParts {
+public:
+	std::vector<TOpenPart> Parts; // in the order of their opening
+	std::vector<TPartEvent> Events;
+	std::vector<std::string> Claims;
+	ui::IScreen *Screen = nullptr;
+	TScreenWindow *Window = nullptr; // in the game
+	int LastNumber = 0;
+	int Room = 0;
+
+	TOpenPart *Find(int Identifier)
+	{
+		const auto Its = std::ranges::find(Parts, Identifier, &TOpenPart::Identifier);
+		return Its == Parts.end() ? nullptr : &*Its;
+	}
+
+	void Note(TPartEvent::TKind Kind, const std::string &Name, int Number)
+	{
+		TPartEvent &Event = Events.emplace_back();
+		Event.Kind = Kind;
+		Event.Number = Number;
+		Event.View.Name = Name;
+	}
+
+	void Add(TOpenPart Part, int LeastWidth, int LeastHeight)
+	{
+		PATELLA_ASSERT(Window!=nullptr);
+		Part.Number = ++LastNumber;
+		Note(TPartEvent::TKind::Opened, Part.Name, Part.Number);
+		TComponent *const Its = Part.Its;
+		const std::string Name = Part.Name;
+		// Unclaimed again it has its old place in the order.
+		if (const auto Old = std::ranges::find(Parts, Name, &TOpenPart::Name); Old != Parts.end())
+			*Old = std::move(Part);
+		else
+			Parts.push_back(std::move(Part));
+		Window->AddPart(Name, Its, LeastWidth, LeastHeight);
+	}
+
+	// mods::IClientParts. What the client throws here ends it with the next picture (KeepException).
+	std::vector<TPartEvent> TakeEvents() override
+	{
+		try {
+			for (TOpenPart &Part : Parts) {
+				if (Part.Its == nullptr) continue;
+				TPartView View = ViewOf(Part);
+				const auto Opened = std::ranges::find_if(Events, [&Part](const TPartEvent &Event) { return Event.Kind == TPartEvent::TKind::Opened && Event.Number == Part.Number; });
+				if (Opened != Events.end())
+					Opened->View = View;
+				else if (View != Part.Told)
+					Events.push_back({TPartEvent::TKind::Changed, Part.Number, View, 0, 0});
+				Part.Told = std::move(View);
+			}
+			DropPassed();
+			return std::exchange(Events, {});
+		} catch (...) {
+			KeepException();
+			return {};
+		}
+	}
+	bool MaySettle() override { return !TPartsWait::IsOn(); }
+
+	void SetScreen(ui::IScreen *Its) override
+	{
+		Try([&] {
+			if (Window != nullptr) Window->SetScreen(Its);
+		});
+		Screen = Its;
+	}
+
+	void SetClaims(const std::vector<std::string> &Names) override
+	{
+		Try([&] {
+			Claims = Names;
+			for (const std::string &Name : Names) {
+				const auto Part = std::ranges::find(Parts, Name, &TOpenPart::Name);
+				if (Part == Parts.end() || Part->Its == nullptr || IsFixed(Part->Identifier)) continue;
+				Part->Number = 0;
+				Window->DeleteChild(std::exchange(Part->Its, nullptr));
+			}
+			std::vector<int> Unclaimed;
+			for (const TOpenPart &Part : Parts)
+				if (Part.Its == nullptr && !std::ranges::contains(Names, Part.Name)) Unclaimed.push_back(Part.Identifier);
+			for (const int Identifier : Unclaimed) GUI().MainWindow->OpenContentWindow(Identifier);
+		});
+	}
+
+	void Close(int Number, bool ByPlayer) override
+	{
+		Try([&] {
+			const auto Part = std::ranges::find(Parts, Number, &TOpenPart::Number);
+			if (Number == 0 || Part == Parts.end() || IsFixed(Part->Identifier)) return;
+			auto *const Holder = static_cast<TSubWindow *>(Part->Its);
+			if (ByPlayer && Part->OfMod) // the owner must know who it was
+				Holder->Body->HandleEvent(EVENT_WINDOW_CLOSE);
+			else
+				Window->DeleteChild(Holder);
+		});
+	}
+
+	void Press(int Number, std::string_view Button) override
+	{
+		Try([&] {
+			const auto Part = std::ranges::find(Parts, Number, &TOpenPart::Number);
+			if (Number == 0 || Part == Parts.end()) return;
+			if (Button == "up" && IsBag(Part->Identifier))
+				static_cast<TSubWindow *>(Part->Its)->Body->HandleEvent(EVENT_CONTAINER_UP);
+			else if (Button == "small" && Part->Identifier == INVENTORY_WINDOW)
+				GUI().MainWindow->HandleEvent(EVENT_MINIMISE_INVENTORY);
+			else if (Button == "large" && Part->Identifier == SMALL_INVENTORY_WINDOW)
+				GUI().MainWindow->HandleEvent(EVENT_MAXIMISE_INVENTORY);
+		});
+	}
+
+	void SetOpen(std::string_view Name, bool IsOpen) override
+	{
+		Try([&] {
+			const auto Part = std::ranges::find(Parts, Name, &TOpenPart::Name);
+			if (Part != Parts.end() && Part->Its != nullptr) return; // it isn't claimed
+			if (!IsOpen) {
+				if (Part != Parts.end()) Parts.erase(Part);
+				return;
+			}
+			const auto *const Its = std::ranges::find(PartNames, Name, &TPartName::Name);
+			if (Part == Parts.end() && Window != nullptr && Its != std::end(PartNames)) Parts.push_back({Its->Identifier, std::string(Name), 0, nullptr, 0, {}, {}});
+		});
+	}
+
+	void SetRoom(int Pixels) override { Room = Pixels; }
+
+	std::optional<TPartPlace> Remember(std::string_view Name, [[maybe_unused]] int Number, const TPartPlace &Place) override
+	{
+		std::optional<TPartPlace> Now;
+		Try([&] {
+			if (const auto Part = std::ranges::find(Parts, Name, &TOpenPart::Name); Part != Parts.end() && Part->OfMod) {
+				TModPart &Its = *Part->OfMod;
+				Its.Place = Its.Owner->RememberPart(Its.Window, Place);
+				Now = Its.Place;
+				return;
+			}
+			const auto *const Its = std::ranges::find(PartNames, Name, &TPartName::Name);
+			if (Its == std::end(PartNames)) return;
+			if (Place.Height.value_or(0) > 0) {
+				if (Its->Identifier == CONSOLE_PART) Preferences().SetConsoleHeight(*Place.Height);
+				if (KeepsHeight(Its->Identifier)) Preferences().SetContentWindowSize(Its->Identifier, *Place.Height);
+			}
+			Now = KeptPlace(Its->Identifier);
+		});
+		return Now;
+	}
+
+private:
+	// What was opened and closed again since the last question never was there.
+	void DropPassed()
+	{
+		std::vector<int> Passed;
+		for (const TPartEvent &Event : Events)
+			if (Event.Kind == TPartEvent::TKind::Opened && Event.Number != 0 && !std::ranges::contains(Parts, Event.Number, &TOpenPart::Number)) Passed.push_back(Event.Number);
+		std::erase_if(Events, [&Passed](const TPartEvent &Event) { return std::ranges::contains(Passed, Event.Number); });
+	}
+
+	template <typename TJob> static void Try(const TJob &Job) noexcept
+	{
+		try {
+			Job();
+		} catch (...) {
+			KeepException();
+		}
+	}
+};
+
+TClientScreen &Screen()
+{
+	static TClientScreen TheScreen;
+	return TheScreen;
+}
+
+} // namespace
+
+// ---- The game's screen ----
+
+TScreenWindow *MakeScreenWindow()
+{
+	auto *Window = new TScreenWindow(ToUtf8, ToClient);
+	Screen().Window = Window;
+	Window->SetScreen(Screen().Screen);
+	return Window;
+}
+
+void ShowScreen()
+{
+	if (Screen().Window != nullptr) Screen().Window->Show();
+}
+
+// Not the bags; nor the mods' windows, which their mods open.
+void StoreOpenParts()
+{
+	Preferences().ClearOpenDialogs();
+	for (const TOpenPart &Part : Screen().Parts)
+		if (Part.Identifier > 0 && Part.Identifier < CONTAINER_WINDOW && Part.Identifier != MOD_WINDOW) Preferences().AddOpenDialog(Part.Identifier);
+}
+
+void EndParts()
+{
+	TClientScreen &All = Screen();
+	for (const TOpenPart &Part : All.Parts) All.Note(TPartEvent::TKind::Closed, Part.Name, Part.Number);
+	All.Parts.clear();
+	if (TScreenWindow *Window = std::exchange(All.Window, nullptr)) Window->SetScreen(nullptr);
+}
+
+// Of many in a row, while the player pulls at the window's edge, the last is enough.
+void NoteMainSize(int Width, int Height)
+{
+	std::vector<TPartEvent> &Events = Screen().Events;
+	if (Events.empty() || Events.back().Kind != TPartEvent::TKind::Resized) Screen().Note(TPartEvent::TKind::Resized, {}, 0);
+	Events.back().Width = Width;
+	Events.back().Height = Height;
+}
+
+// ---- The parts ----
+
+void OpenPart(int Identifier, TSubWindow *Holder)
+{
+	if (Holder == nullptr) return Screen().Note(TPartEvent::TKind::Opened, NameOf(Identifier), 0);
+	Holder->MakeBare();
+	const TRect &Edges = SkinProperties().SubWindow.Body;
+	Screen().Add({Identifier, NameOf(Identifier), 0, Holder, Holder->Height, {}, {}}, SkinProperties().SideBarWidth - Edges.x + Edges.width, 0);
+}
+
+// The four at the top are as narrow as the side bar's border leaves them, and always as high as they are.
+void OpenFixedPart(int Identifier, TComponent *Component, int Height)
+{
+	const bool IsAtTop = Identifier != MAP_PART && Identifier != CONSOLE_PART;
+	const int Border = Skins()[SKIN_BORDER_EDGE_LEFT].width + Skins()[SKIN_BORDER_EDGE_RIGHT].width;
+	const int LeastWidth = IsAtTop ? SkinProperties().SideBarWidth - Border : (std::max)(LeastConsoleWidth, Component->GetMinimumWidth());
+	Screen().Add({Identifier, NameOf(Identifier), 0, Component, Height, {}, {}}, LeastWidth, IsAtTop ? Height : 0);
+}
+
+void OpenModPart(TModPart Part, TSubWindow *Holder)
+{
+	Holder->MakeBare();
+	TOpenPart Open{MOD_WINDOW, std::format("mod-{}", Part.Window), 0, Holder, Holder->Height, std::move(Part), {}};
+	Screen().Add(std::move(Open), 1, 0);
+}
+
+void ClosePart(int Identifier)
+{
+	const TOpenPart *Part = Screen().Find(Identifier);
+	if (Part == nullptr) return;
+	if (Part->Its == nullptr)
+		Screen().Note(TPartEvent::TKind::Closed, Part->Name, 0);
+	else
+		Screen().Window->DeleteChild(Part->Its);
+}
+
+TSubWindow *FindPart(int Identifier)
+{
+	PATELLA_ASSERT_VALUES(!IsFixed(Identifier), Identifier);
+	const TOpenPart *Part = Screen().Find(Identifier);
+	return Part == nullptr ? nullptr : static_cast<TSubWindow *>(Part->Its);
+}
+
+bool IsPartOpen(int Identifier) { return Screen().Find(Identifier) != nullptr; }
+
+bool IsPartClaimed(int Identifier) { return std::ranges::contains(Screen().Claims, NameOf(Identifier)); }
+
+void ResizePart(int Identifier, int Height)
+{
+	if (TOpenPart *Part = Screen().Find(Identifier); Part != nullptr) Part->Height = Height;
+}
+
+void ExchangePart(int Old, int New, TContentWindow *Component)
+{
+	TOpenPart *Part = Screen().Find(Old);
+	PATELLA_ASSERT(Part!=nullptr);
+	TComponent *const Before = std::exchange(Part->Its, Component);
+	Part->Identifier = New;
+	Part->Height = Component->Height;
+	Screen().Window->ExchangePart(Before, Component, Component->Height);
+}
+
+int FreePartRoom()
+{
+	Mods().Settle();
+	return Screen().Room;
+}
+
+// ---- For TScreenWindow and the main loop ----
+
+void PartGone(const TComponent *Component)
+{
+	std::vector<TOpenPart> &Parts = Screen().Parts;
+	const auto Part = std::ranges::find_if(Parts, [Component](const TOpenPart &Open) { return Open.Its == Component; });
+	if (Part == Parts.end()) return;
+	Screen().Note(TPartEvent::TKind::Closed, Part->Name, Part->Number);
+	Parts.erase(Part);
+}
+
+ui::IParts &NoParts()
+{
+	static TNoParts None;
+	return None;
+}
+
+void KeepException() noexcept
+{
+	if (Kept == nullptr) Kept = std::current_exception();
+}
+
+void ThrowKept()
+{
+	if (Kept != nullptr) std::rethrow_exception(std::exchange(Kept, nullptr));
+}
+
+mods::IClientParts &mods::ClientParts() { return Screen(); }
+
+} // namespace patella
+// NOLINTEND(cppcoreguidelines-owning-memory)

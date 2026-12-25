@@ -1,0 +1,13 @@
+<rml>
+<head>
+	<title>Game</title>
+	<link type="text/rcss" href="screen.rcss"/>
+</head>
+<body>
+	<div id="screen">
+		<map id="map"/>
+		<part id="console" name="console"/>
+		<div id="top"/>
+	</div>
+</body>
+</rml>

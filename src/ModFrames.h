@@ -22,11 +22,13 @@ public:
 	~TPageBody();
 
 	void Draw(int x, int y, int Width, int Height);
+	void NoteMouse(); // before a picture: nobody tells a component that the mouse has left it
 
 	// As TComponent's, with places inside the component; each says whether the page takes the mouse there.
 	bool MouseMove(int x, int y);
 	bool LeftButtonDown(int x, int y);
 	bool LeftButtonUp(int x, int y);
+	bool RightButtonUp(int x, int y) { return Page.RightButtonUp(x, y); }
 	bool MouseWheel(int x, int y, int Direction);
 	void StopMouse(); // the mouse is elsewhere; a button that is held does nothing
 	void Leave();     // its frame goes: nothing of it has the mouse or the keyboard any more
@@ -46,6 +48,8 @@ private:
 	bool IsUnderMouse = false;
 	int MouseX = 0, MouseY = 0; // of the window, when IsUnderMouse was set
 };
+
+[[nodiscard]] ui::IPainter &PagePainter(); // draws with the surface that there is
 
 // The text field of a page that has the keyboard. Only a click on one gives it, and any other click ends it.
 [[nodiscard]] bool HasPageText();
@@ -70,16 +74,13 @@ struct TModFrameInfo {
 	TPageBody &Page;
 	IModFrameOwner &Owner;
 	int Window; // the owner's number
-	std::string Title, ModName;
-	int Height;     // of the page
-	int FloatWidth; // of the window, when it floats
+	int Height; // of the page
 };
 
-// The side bar's window with a page.
+// The part that shows a mod's page; its frame is the modules'.
 class TModWindowBody final : public TSubWindowBody {
 public:
 	explicit TModWindowBody(TModFrameInfo Info);
-	~TModWindowBody() override;
 	void Draw(int Surface, int x, int y) override;
 	bool MouseMove(int x, int y) override;
 	bool LeftButtonDown(int x, int y, int Flags) override;
@@ -89,14 +90,12 @@ public:
 	bool MouseWheel(int x, int y, int Direction) override;
 	void ReleaseCapture(TComponent *Component) override;
 	void StopDragging() override;
-	void HandleEvent(int Event) override; // the close button's
+	void HandleEvent(int Event) override; // EVENT_WINDOW_CLOSE: the player closed it
 	int GetMinimumHeight() override;
 	int GetInitialHeight() override { return Its.Height; }
 	int GetContentHeight() override { return Its.Height; }
 
 	TSubWindow *Frame = nullptr;
-	std::string Tooltip; // of the title and the icon
-	int FloatWidth;      // of the frame: its last one, or its first
 
 protected:
 	void OnClose() override;
@@ -108,14 +107,13 @@ private:
 
 inline constexpr int MinModWindowHeight = 40; // of the page
 TSubWindow *CreateModWindow(TModFrameInfo Info);
-// Takes a mod's window away; a button held on it does nothing any more.
 void CloseModWindow(TSubWindow *Window);
 
-// The windows of the mods that are outside the column, over the whole main window: each is asked for the mouse, and where none
-// is, what is below gets it. The first child is the uppermost.
+// Windows over the whole main window: each is asked for the mouse, and where none is, what is below gets it. The first child is
+// the uppermost. Not used any more: the modules' screen has them.
 class TFloatingLayer final : public TWindow {
 public:
-	void AddWindow(TSubWindow *Window, int x, int y, int Height);
+	void AddWindow(TSubWindow *Window, TRect Area);
 	void MoveWindow(TComponent *Window, int x, int y); // inside the layer
 	[[nodiscard]] TComponent *WindowAt(int x, int y) const;
 
@@ -185,11 +183,5 @@ void AskForModDialog(TModDialogInfo Info);
 void LimitModDialog();                              // the main window has another size
 void CloseModDialog(int Window);                    // asked for or open; not from its own functions
 [[nodiscard]] bool IsModDialog(const TWindow *Window);
-
-// For DialogWindow.cpp, which has the dragging of all its windows. x and y are the mouse's, inside the window.
-bool DragModWindow(TSubWindow *Window, int x, int y); // false: it stays in the column, which moves it
-void DropModWindow(TSubWindow *Window, int x, int y); // a floating one; over the column it goes back there if it has room
-void LimitFloatingWindow(const TSubWindow &Window, int &Width, int &Height);
-void PlaceModWindowParts(TSubWindow &Window); // those at its right edge
 
 } // namespace patella

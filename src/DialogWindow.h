@@ -54,18 +54,10 @@ public:
 	TContentWindow(int _Identifier, bool _Background);
 	void Draw(int Surface, int x, int y) override;
 	void Arrange() override;
-	bool MouseMove(int x, int y) override;
-	bool LeftButtonDown(int x, int y, int Flags) override;
-	bool LeftButtonUp(int x, int y, int Flags) override;
-	void ReleaseCapture(TComponent *Component) override;
 
 	int Identifier;
 	int BackgroundY; // the background skin's row at the top edge
 	bool Background; // draw the tiled skin 7 behind the children
-	bool Dragging;
-	int DragX; // where the drag started (window coordinates)
-	int DragY;
-	bool Floats = false; // Patella-Plus: its parent is the floating layer (ModFrames.h), no column. Only a mod's window
 };
 
 // The content of a TSubWindow (ContentWindows.h's bodies derive from it; here, so that DialogWindow.cpp, which calls
@@ -105,6 +97,8 @@ public:
 	bool LeftButtonDown(int x, int y, int Flags) override;
 	bool LeftButtonDoubleClick(int x, int y, int Flags) override;
 	void HandleEvent(int Event) override;
+	// Patella-Plus: only the body is left, which fills the window; its frame is the modules' (ScreenWindow.h).
+	void MakeBare();
 	virtual void Minimize();
 	virtual void Maximize();
 	void ShowUpButton();
@@ -128,7 +122,8 @@ public:
 	TComponent *Icon;
 	TComponent *Title;
 	bool IsMinimized;
-	int RestoreHeight; // the height before Minimize
+	int RestoreHeight;   // the height before Minimize
+	bool IsBare = false; // Patella-Plus: MakeBare. The title and the icon are kept for the modules, but are no children
 
 protected:
 	void OnClose() override; // the preferences and the parts that are not children

@@ -11,8 +11,9 @@
 // body (TSubWindowBody): the containers (0x40 plus the container number), the
 // skills (6), the battle list (7), the trade (8, TRADE_WINDOW) and the VIP
 // list (9). The Create* functions build those windows with their buttons,
-// icon and title and size them before MainWindow.cpp hands them to
-// Rearrange(16).
+// icon and title and size them before MainWindow.cpp opens them as parts of
+// the modules' screen, which keep of the frame only the icon and the title
+// (mods/ClientScreen.h).
 
 #pragma once
 
@@ -29,16 +30,14 @@ class TSkillContextMenu; // ContextMenus.h
 // --- The side-bar windows -------------------------------------------------------
 
 // Identifier 5: the buttons that open and close the skill, battle and VIP
-// windows of the dialog column (_CheckObject, whose windows they show as
-// pressed) and "Logout". Their events go to the main window (14 skills, 15
+// windows (pressed while the window is open) and "Logout". Their events go to the main window (14 skills, 15
 // battle, 22 VIP, 507 logout).
 class TButtonsWindow : public TContentWindow {
 public:
-	TButtonsWindow(TDialogWindow *_CheckObject, TWindow *Receiver);
+	TButtonsWindow(TWindow *Receiver);
 	void Draw(int Surface, int x, int y) override;
 	bool HelpMouseMove(int x, int y) override;
 
-	TDialogWindow *CheckObject;
 	TTextToggleButton *SkillsButton;
 	TTextToggleButton *BattleButton;
 	TTextToggleButton *BuddyButton;

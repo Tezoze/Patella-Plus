@@ -1,0 +1,90 @@
+// ClientScreen.h: the parts of the modules' screen, for the game's code: what the client opens and closes itself, by the numbers of
+// DialogWindow.h. What the modules' host gets of it is IClientParts (ClientParts.h). In the game a part's component is a child of
+// the main window's TScreenWindow; which places there are, and what closes for want of room, is up to the modules.
+
+#pragma once
+
+#include "mods/ClientParts.h"
+
+#include <string>
+
+class TComponent;
+class TContentWindow;
+class TSubWindow;
+
+namespace patella {
+
+class TScreenWindow;
+
+// More numbers, for this file and MainWindow.cpp. Patella.ini has none of them.
+inline constexpr int MAP_PART = -1;
+inline constexpr int CONSOLE_PART = -2;
+
+// ---- The game's screen ----
+
+[[nodiscard]] TScreenWindow *MakeScreenWindow(); // for the main window, which makes it its child at once, and then opens the parts
+void ShowScreen();                               // the modules had their turn: from now on it is drawn
+void StoreOpenParts();                           // in Patella.ini, for the next game
+void EndParts();                                 // before the screen's window goes; the modules hear that all are closed
+void NoteMainSize(int Width, int Height);
+
+// ---- The parts ----
+
+void OpenPart(int Identifier, TSubWindow *Holder);               // takes it; nullptr where IsPartClaimed, which the module hears
+void OpenFixedPart(int Identifier, TComponent *Its, int Height); // open for the whole game; Height: that it wants
+void ClosePart(int Identifier);                                  // where it is open
+[[nodiscard]] TSubWindow *FindPart(int Identifier);              // not a fixed one
+[[nodiscard]] bool IsPartOpen(int Identifier);                   // also of a claimed one
+[[nodiscard]] bool IsPartClaimed(int Identifier);                // a module makes it
+void ResizePart(int Identifier, int Height);                     // what it wants now; the modules may give it less
+void ExchangePart(int Old, int New, TContentWindow *Its);        // a fixed one; both have the same name
+// For one more window, its frame included. After the modules have heard what is new, unless they can't now.
+[[nodiscard]] int FreePartRoom();
+
+// ---- The mods' windows ----
+
+class IModPartOwner {
+public:
+	IModPartOwner() = default;
+	IModPartOwner(const IModPartOwner &) = delete;
+	IModPartOwner &operator=(const IModPartOwner &) = delete;
+	virtual mods::TPartPlace RememberPart(int Window, const mods::TPartPlace &Place) = 0; // gives what is kept now
+
+protected:
+	~IModPartOwner() = default;
+};
+struct TModPart {
+	int Window; // the owner's number, of the name: mod-1
+	IModPartOwner *Owner;
+	std::string Title, Tooltip; // UTF-8
+	bool IsForced;
+	mods::TPartPlace Place;
+};
+void OpenModPart(TModPart Part, TSubWindow *Holder);
+
+// ---- For TScreenWindow and the main loop ----
+
+void PartGone(const TComponent *Its); // it is no child any more
+[[nodiscard]] ui::IParts &NoParts();  // for a screen without a game: lives longer than all screens
+// What is thrown inside the page's functions ends there; so it is kept until the next picture, and ends the client as always.
+void KeepException() noexcept;
+void ThrowKept();
+
+// While one lives, a picture is drawn or a packet is read: the modules hear nothing.
+class TPartsWait {
+public:
+	TPartsWait() { ++Count; }
+	~TPartsWait() { --Count; }
+	TPartsWait(const TPartsWait &) = delete;
+	TPartsWait &operator=(const TPartsWait &) = delete;
+	[[nodiscard]] static bool IsOn() { return Count > 0; }
+
+private:
+	static inline int Count = 0;
+};
+
+namespace mods {
+[[nodiscard]] IClientParts &ClientParts(); // for the host. Lives longer than whoever asked for it
+}
+
+} // namespace patella

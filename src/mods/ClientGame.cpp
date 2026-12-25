@@ -21,6 +21,7 @@
 #include "Talk.h"
 #include "Utils.h"
 #include "common.h"
+#include "mods/ClientScreen.h"
 #include "mods/ClientWindows.h"
 #include "mods/Host.h"
 #include "mods/ModGame.h"
@@ -672,6 +673,7 @@ public:
 			return; // no memory: the next pass tries again
 		}
 		Used->Update();
+		if (Game.InGame()) ShowScreen(); // the modules have heard of the game
 	}
 	void Settle() override
 	{
@@ -743,7 +745,7 @@ private:
 		try {
 			const std::filesystem::path Folder = platform::SystemFileSystem().SettingsFolder();
 			Windows = MakeClientWindows(Game, Folder / "mod-data");
-			TModuleParts Parts{OwnFiles(), [this] { return Windows->MakeScreen(); }};
+			TModuleParts Parts{OwnFiles(), [this] { return Windows->MakeScreen(); }, &ClientParts()};
 			Host = std::make_unique<THost>(Game, *Windows, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data", Folder / "modules"}, Settings, std::move(Parts));
 		} catch (...) {
 			return nullptr; // no memory: the next pass tries again

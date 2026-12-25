@@ -20,9 +20,6 @@ namespace patella {
 
 namespace {
 
-const char *TextCloseWindow = "Close this window";
-const char *TextMaximiseOrMinimise = "Maximise or minimise window";
-
 // The surface may be another one the next time.
 class TSurfacePainter final : public ui::IPainter {
 public:
@@ -50,13 +47,6 @@ public:
 	}
 };
 
-// The pages free their images at the client's end.
-TSurfacePainter &Painter()
-{
-	static TSurfacePainter Result;
-	return Result;
-}
-
 // The title, cut to its place.
 class TModTitle final : public TLabel {
 public:
@@ -73,22 +63,14 @@ private:
 	const std::string &Tooltip;
 };
 
-// The help button's "?" without its frame.
-class TModIcon final : public TSkinIcon {
-public:
-	explicit TModIcon(const std::string &ItsTooltip) : TSkinIcon(SKIN_HELP_BUTTON_UP), Tooltip(ItsTooltip) {}
-	void Draw(int Surface, int x, int y) override
-	{
-		const TSkin &Button = Skins()[Skin];
-		Graphics().DrawPicturePart(Surface, x, y, 4, Button.x + (Button.width - Width) / 2, Button.y + (Button.height - Height) / 2, Width, Height);
-	}
-	void MouseHover([[maybe_unused]] int x, [[maybe_unused]] int y) override { Interaction().SetMouseOverText(Tooltip.c_str()); }
-
-private:
-	const std::string &Tooltip;
-};
-
 } // namespace
+
+// The pages free their images at the client's end.
+ui::IPainter &PagePainter()
+{
+	static TSurfacePainter Result;
+	return Result;
+}
 
 // --- The keyboard ----------------------------------------------------------------
 
@@ -187,11 +169,15 @@ bool TPageBody::KeyPress(int Key, bool IsRepeat)
 void TPageBody::Draw(int x, int y, int Width, int Height)
 {
 	if (!Problem.empty() || Width <= 0 || Height <= 0) return;
-	// Nobody tells a component that the mouse has left it.
-	if (IsUnderMouse && !Held && (MouseX != Interaction().GetMouseX() || MouseY != Interaction().GetMouseY())) StopMouse();
+	NoteMouse();
 	Page.SetSize(Width, Height);
 	Problem = Page.Update();
-	if (Problem.empty()) Page.Draw(Painter(), x, y, {x, y, x + Width, y + Height});
+	if (Problem.empty()) Page.Draw(PagePainter(), x, y, {x, y, x + Width, y + Height});
+}
+
+void TPageBody::NoteMouse()
+{
+	if (IsUnderMouse && !Held && (MouseX != Interaction().GetMouseX() || MouseY != Interaction().GetMouseY())) StopMouse();
 }
 
 bool TPageBody::MouseMove(int x, int y)
@@ -241,14 +227,9 @@ void TPageBody::StopMouse()
 
 // --- TModWindowBody --------------------------------------------------------------
 
-TModWindowBody::TModWindowBody(TModFrameInfo Info) : Tooltip(Info.Title + " - a window of the mod " + Info.ModName), FloatWidth(Info.FloatWidth), Its(std::move(Info))
+TModWindowBody::TModWindowBody(TModFrameInfo Info) : Its(Info)
 {
 	SetSize(SkinProperties().SideBarWidth, Its.Height);
-}
-
-TModWindowBody::~TModWindowBody()
-{
-	if (Interaction().GetMouseOverText() == Tooltip.c_str()) Interaction().SetMouseOverText(nullptr);
 }
 
 void TModWindowBody::Draw(int Surface, int x, int y)
@@ -317,25 +298,14 @@ int TModWindowBody::GetMinimumHeight()
 	return MinModWindowHeight;
 }
 
-// GCC's analyzer takes SkinProperties()' styles, set by InitSkinProperties, as uninitialized (as MainWindow.cpp's OpenContainer).
-PATELLA_GCC_DIAGNOSTIC("GCC diagnostic push")
-PATELLA_GCC_DIAGNOSTIC("GCC diagnostic ignored \"-Wanalyzer-use-of-uninitialized-value\"")
-PATELLA_GCC_DIAGNOSTIC("GCC diagnostic ignored \"-Wanalyzer-malloc-leak\"") // the buttons are the window's
 TSubWindow *CreateModWindow(TModFrameInfo Info)
 {
-	const std::string Title = Info.Title;
-	auto *Body = new TModWindowBody(std::move(Info));
-	auto *Window = new TSubWindow(MOD_WINDOW, Body, true, false);
+	auto *Body = new TModWindowBody(Info);
+	auto *Window = new TSubWindow(MOD_WINDOW, Body, false, false);
 	Body->Frame = Window;
 	Window->SetSize(SkinProperties().SideBarWidth, Body->GetInitialHeight() + TSubWindow::GetFrameHeight());
-	Window->SetCloseButton(new TSkinButton(0, 0, SKIN_CLOSE_BUTTON_UP, SKIN_CLOSE_BUTTON_DOWN, TCallback(Body, EVENT_WINDOW_CLOSE), TextCloseWindow, false));
-	Window->SetMinimizeButton(new TSkinButton(0, 0, SKIN_MINIMISE_BUTTON_UP, SKIN_MINIMISE_BUTTON_DOWN, TCallback(Window, EVENT_WINDOW_MINIMISE), TextMaximiseOrMinimise, false));
-	Window->SetIcon(new TModIcon(Body->Tooltip));
-	Window->SetTitle(new TModTitle(SkinProperties().SubWindow.TitleFont, Title, Body->Tooltip));
-	Window->Arrange();
 	return Window;
 }
-PATELLA_GCC_DIAGNOSTIC("GCC diagnostic pop")
 
 namespace {
 
@@ -358,12 +328,7 @@ void CloseModOverlay(TModOverlay *Overlay) { DeleteFrame(Overlay); }
 
 namespace {
 
-constexpr int MinFloatWidth = 120;
-constexpr int MaxFloatWidth = 600;
-constexpr int LeaveDistance = 24; // how far a window is pulled out of the column before it floats
-constexpr int CornerSize = 12;    // of the frame, on both sides of the lower right corner
-
-TFloatingLayer *LayerOf(const TSubWindow &Window) { return Window.Floats ? static_cast<TFloatingLayer *>(Window.Parent) : nullptr; }
+constexpr int CornerSize = 12; // of the frame, on both sides of the lower right corner
 
 bool IsCorner(const TComponent &Window, int x, int y)
 {
@@ -373,13 +338,11 @@ bool IsCorner(const TComponent &Window, int x, int y)
 
 } // namespace
 
-void TFloatingLayer::AddWindow(TSubWindow *Window, int x, int y, int NewHeight)
+void TFloatingLayer::AddWindow(TSubWindow *Window, TRect Area)
 {
-	Window->Floats = true;
 	InsertChild(Window);
-	MoveWindow(Window, x, y);
-	Window->SetSize(static_cast<TModWindowBody *>(Window->Body)->FloatWidth, NewHeight);
-	MoveWindow(Window, x, y);
+	Window->SetSize(Area.width, Area.height);
+	MoveWindow(Window, Area.x, Area.y);
 }
 
 void TFloatingLayer::MoveWindow(TComponent *Window, int x, int y)
@@ -710,63 +673,6 @@ void CloseModDialog(int Window)
 	Its.ModalWindow = nullptr;
 	Interaction().SetActionState(ACTIONSTATE_NONE);
 	Its.MainWindow->SetConsoleActive(true);
-}
-
-bool DragModWindow(TSubWindow *Window, int x, int y)
-{
-	if (TFloatingLayer *Layer = LayerOf(*Window)) {
-		Layer->MoveWindow(Window, Window->OffsetX + x - Window->DragX, Window->OffsetY + y - Window->DragY);
-		return true;
-	}
-	if (Window->DragX - x <= LeaveDistance) return false;
-	TMainWindow &Main = *GUI().MainWindow;
-	auto *Column = static_cast<TDialogWindow *>(Window->GetParent());
-	const int GripX = Window->DragX, GripY = Window->DragY;
-	const int Left = Column->OffsetX + Window->OffsetX + x - GripX, Top = Column->OffsetY + Window->OffsetY + y - GripY;
-	const int Height = Window->Height;
-	// The mouse gives the window back and takes it again in the layer.
-	Window->ReleaseCapture(nullptr);
-	Column->Rearrange(1, nullptr);
-	Column->RemoveChild(Window);
-	Column->Rearrange(32, nullptr);
-	Main.Floating->AddWindow(Window, Left, Top, Height);
-	Window->DragX = (std::min)(GripX, Window->Width - 1);
-	Window->DragY = GripY;
-	Window->Dragging = true;
-	Window->SetCapture(nullptr);
-	return true;
-}
-
-void DropModWindow(TSubWindow *Window, int x, int y)
-{
-	TDialogWindow &Column = *GUI().MainWindow->DialogWindow;
-	if (!In(Window->OffsetX + x - Column.OffsetX, 0, Column.Width - 1) || !In(Window->OffsetY + y - Column.OffsetY, 0, Column.Height - 1)) return;
-	const int Room = Column.GetFreeHeight();
-	if (Room < Window->GetMinimumHeight()) return;
-	Window->GetParent()->RemoveChild(Window);
-	Window->Floats = false;
-	if (!Window->IsMinimized && Room < Window->Height) Window->SetSize(Window->Width, Room);
-	Column.Rearrange(16, Window);
-}
-
-// Where the edge is pulled, it stops at the main window's; else the layer moves the window up.
-void LimitFloatingWindow(const TSubWindow &Window, int &Width, int &Height)
-{
-	const TFloatingLayer *Layer = LayerOf(Window);
-	if (Layer == nullptr) return;
-	Width = std::clamp(Width, MinFloatWidth, (std::max)(MinFloatWidth, (std::min)(MaxFloatWidth, Layer->Width - Window.OffsetX)));
-	const bool IsPulled = Window.Capture != nullptr && (Window.Capture == Window.Resizer1 || Window.Capture == Window.Resizer2);
-	Height = (std::min)(Height, Layer->Height - (IsPulled ? Window.OffsetY : 0));
-	static_cast<TModWindowBody *>(Window.Body)->FloatWidth = Width;
-}
-
-void PlaceModWindowParts(TSubWindow &Window)
-{
-	const auto &Its = SkinProperties().SubWindow;
-	if (Window.CloseButton != nullptr) Window.SetChildPosition(Window.CloseButton, Its.CloseButton.x, Its.CloseButton.y);
-	if (Window.MinimizeButton != nullptr) Window.SetChildPosition(Window.MinimizeButton, Its.MinimizeButton.x, Its.MinimizeButton.y);
-	if (Window.Title != nullptr) Window.SetChildArea(Window.Title, Its.Title);
-	if (TFloatingLayer *Layer = LayerOf(Window)) Window.SetPosition(Window.OffsetX, std::clamp(Window.OffsetY, 0, (std::max)(0, Layer->Height - Window.Height)));
 }
 
 } // namespace patella

@@ -17,6 +17,8 @@
 #include "Status.h"
 #include "Utils.h"
 #include "graphics.h"
+#include "mods/ClientScreen.h"
+#include "mods/Mods.h"
 #include <algorithm>
 #include <cstdint>
 
@@ -136,11 +138,9 @@ void SetAmountRange(THorizontalScrollBarRange *Range, int Min, int Max, int Valu
 	Range->Arrange();
 }
 
-TSubWindow *GetNpcTradeWindow(const TMainWindow &MainWindow)
+TSubWindow *GetNpcTradeWindow()
 {
-	if (MainWindow.DialogWindow == nullptr)
-		return nullptr;
-	return static_cast<TSubWindow *>(MainWindow.DialogWindow->GetContentWindow(NPC_TRADE_WINDOW));
+	return patella::FindPart(NPC_TRADE_WINDOW);
 }
 
 TNpcTradeWindowBody *GetBody(const TSubWindow *Window)
@@ -175,30 +175,34 @@ TSubWindow *CreateNpcTradeWindow()
 }
 
 // FUN_004d6790 (message 0x3a): the window is made if it is not open, takes the wares in the shown mode, minimises the
-// inventory when the column had no room for its least height, and gets the height of all wares.
+// inventory when there was no room for its least height, and wants the height of all wares. Patella-Plus: the modules make
+// the room, each step's before the next one, so that the windows end as high as they did when the column did it; for that
+// Control.cpp calls this between two packets.
 void OpenNpcTradeWindow(TMainWindow &MainWindow)
 {
-	PATELLA_ASSERT(MainWindow.DialogWindow!=nullptr);
-	const int FreeHeight = MainWindow.DialogWindow->GetFreeHeight();
-	TSubWindow *Window = GetNpcTradeWindow(MainWindow);
-	if (Window == nullptr) {
-		Window = CreateNpcTradeWindow();
-		MainWindow.DialogWindow->Rearrange(16, Window);
+	const int FreeHeight = patella::FreePartRoom();
+	if (GetNpcTradeWindow() == nullptr) {
+		patella::OpenPart(NPC_TRADE_WINDOW, CreateNpcTradeWindow());
+		Mods().Settle();
 	}
+	const TSubWindow *Window = GetNpcTradeWindow();
+	if (Window == nullptr) // the modules had no room at all
+		return;
 	TNpcTradeWindowBody *Body = GetBody(Window);
 	Body->Wares->SetWares(Body->Tabs->Buy);
-	if (FreeHeight - Body->GetMinimumHeight() < 0 && MainWindow.SidePanel != nullptr
-		&& MainWindow.SidePanel->HasContentWindow(INVENTORY_WINDOW)) {
+	if (FreeHeight - Body->GetMinimumHeight() < 0 && patella::IsPartOpen(INVENTORY_WINDOW)) {
 		MainWindow.HandleEvent(EVENT_MINIMISE_INVENTORY);
 		InventoryMinimised = true;
+		Mods().Settle();
 	}
-	Window->SetSize(SkinProperties().SideBarWidth, Body->GetInitialHeight() + TSubWindow::GetFrameHeight());
+	if (GetNpcTradeWindow() == Window)
+		patella::ResizePart(NPC_TRADE_WINDOW, Body->GetInitialHeight());
 }
 
 // FUN_004d1f20 (message 0x3b): only into an open window.
-void UpdateNpcTradeGoods(TMainWindow &MainWindow)
+void UpdateNpcTradeGoods()
 {
-	const TSubWindow *Window = GetNpcTradeWindow(MainWindow);
+	const TSubWindow *Window = GetNpcTradeWindow();
 	if (Window != nullptr) {
 		TNpcTradeWindowBody *Body = GetBody(Window);
 		Body->Summary->Money = Communication().NpcTradeMoney;
@@ -209,10 +213,7 @@ void UpdateNpcTradeGoods(TMainWindow &MainWindow)
 // FUN_004d7040 (message 0x3d).
 void CloseNpcTradeWindow(TMainWindow &MainWindow)
 {
-	PATELLA_ASSERT(MainWindow.DialogWindow!=nullptr);
-	TSubWindow *Window = GetNpcTradeWindow(MainWindow);
-	if (Window != nullptr)
-		MainWindow.DialogWindow->DeleteChild(Window);
+	patella::ClosePart(NPC_TRADE_WINDOW);
 	RestoreNpcTradeInventory(MainWindow);
 }
 
@@ -220,10 +221,10 @@ void CloseNpcTradeWindow(TMainWindow &MainWindow)
 // inventory himself, a small inventory the player minimised again himself is restored too.
 void RestoreNpcTradeInventory(TMainWindow &MainWindow)
 {
-	if (!InventoryMinimised || MainWindow.SidePanel == nullptr)
+	if (!InventoryMinimised)
 		return;
 	InventoryMinimised = false;
-	if (MainWindow.SidePanel->HasContentWindow(SMALL_INVENTORY_WINDOW))
+	if (patella::IsPartOpen(SMALL_INVENTORY_WINDOW))
 		MainWindow.HandleEvent(EVENT_MAXIMISE_INVENTORY);
 }
 
@@ -236,9 +237,7 @@ void ResetNpcTradeWindow()
 // Message 0x3c (FUN_004d2290): after a change of an option of the context menu.
 void RefreshNpcTradeWindow()
 {
-	if (GUI().MainWindow == nullptr)
-		return;
-	const TSubWindow *Window = GetNpcTradeWindow(*GUI().MainWindow);
+	const TSubWindow *Window = GetNpcTradeWindow();
 	if (Window != nullptr)
 		GetBody(Window)->Wares->Refill();
 }
