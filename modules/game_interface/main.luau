@@ -232,8 +232,10 @@ function open(part: Part, place: Place, isRefused: boolean?)
 	if column and not hasColumn(column) then
 		column = nil -- the module that added it is gone
 	end
+	-- One that floated without "Floating Windows" when the modules began anew does so until the columns are laid out.
+	local mayFloat = part.canFloat or isStarting
 	-- In a column without room for it a refused one would close another, or at once itself again.
-	if (place.isFloating and part.canFloat) or (isRefused and (place.isFloating or corelib.room(column or "right") < window.least)) then
+	if (place.isFloating and mayFloat) or (isRefused and (place.isFloating or corelib.room(column or "right") < window.least)) then
 		window:float(place.x or 0, place.y or 0)
 	elseif column and (part.isForced or corelib.room(column) >= window.least) then
 		window:dock(column, if isRefused then place.index else places.index(part, column))
@@ -246,7 +248,8 @@ end
 local function putBack(window: any)
 	for _, side in { rightSide, leftSide } do
 		for _, column in side do
-			if corelib.room(column.name) >= window.least then
+			local room = corelib.room(column.name)
+			if room >= window.least and room ~= math.huge then -- it is laid out
 				window:dock(column.name)
 				return
 			end
@@ -266,17 +269,17 @@ local function change(its: Open, part: Part)
 	if part.icon ~= before.icon then
 		window:setIcon(part.icon)
 	end
-	if part.canFloat ~= before.canFloat then
-		window:setCanFloat(part.canFloat)
-		if not part.canFloat and window.column == nil then
-			putBack(window)
-		end
-	end
 	if haveOtherLimits(before, part) then
 		window:setLimits(part.minHeight, part.maxHeight)
 	end
 	if part.height ~= before.height then
 		window:setHeight(part.height)
+	end
+	if part.canFloat ~= before.canFloat then
+		window:setCanFloat(part.canFloat)
+		if not part.canFloat and window.column == nil then
+			putBack(window)
+		end
 	end
 end
 
@@ -380,6 +383,11 @@ end
 screen:on("resize", measure)
 timers.after(50, function()
 	isStarting = false
+	for _, its in windows do
+		if not its.part.canFloat and its.window.column == nil then
+			putBack(its.window)
+		end
+	end
 end)
 measure()
 
