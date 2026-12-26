@@ -31,6 +31,7 @@ export type Window = {
 	restored: Sizes?, -- those that it gets back: it is minimized
 	x: number, y: number, width: number,
 	floatWidth: number, -- its width while it floats
+	canFloat: boolean, -- the mouse can pull it out of its column
 	column: Column?, -- nil: it floats, unless it isn't placed yet
 	isPlaced: boolean,
 	isClosed: boolean,

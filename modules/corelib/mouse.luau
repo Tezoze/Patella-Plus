@@ -15,7 +15,7 @@ local function isPulledOut(column: layout.Column, x: number, mouseX: number): bo
 	return (if isAtRight then x - mouseX else mouseX - x) > LEAVE
 end
 
-local function listen(window: layout.Window, controls: Controls, canFloat: boolean)
+local function listen(window: layout.Window, controls: Controls)
 	local root, height, corner = window.root, controls.height, controls.corner
 	local gripX, gripY = 0, 0 -- where in the window the mouse has pressed
 	local isDoubleClick = false
@@ -41,7 +41,7 @@ local function listen(window: layout.Window, controls: Controls, canFloat: boole
 		root:toFront()
 	end)
 	root:on("drag", function(event)
-		if canFloat and window.column and isPulledOut(window.column, window.x + gripX, event.x) then
+		if window.canFloat and window.column and isPulledOut(window.column, window.x + gripX, event.x) then
 			gripX = math.min(gripX, window.floatWidth - 1)
 			layout.float(window, event.x - gripX, event.y - gripY)
 		end

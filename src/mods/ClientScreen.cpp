@@ -135,7 +135,7 @@ TPartView ViewOf(const TOpenPart &Part)
 	const auto *const Holder = static_cast<const TSubWindow *>(Part.Its);
 	View.MinHeight = Holder->Body->GetMinimumHeight();
 	View.MaxHeight = Holder->Body->GetMaximumHeight();
-	View.CanFloat = true;
+	View.CanFloat = Part.OfMod || Preferences().GetFloatingWindows();
 	View.Icon = IconOf(Part.Identifier);
 	if (Part.OfMod) {
 		View.Title = Part.OfMod->Title;

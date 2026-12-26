@@ -110,6 +110,11 @@ function Window.setUp(self: Window, hasUp: boolean)
 	end
 end
 
+-- Whether the player can pull it out of its column. One that floats already stays there.
+function Window.setCanFloat(self: Window, canFloat: boolean)
+	self.canFloat = canFloat == true
+end
+
 -- A minimized one gets it when it is restored.
 function Window.setHeight(self: Window, height: number)
 	height = check.number(height, "height") + FRAME
@@ -193,7 +198,7 @@ local function newWindow(options: Options): Window
 		id = id,
 		title = part("title"), icon = part("icon"), up = part("up"),
 		height = sizes.height, least = sizes.least, most = sizes.most, restored = nil,
-		x = 0, y = 0, width = floatWidth, floatWidth = floatWidth,
+		x = 0, y = 0, width = floatWidth, floatWidth = floatWidth, canFloat = options.canFloat == true,
 		column = nil, isPlaced = false, isClosed = false,
 		styles = {}, told = nil,
 		placeHandlers = {}, closeHandlers = {}, upHandlers = {},
@@ -220,7 +225,7 @@ local function newWindow(options: Options): Window
 		error(problem, 2)
 	end
 
-	listen(window, controls, options.canFloat == true)
+	listen(window, controls)
 	window.up:on("click", function()
 		for _, handler in window.upHandlers do
 			modules.call(handler)

@@ -242,6 +242,18 @@ function open(part: Part, place: Place, isRefused: boolean?)
 	end
 end
 
+-- "Floating Windows" is off now, so one that floats goes back. Where no column has room for it, it stays: no other has to close.
+local function putBack(window: any)
+	for _, side in { rightSide, leftSide } do
+		for _, column in side do
+			if corelib.room(column.name) >= window.least then
+				window:dock(column.name)
+				return
+			end
+		end
+	end
+end
+
 local function haveOtherLimits(one: Part?, other: Part): boolean
 	return one == nil or one.minHeight ~= other.minHeight or one.maxHeight ~= other.maxHeight
 end
@@ -253,6 +265,12 @@ local function change(its: Open, part: Part)
 	window:setUp(part.hasUp)
 	if part.icon ~= before.icon then
 		window:setIcon(part.icon)
+	end
+	if part.canFloat ~= before.canFloat then
+		window:setCanFloat(part.canFloat)
+		if not part.canFloat and window.column == nil then
+			putBack(window)
+		end
 	end
 	if haveOtherLimits(before, part) then
 		window:setLimits(part.minHeight, part.maxHeight)

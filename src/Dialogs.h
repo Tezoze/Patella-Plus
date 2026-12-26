@@ -738,6 +738,7 @@ public:
 	void (*OpenURL)(const char *URL); // the Help button (701)
 	TCheckBox *DragFullStacks;        // Patella-Plus, not in the original
 	TCheckBox *HeldKeyWalking;        // Patella-Plus, not in the original
+	TCheckBox *FloatingWindows;       // Patella-Plus, not in the original
 };
 
 // "Graphics Options": fullscreen and its resolution; Advanced (407)

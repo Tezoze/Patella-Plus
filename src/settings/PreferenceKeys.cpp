@@ -488,6 +488,7 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	Put(File, "AutoChaseOff", YesNo(Values.AutoChaseOff));
 	Put(File, "DragFullStacks", YesNo(Values.DragFullStacks));
 	Put(File, "HeldKeyWalking", YesNo(Values.HeldKeyWalking));
+	Put(File, "FloatingWindows", YesNo(Values.FloatingWindows));
 	Put(File, "Antialiasing", YesNo(Values.Antialiasing));
 	Put(File, "WasdWalking", YesNo(Values.WasdWalking));
 	Put(File, "RememberLogin", YesNo(Values.RememberLogin));
@@ -637,6 +638,7 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 	Read.Flag("AutoChaseOff", Values.AutoChaseOff);
 	Read.Flag("DragFullStacks", Values.DragFullStacks);
 	Read.Flag("HeldKeyWalking", Values.HeldKeyWalking);
+	Read.Flag("FloatingWindows", Values.FloatingWindows);
 	Read.Flag("Antialiasing", Values.Antialiasing);
 	Read.Flag("WasdWalking", Values.WasdWalking);
 	Read.Flag("RememberLogin", Values.RememberLogin);

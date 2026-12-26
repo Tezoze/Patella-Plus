@@ -21,6 +21,7 @@
 //	ClassicControl, AutoChaseOff, SecureMode
 //	DragFullStacks                        Patella-Plus, not in Tibia.cfg
 //	HeldKeyWalking                        Patella-Plus, not in Tibia.cfg: a held walking key walks on at once (yes)
+//	FloatingWindows                       Patella-Plus, not in Tibia.cfg: the client's own windows can leave their column (yes)
 //	Antialiasing                          Patella-Plus, not in Tibia.cfg: stretched pictures are smoothed
 //	WasdWalking                           Patella-Plus, not in Tibia.cfg: W, A, S and D walk, Enter opens the console's line
 //	RememberLogin                         Patella-Plus, not in Tibia.cfg: the login dialog fills in the next two
@@ -161,6 +162,7 @@ struct TPreferenceValues {
 	bool AutoChaseOff = true;
 	bool DragFullStacks = false;
 	bool HeldKeyWalking = true;
+	bool FloatingWindows = true;
 	bool Antialiasing = false;
 	bool WasdWalking = false;
 	bool RememberLogin = false;

@@ -3547,7 +3547,7 @@ void TOptionsDialog::HandleEvent(int Event)
 TGeneralOptionsDialog::TGeneralOptionsDialog(void (*_OpenURL)(const char *URL))
 {
 	OpenURL = _OpenURL;
-	// Patella-Plus: Drag Full Stacks and Continuous Key Walking are a sixth and a seventh row below the original five,
+	// Patella-Plus: Drag Full Stacks, Continuous Key Walking and Floating Windows are three more rows below the original five,
 	// a row's pitch apart. The body grows by those pitches, and TDialog fits itself and its bottom-anchored buttons around the body. The options a
 	// developer forced (BuildConfig.h) have no box: the rows below move up and the body shrinks by a pitch each.
 	using namespace patella::buildconfig;
@@ -3556,6 +3556,8 @@ TGeneralOptionsDialog::TGeneralOptionsDialog(void (*_OpenURL)(const char *URL))
 	DragFullStacksArea.y += RowPitch;
 	TRect HeldKeyWalkingArea = DragFullStacksArea;
 	HeldKeyWalkingArea.y += RowPitch;
+	TRect FloatingWindowsArea = HeldKeyWalkingArea;
+	FloatingWindowsArea.y += RowPitch;
 	ClassicControl = NewOptionCheckBox(patella::buildtexts::ClassicControlLabel, OptionClassicControl);
 	AutoChaseOff = NewOptionCheckBox("Auto Chase Off", OptionAutoChaseOff);
 	// Patella-Plus: 8.60 has no event help and no box for it (Tibia.exe 8.60 FUN_00491d30).
@@ -3564,17 +3566,19 @@ TGeneralOptionsDialog::TGeneralOptionsDialog(void (*_OpenURL)(const char *URL))
 	TextualEffects = NewOptionCheckBox("Show Textual Effects", OptionTextualEffects);
 	DragFullStacks = NewOptionCheckBox("Drag Full Stacks", OptionDragFullStacks);
 	HeldKeyWalking = NewOptionCheckBox("Continuous Key Walking", OptionHeldKeyWalking);
+	FloatingWindows = NewOptionCheckBox("Floating Windows", OptionFloatingWindows);
 	// SetChildArea needs the dialog's size: the full one first, the forced options' rows taken off below.
-	TComponent::SetSize(SkinProperties().GeneralOptionsDialogWidth, SkinProperties().GeneralOptionsDialogHeight + 2 * RowPitch);
+	TComponent::SetSize(SkinProperties().GeneralOptionsDialogWidth, SkinProperties().GeneralOptionsDialogHeight + 3 * RowPitch);
 	const int EmptyRows = PlaceOptionRows(*this,
-		std::array<TOptionRow, 7>{{{ClassicControl, false}, {AutoChaseOff, false},
+		std::array<TOptionRow, 8>{{{ClassicControl, false}, {AutoChaseOff, false},
 			{ShowHints, false}, {CreatureNames, false},
-			{TextualEffects, false}, {DragFullStacks, false}, {HeldKeyWalking, false}}},
-		std::array<TRect, 7>{SkinProperties().GeneralOptionsDialogClassicControl, SkinProperties().GeneralOptionsDialogAutoChaseOff,
+			{TextualEffects, false}, {DragFullStacks, false}, {HeldKeyWalking, false},
+			{FloatingWindows, false}}},
+		std::array<TRect, 8>{SkinProperties().GeneralOptionsDialogClassicControl, SkinProperties().GeneralOptionsDialogAutoChaseOff,
 			SkinProperties().GeneralOptionsDialogShowHints, SkinProperties().GeneralOptionsDialogCreatureNames,
-			SkinProperties().GeneralOptionsDialogTextualEffects, DragFullStacksArea, HeldKeyWalkingArea});
+			SkinProperties().GeneralOptionsDialogTextualEffects, DragFullStacksArea, HeldKeyWalkingArea, FloatingWindowsArea});
 	TComponent::SetSize(SkinProperties().GeneralOptionsDialogWidth,
-		SkinProperties().GeneralOptionsDialogHeight + 2 * RowPitch - EmptyRows * RowPitch);
+		SkinProperties().GeneralOptionsDialogHeight + 3 * RowPitch - EmptyRows * RowPitch);
 	if (ClassicControl != nullptr)
 		ClassicControl->SetChecked(Preferences().GetClassicControl());
 	if (AutoChaseOff != nullptr)
@@ -3589,6 +3593,8 @@ TGeneralOptionsDialog::TGeneralOptionsDialog(void (*_OpenURL)(const char *URL))
 		DragFullStacks->SetChecked(Preferences().GetDragFullStacks());
 	if (HeldKeyWalking != nullptr)
 		HeldKeyWalking->SetChecked(Preferences().GetHeldKeyWalking());
+	if (FloatingWindows != nullptr)
+		FloatingWindows->SetChecked(Preferences().GetFloatingWindows());
 	Arrange();
 }
 
@@ -3612,6 +3618,8 @@ void TGeneralOptionsDialog::HandleEvent(int Event)
 			Preferences().SetDragFullStacks(DragFullStacks->IsChecked());
 		if (HeldKeyWalking != nullptr)
 			Preferences().SetHeldKeyWalking(HeldKeyWalking->IsChecked());
+		if (FloatingWindows != nullptr)
+			Preferences().SetFloatingWindows(FloatingWindows->IsChecked());
 		Interaction().SetActionState(ACTIONSTATE_NONE);
 		break;
 	case EVENT_CANCEL:

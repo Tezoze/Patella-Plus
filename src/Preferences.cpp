@@ -323,6 +323,18 @@ bool TPreferences::GetHeldKeyWalking() const
 	return patella::buildconfig::Enforce(patella::buildconfig::OptionHeldKeyWalking, HeldKeyWalking);
 }
 
+// Patella-Plus, not in the original: the client's own windows can leave their column. The modules hear of it with their next turn.
+void TPreferences::SetFloatingWindows(bool Value)
+{
+	FloatingWindows = Value;
+}
+
+// Patella-Plus, not in the original.
+bool TPreferences::GetFloatingWindows() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionFloatingWindows, FloatingWindows);
+}
+
 // Patella-Plus, not in the original: W, A, S and D walk and the console's edit line takes no keys (ConsoleWindow.cpp).
 void TPreferences::SetWasdWalking(bool Value)
 {
@@ -714,6 +726,7 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	AutoChaseOff = true;
 	DragFullStacks = false;
 	HeldKeyWalking = true;
+	FloatingWindows = true;
 	Antialiasing = false;
 	WalkFrameTime = 0;
 	ClientVersion = patella::CLIENT_VERSION_772;
@@ -1236,6 +1249,7 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.AutoChaseOff = AutoChaseOff;
 	Values.DragFullStacks = DragFullStacks;
 	Values.HeldKeyWalking = HeldKeyWalking;
+	Values.FloatingWindows = FloatingWindows;
 	Values.Antialiasing = Antialiasing;
 	Values.WalkFrameTime = WalkFrameTime;
 	Values.ClientVersion = ClientVersion;
@@ -1354,6 +1368,7 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	AutoChaseOff = Values.AutoChaseOff;
 	DragFullStacks = Values.DragFullStacks;
 	HeldKeyWalking = Values.HeldKeyWalking;
+	FloatingWindows = Values.FloatingWindows;
 	Antialiasing = Values.Antialiasing;
 	// Patella-Plus: a WalkFrameTime outside 0 to MaxWalkFrameTime is taken as the nearer end.
 	WalkFrameTime = std::clamp(Values.WalkFrameTime, 0, patella::buildconfig::MaxWalkFrameTime);
@@ -1423,6 +1438,7 @@ void TPreferences::ApplyFixedOptions()
 	AutoChaseOff = Enforce(OptionAutoChaseOff, AutoChaseOff);
 	DragFullStacks = Enforce(OptionDragFullStacks, DragFullStacks);
 	HeldKeyWalking = Enforce(OptionHeldKeyWalking, HeldKeyWalking);
+	FloatingWindows = Enforce(OptionFloatingWindows, FloatingWindows);
 	Antialiasing = Enforce(OptionAntialiasing, Antialiasing);
 	WalkFrameTime = Enforce(OptionWalkFrameTime, WalkFrameTime);
 	ClientVersion = Enforce(OptionClientVersion, ClientVersion);

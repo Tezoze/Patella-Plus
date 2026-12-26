@@ -165,6 +165,8 @@ public:
 	[[nodiscard]] bool GetDragFullStacks() const;
 	void SetHeldKeyWalking(bool Value);
 	[[nodiscard]] bool GetHeldKeyWalking() const;
+	void SetFloatingWindows(bool Value);
+	[[nodiscard]] bool GetFloatingWindows() const;
 	void SetWasdWalking(bool Value);
 	[[nodiscard]] bool GetWasdWalking() const;
 	void SetLogin(bool Remember, int Account, const char *Password);
@@ -291,12 +293,13 @@ private:
 	int AttackMode{};
 	bool AutoChaseOff{};
 	bool ClassicControl{};
-	bool DragFullStacks{};     // Patella-Plus, not in the original
-	bool HeldKeyWalking{true}; // Patella-Plus, not in the original
-	bool WasdWalking{};        // Patella-Plus, not in the original: W, A, S and D walk, the console's line is off
-	bool Antialiasing{};       // Patella-Plus, not in the original: stretched pictures are smoothed
-	int WalkFrameTime{};       // Patella-Plus, not in the original: the shortest time a walking frame is shown (ms, 0: original)
-	int ClientVersion{};       // Patella-Plus, not in the original: 772 or 800 (ClientVersion.h)
+	bool DragFullStacks{};      // Patella-Plus, not in the original
+	bool HeldKeyWalking{true};  // Patella-Plus, not in the original
+	bool FloatingWindows{true}; // Patella-Plus, not in the original
+	bool WasdWalking{};         // Patella-Plus, not in the original: W, A, S and D walk, the console's line is off
+	bool Antialiasing{};        // Patella-Plus, not in the original: stretched pictures are smoothed
+	int WalkFrameTime{};        // Patella-Plus, not in the original: the shortest time a walking frame is shown (ms, 0: original)
+	int ClientVersion{};        // Patella-Plus, not in the original: 772 or 800 (ClientVersion.h)
 	// Patella-Plus, not in the original: the login dialog's saved account number and password (0 and empty without).
 	bool RememberLogin{};
 	int LoginAccount{};
