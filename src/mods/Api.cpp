@@ -858,7 +858,7 @@ std::vector<TApiEntry> MakeTable()
 		MakeEvent("game", "onLeave", {}, "Calls handler when you leave the game, just before a mod ends."),
 
 		ForModules(MakeEvent("client", "onOpen", {{"part", Part}}, "Calls handler when the client wants a window shown, and for each that is open at the start. At a login after game.onEnter, unless the map is late.")),
-		ForModules(MakeEvent("client", "onChange", {{"part", Part}}, "Calls handler when the title, icon, heights or buttons of an open window have changed.")),
+		ForModules(MakeEvent("client", "onChange", {{"part", Part}}, "Calls handler when the title, icon, heights or buttons of an open window have changed; of the map also after a resize to the same size.")),
 		ForModules(MakeEvent("client", "onClose", {{"name", Text}}, "Calls handler when a window is gone. All go with the client's game window: after game.onLeave, or later where the server ended the game.")),
 		ForModules(MakeFunction("client", "close", {{"name", Text}}, Nothing,
 			"Closes a window as its close button does. Bags and trades use up a press, one for all of them, unless there is no room for what was opened.", ClientClose)),

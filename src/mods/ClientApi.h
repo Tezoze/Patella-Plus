@@ -74,6 +74,7 @@ private:
 	void ReadAll(bool IsHeard);
 	void Read(TPartEvent &Event, bool IsHeard);
 	void Change(TOpen &Its, TPartView &View, bool IsHeard);
+	void Tell(TOpen Its, bool IsForRoom); // that it has changed
 	void Close(std::vector<TOpen>::iterator Its, bool IsHeard);
 
 	std::vector<TPartEvent> Unread;

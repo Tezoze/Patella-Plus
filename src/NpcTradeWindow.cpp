@@ -174,8 +174,8 @@ TSubWindow *CreateNpcTradeWindow()
 	return Window;
 }
 
-// FUN_004d6790 (message 0x3a): the window is made if it is not open, takes the wares in the shown mode, minimises the
-// inventory when there was no room for its least height, and wants the height of all wares. Patella-Plus: the modules make
+// FUN_004d6790 (message 0x3a): the window is made if it is not open, minimises the inventory when there was no room for its
+// least height, takes the wares in the shown mode, and wants the height of all wares. Patella-Plus: the modules make
 // the room, each step's before the next one, so that the windows end as high as they did when the column did it; for that
 // Control.cpp calls this between two packets.
 void OpenNpcTradeWindow(TMainWindow &MainWindow)
@@ -189,14 +189,15 @@ void OpenNpcTradeWindow(TMainWindow &MainWindow)
 	if (Window == nullptr) // the modules had no room at all
 		return;
 	TNpcTradeWindowBody *Body = GetBody(Window);
-	Body->Wares->SetWares(Body->Tabs->Buy);
 	if (FreeHeight - Body->GetMinimumHeight() < 0 && patella::IsPartOpen(INVENTORY_WINDOW)) {
 		MainWindow.HandleEvent(EVENT_MINIMISE_INVENTORY);
 		InventoryMinimised = true;
-		Mods().Settle();
+		Mods().Settle(); // before the window has other heights: until now it may be higher than the whole column
+		if (GetNpcTradeWindow() != Window)
+			return;
 	}
-	if (GetNpcTradeWindow() == Window)
-		patella::ResizePart(NPC_TRADE_WINDOW, Body->GetInitialHeight());
+	Body->Wares->SetWares(Body->Tabs->Buy);
+	patella::ResizePart(NPC_TRADE_WINDOW, Body->GetInitialHeight());
 }
 
 // FUN_004d1f20 (message 0x3b): only into an open window.

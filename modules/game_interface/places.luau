@@ -197,6 +197,17 @@ return {
 		if isSaved then
 			return
 		end
+		-- The client may have closed some of the mods' windows after the game's own.
+		local open = {}
+		for _, key in keys do
+			open[key] = true
+		end
+		for key in kept.windows do
+			if isOfMod(key) and not open[key] and not table.find(kept.closed, key) then
+				table.insert(kept.closed, key)
+			end
+		end
+		trim(kept)
 		for _, list in kept.columns do
 			for index = #list, 1, -1 do
 				if not staysForNextGame(list[index]) then

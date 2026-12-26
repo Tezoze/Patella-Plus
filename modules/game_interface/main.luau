@@ -19,6 +19,7 @@ local page = ui.load("screen.rml")
 local screen, layer = idIn(page, "screen"), idIn(page, "layer")
 local left, middle, right = idIn(screen, "left"), idIn(screen, "middle"), idIn(screen, "right")
 local mapElement, splitter, consoleElement = idIn(middle, "map"), idIn(middle, "splitter"), idIn(middle, "console")
+local gap, background = idIn(middle, "gap"), idIn(middle, "background")
 local panelElement, rows = idIn(right, "panel"), idIn(right, "rows")
 
 export type Rectangle = { x: number, y: number, width: number, height: number }
@@ -46,8 +47,14 @@ local function mostOfMap(itsMap: Part, itsConsole: Part): number
 	return math.max(height - itsConsole.minHeight - SPLITTER, itsMap.minHeight)
 end
 
+-- The map is only as high as what is seen of the world, whose sides are always 15 to 11.
+local function heightIn(itsMap: Part, room: number, itsWidth: number): number
+	local seen = math.clamp((room - 2 * MAP_FRAME) * 15 // 11 + 2, 0, math.max(itsWidth - 2 * MAP_FRAME, 0))
+	return math.min(seen * 11 // 15 + 2 * MAP_FRAME, itsMap.maxHeight)
+end
+
 -- The console is as high as it was when the last game ended, if that leaves enough for the map.
-local function firstHeights(itsMap: Part, itsConsole: Part)
+local function firstHeights(itsMap: Part, itsConsole: Part, itsWidth: number)
 	keptHeight = if itsConsole.place then itsConsole.place.height else nil
 	local wanted = math.max(keptHeight or itsConsole.height, itsConsole.minHeight)
 	if height - wanted - SPLITTER < itsMap.minHeight then
@@ -56,14 +63,16 @@ local function firstHeights(itsMap: Part, itsConsole: Part)
 	mapHeight = math.max(height - wanted - SPLITTER, itsMap.minHeight)
 	local kept = if isSaved then storage.getShared("slack") else nil
 	slack = if type(kept) == "number" and kept % 1 == 0 then math.clamp(kept, -1, math.max(height - mapHeight, 0)) else 0
+	-- "Don't stretch" may have been switched off since: the client would now make a higher picture for it.
+	if isSaved and heightIn(itsMap, mapHeight + slack, itsWidth) > mapHeight then
+		slack = if heightIn(itsMap, mapHeight - 1, itsWidth) == mapHeight then -1 else 0
+	end
 end
 
--- The map gets what the console leaves. Then it is only as high as what is seen of the world, whose sides are always 15 to 11,
--- and the console gets the rest.
+-- The map gets what the console leaves, and the console what the map doesn't take of that.
 local function newHeights(itsMap: Part, itsConsole: Part, itsConsoleHeight: number, itsWidth: number)
 	local room = math.clamp(height - itsConsoleHeight - SPLITTER, itsMap.minHeight, mostOfMap(itsMap, itsConsole))
-	local seen = math.clamp((room - 2 * MAP_FRAME) * 15 // 11 + 2, 0, math.max(itsWidth - 2 * MAP_FRAME, 0))
-	mapHeight = math.min(seen * 11 // 15 + 2 * MAP_FRAME, itsMap.maxHeight)
+	mapHeight = heightIn(itsMap, room, itsWidth)
 	if slack ~= room - mapHeight then
 		slack = room - mapHeight
 		pcall(storage.setShared, "slack", slack) -- there may be no room for it
@@ -85,6 +94,9 @@ local function tellLayout(boxes: Boxes)
 	told = boxes
 	for _, handler in layoutHandlers do
 		modules.call(handler, boxes)
+		if told ~= boxes then
+			return -- it has changed the layout, and all have heard of the new one
+		end
 	end
 end
 
@@ -105,7 +117,7 @@ local function layOut(isAnew: boolean)
 	local middleWidth = math.max(width - leftWidth - rightWidth, 0)
 	if not isLaidOut then
 		isLaidOut = true
-		firstHeights(itsMap, itsConsole)
+		firstHeights(itsMap, itsConsole, middleWidth)
 		isAnew = not isSaved
 	end
 	if isAnew then
@@ -120,6 +132,8 @@ local function layOut(isAnew: boolean)
 	end
 	corelib.put(middle, leftWidth, 0, middleWidth, height)
 	corelib.put(mapElement, 0, 0, middleWidth, mapHeight + slack) -- the splitter is over it
+	corelib.put(gap, 0, mapHeight + slack, middleWidth, math.max(-slack, 0))
+	corelib.put(background, 0, -mapHeight - slack, middleWidth, mapHeight) -- its tiles begin at the top of the screen
 	corelib.put(splitter, 0, mapHeight, middleWidth, SPLITTER)
 	corelib.put(consoleElement, 0, below, middleWidth, now)
 
@@ -166,6 +180,11 @@ local function onClose(its: Open, last: Place)
 	end
 	windows[part.name] = nil
 	if pcall(client.close, part.name) then
+		-- One that others have pushed out gave up what it could before; the client's own open with that height the next time.
+		local height = part.minHeight + its.window.height - its.window.least
+		if not last.isMinimized and height ~= last.height then
+			client.remember(part.name, { height = height })
+		end
 		places.forget(part, false)
 	else
 		-- It needs a press for that: the client still has it.
@@ -277,8 +296,9 @@ client.onChange(function(part)
 	if its then
 		change(its, part)
 	elseif part.name == "map" then
-		-- With "Don't stretch" it can be less high than before. Without it, it may be higher, but only gets so with the next change.
-		local isAnew = map == nil or part.maxHeight < map.maxHeight or part.minHeight ~= map.minHeight
+		-- Without "Don't stretch" it may be higher than before, but only gets so with the next change. As it was it comes when the
+		-- client's window gets the size that it has.
+		local isAnew = map == nil or part.maxHeight <= map.maxHeight or part.minHeight ~= map.minHeight
 		map = part
 		layOut(isAnew)
 	elseif part.name == "console" then

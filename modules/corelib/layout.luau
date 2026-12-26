@@ -229,8 +229,9 @@ local function share(column: Column, change: arrange.Change?): { Window }
 		window.height = result.heights[index]
 	end
 	local closed = result.closed :: { any }
-	for _, window: Window in closed do
+	for index, window: Window in closed do
 		window.column = nil -- column.windows is without it already
+		window.height = result.lastHeights[index]
 		remove(window)
 	end
 	showColumn(column)

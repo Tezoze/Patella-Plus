@@ -379,7 +379,7 @@ void EndParts()
 	if (TScreenWindow *Window = std::exchange(All.Window, nullptr)) Window->SetScreen(nullptr);
 }
 
-// Of many in a row, while the player pulls at the window's edge, the last is enough.
+// Of those that the modules can't hear of meanwhile the last is enough.
 void NoteMainSize(int Width, int Height)
 {
 	std::vector<TPartEvent> &Events = Screen().Events;

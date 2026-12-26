@@ -10,6 +10,8 @@
 		<div id="left"/>
 		<div id="middle">
 			<map id="map"/>
+			<!-- what the map leaves free above the splitter -->
+			<div id="gap"><div id="background"/></div>
 			<div id="splitter"/>
 			<part id="console" name="console"/>
 		</div>

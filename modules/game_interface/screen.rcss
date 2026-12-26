@@ -1,6 +1,8 @@
 #screen { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 #left, #middle, #right, #map, #splitter, #console, #panel, #windows, .column { position: absolute; }
-#middle { decorator: skin(background); }
+/* The map, the splitter and the console fill the middle but for at most one row. A background under all would be drawn for nothing. */
+#gap { position: absolute; overflow: hidden; clip: always; }
+#background { position: absolute; decorator: skin(background); }
 #splitter { decorator: skin(splitter); }
 
 /* The frame around the four at the top, and where one is that the mouse has taken: black. */

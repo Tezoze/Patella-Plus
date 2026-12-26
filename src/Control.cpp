@@ -89,6 +89,7 @@ void patella::TGUI::Resize(int Width, int Height)
 		Height = Mode->Height;
 	}
 	MainWindow->SetSize(Width, Height);
+	Mods().Settle(); // Patella-Plus: for each size, because the console's height depends on the one before
 	if (ModalWindow != nullptr) {
 		if (Interaction.GetActionState() == ACTIONSTATE_CONTEXT_MENU) {
 			DeleteComponent(ModalWindow);

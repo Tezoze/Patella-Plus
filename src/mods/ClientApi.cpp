@@ -142,7 +142,11 @@ void TPartsBook::ReadAll(bool IsHeard)
 void TPartsBook::Read(TPartEvent &Event, bool IsHeard)
 {
 	if (Event.Kind == TDoing::Resized) {
-		if (Size && Size->Width == Event.Width && Size->Height == Event.Height) return;
+		if (Size && Size->Width == Event.Width && Size->Height == Event.Height) {
+			// 52da49e worked out the heights of the map and the console again even then, and they may come out different.
+			if (const auto Map = std::ranges::find(Open, std::string_view("map"), &TOpen::Name); IsHeard && Map != Open.end() && Map->Number != 0) Tell(*Map, false);
+			return;
+		}
 		if (IsHeard && Size && (Event.Width < Size->Width || Event.Height < Size->Height)) NeedsRoom = true; // narrower: maybe a column less
 		Size = {Event.Width, Event.Height};
 		IsResized = true;
@@ -181,18 +185,21 @@ void TPartsBook::Change(TOpen &Its, TPartView &View, bool IsHeard)
 	const bool IsLarger = View.Height > Its.View->Height || View.MinHeight > Its.View->MinHeight;
 	const bool IsForRoom = IsLarger && View.IsForced && !IsUnreadOwn;
 	const TView Now = std::make_shared<const TPartView>(View);
-	if (IsHeard) {
-		// What waits already gets the newer view. An event whose telling has begun is another matter.
-		const auto Waits = std::ranges::find_if(News, [&Its](const TNews &Other) { return Other.Part.Number == Its.Number && Other.Kind != TDoing::Closed && !Other.Hearing; });
-		if (Waits != News.end()) {
-			Waits->Part.View = Now;
-			if (IsForRoom) Waits->NeedsRoom = true;
-		} else {
-			News.push_back({TDoing::Changed, {Its.Name, Its.Number, Now}, {}, 0, IsForRoom});
-		}
-		if (IsForRoom) NeedsRoom = true;
-	}
+	if (IsHeard) Tell({Its.Name, Its.Number, Now}, IsForRoom);
 	Its.View = Now;
+}
+
+// What waits already gets the newer view. An event whose telling has begun is another matter.
+void TPartsBook::Tell(TOpen Its, bool IsForRoom)
+{
+	const auto Waits = std::ranges::find_if(News, [&Its](const TNews &Other) { return Other.Part.Number == Its.Number && Other.Kind != TDoing::Closed && !Other.Hearing; });
+	if (Waits != News.end()) {
+		Waits->Part.View = Its.View;
+		if (IsForRoom) Waits->NeedsRoom = true;
+	} else {
+		News.push_back({TDoing::Changed, std::move(Its), {}, 0, IsForRoom});
+	}
+	if (IsForRoom) NeedsRoom = true;
 }
 
 void TPartsBook::Close(std::vector<TOpen>::iterator Its, bool IsHeard)

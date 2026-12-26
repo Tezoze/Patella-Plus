@@ -10,8 +10,9 @@ export type Change =
 	| { kind: "size", window: Window, height: number } -- it is to have this height
 	| { kind: "drag", window: Window, top: number } -- the mouse holds it there
 
--- windows: from the top to the bottom; heights: theirs, in the same order; closed: those that have no room any more.
-export type Result = { windows: { Window }, heights: { number }, closed: { Window } }
+-- windows: from the top to the bottom; heights: theirs, in the same order; closed: those that have no room any more, and
+-- lastHeights: what they had left when they closed.
+export type Result = { windows: { Window }, heights: { number }, closed: { Window }, lastHeights: { number } }
 
 type Row = { window: Window, height: number }
 
@@ -43,11 +44,11 @@ local function raise(rows: { Row }, above: number, free: number)
 end
 
 -- From the top down: where the column ends in the middle of a window, it gets lower, or closes when it can't.
-local function fit(column: number, rows: { Row }, closed: { Window }): { Row }
+local function fit(column: number, rows: { Row }, closed: { Row }): { Row }
 	local kept = {}
 	for _, row in rows do
 		if row.height > column and row.window.least > column then
-			table.insert(closed, row.window)
+			table.insert(closed, row)
 		else
 			row.height = math.min(row.height, column)
 			column -= row.height
@@ -58,26 +59,24 @@ local function fit(column: number, rows: { Row }, closed: { Window }): { Row }
 end
 
 -- From the bottom up: each gets lower for the new one, or closes when that isn't enough. It takes no more than it needs at
--- least, but all that is free.
-local function makeRoom(column: number, rows: { Row }, window: Window, index: number?, closed: { Window })
-	if window.least > column then
-		table.insert(closed, window)
-		return
-	end
+-- least, but all that is free. One that needs more than the whole column ends below it, until the column's height changes: by then
+-- others may have made room, such as the inventory for a trade.
+local function makeRoom(column: number, rows: { Row }, window: Window, index: number?, closed: { Row })
 	local free = freeHeight(column, rows)
-	while free < window.least do
+	while rows[1] and free < window.least do
 		local row = rows[#rows]
 		local given = math.min(row.height - row.window.least, window.least - free)
 		if free + given < window.least then
-			table.insert(closed, row.window)
+			table.insert(closed, row)
 			table.remove(rows)
 			free += row.height
+			row.height -= given
 		else
 			row.height -= given
 			free += given
 		end
 	end
-	table.insert(rows, math.min(index or math.huge, #rows + 1), { window = window, height = math.min(window.height, free) })
+	table.insert(rows, math.min(index or math.huge, #rows + 1), { window = window, height = math.max(math.min(window.height, free), window.least) })
 end
 
 -- The dragged one changes places with each neighbour whose middle it has passed.
@@ -111,7 +110,7 @@ local function arrange(column: number, windows: { Window }, change: Change?): Re
 			changed = index
 		end
 	end
-	local closed = {}
+	local closed: { Row } = {}
 	if change == nil then
 		rows = fit(column, rows, closed)
 	elseif change.kind == "new" then
@@ -130,10 +129,14 @@ local function arrange(column: number, windows: { Window }, change: Change?): Re
 		rows = fit(column, rows, closed)
 	end
 
-	local result: Result = { windows = {}, heights = {}, closed = closed }
+	local result: Result = { windows = {}, heights = {}, closed = {}, lastHeights = {} }
 	for index, row in rows do
 		result.windows[index] = row.window
 		result.heights[index] = row.height
+	end
+	for index, row in closed do
+		result.closed[index] = row.window
+		result.lastHeights[index] = row.height
 	end
 	return result
 end
