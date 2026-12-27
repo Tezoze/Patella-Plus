@@ -8,8 +8,8 @@
 # PATELLA_MSVC_RAND), so the client's random numbers are the ones of a Windows run with the same seed.
 #
 # Tibia.exe (PATELLA_TIBIA_EXE, or the environment's, which tools/build.py sets when it mounts the local copy into the
-# image) is only read for the cursors and the icon; without it the configure stops, unless PATELLA_PLACEHOLDER_RESOURCES=ON (the hosted
-# CI), which refuses where a Tibia.exe is present, as on Windows.
+# image) is only read for the cursors and the icon; without it the client gets placeholders, as on Windows
+# (cmake/Resources.cmake).
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_package(Threads REQUIRED)
@@ -30,24 +30,12 @@ else()
 endif()
 set(PATELLA_TIBIA_EXE "${patella_tibia_exe_default}" CACHE FILEPATH
 	"The original Tibia.exe: its cursors and icon are built into the Linux client")
-include("${PROJECT_SOURCE_DIR}/cmake/Resources.cmake")
-if(PATELLA_PLACEHOLDER_RESOURCES)
-	foreach(tibia_exe "${PATELLA_TIBIA_EXE}" "${PROJECT_SOURCE_DIR}/Tibia.exe")
-		if(EXISTS "${tibia_exe}")
-			message(FATAL_ERROR "PATELLA_PLACEHOLDER_RESOURCES=ON refused: ${tibia_exe} exists. The placeholders are "
-				"for machines without Tibia.exe (the hosted CI), and must never replace the real pictures in a local build.")
-		endif()
-	endforeach()
-	set(PATELLA_RES_DIR "${PROJECT_BINARY_DIR}/res-placeholder")
-	patella_placeholder_resources("${PATELLA_RES_DIR}")
-else()
-	if(NOT EXISTS "${PATELLA_TIBIA_EXE}")
-		message(FATAL_ERROR "${PATELLA_TIBIA_EXE} is missing: the cursors and the icon are taken from it (set PATELLA_TIBIA_EXE, "
-			"PATELLA_CLIENT=OFF for only the portable libraries, or PATELLA_PLACEHOLDER_RESOURCES=ON on a machine without Tibia.exe)")
-	endif()
-	set(PATELLA_RES_DIR "${PROJECT_BINARY_DIR}/res")
-	patella_extract_resources("${PATELLA_TIBIA_EXE}" "${PATELLA_RES_DIR}")
+# A build tree first configured without one has the source tree's name in its cache: the environment's comes first.
+if(NOT EXISTS "${PATELLA_TIBIA_EXE}" AND PATELLA_TIBIA_EXE STREQUAL "${PROJECT_SOURCE_DIR}/Tibia.exe")
+	set(PATELLA_TIBIA_EXE "${patella_tibia_exe_default}")
 endif()
+include("${PROJECT_SOURCE_DIR}/cmake/Resources.cmake")
+patella_resource_pictures()
 set_property(DIRECTORY "${PROJECT_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${PROJECT_SOURCE_DIR}/tools/embed_cursors.py")
 execute_process(
@@ -107,7 +95,7 @@ function(patella_client_compile_settings target)
 	patella_target_warnings(${target})
 	patella_target_hardening(${target})
 	target_link_libraries(${target} PRIVATE patella_render_vulkan SDL3::Headers)
-	if(PATELLA_PLACEHOLDER_RESOURCES)
+	if(PATELLA_HAS_PLACEHOLDERS)
 		target_compile_definitions(${target} PRIVATE PATELLA_PLACEHOLDER_RESOURCES)
 	endif()
 endfunction()

@@ -17,7 +17,7 @@ project(Patella
 	DESCRIPTION "Patella-Modern, the modernized reconstruction of the Tibia 7.72 client"
 	LANGUAGES C CXX)
 
-option(PATELLA_CLIENT "Build the client (MSVC x64 and the Linux presets); needs Tibia.exe for its resources (PATELLA_PLACEHOLDER_RESOURCES=ON: none, the hosted CI)" ON)
+option(PATELLA_CLIENT "Build the client (MSVC x64 and the Linux presets); its pictures are Tibia.exe's, or placeholders without one" ON)
 option(PATELLA_PACKAGE "The install rules and CPack packages (cmake/Package.cmake); refused without PATELLA_PLACEHOLDER_RESOURCES=ON: the presets package-windows-x64 and package-linux-x64" OFF)
 
 # Reproducible Release builds, for every target below, FetchContent's included.

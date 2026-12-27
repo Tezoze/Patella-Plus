@@ -3,13 +3,17 @@
 # cmake/LinuxX64.cmake:
 #
 #	include(cmake/Resources.cmake)
-#	patella_extract_resources(<Tibia.exe> <output directory>)
-#	patella_placeholder_resources(<output directory>)
+#	patella_resource_pictures()
 #
-# Tibia.exe and the script are configure dependencies, so a new Tibia.exe configures again. Needs
-# Python3_EXECUTABLE (find_package(Python3 ... Interpreter)). The placeholders (tools/placeholder_resources.py; only
-# for the hosted CI and the packages, which have no Tibia.exe): neutral pictures under the same file names, generated
-# from nothing but the script.
+# sets PATELLA_RES_DIR, the folder with the pictures, and PATELLA_HAS_PLACEHOLDERS. Tibia.exe and the script are configure
+# dependencies, so a new Tibia.exe configures again. Needs Python3_EXECUTABLE (find_package(Python3 ... Interpreter)).
+#
+# The placeholders (tools/placeholder_resources.py): neutral pictures under the same file names, generated from nothing
+# but the script, in a folder of their own (res-placeholder). They are used
+# - where there is no Tibia.exe in the source tree and PATELLA_TIBIA_EXE names no other. Decided at each configure and
+#   not kept in the cache: with a Tibia.exe there, the next build has the real pictures.
+# - with PATELLA_PLACEHOLDER_RESOURCES=ON (the hosted CI and the packages), which is refused where a Tibia.exe is present, so
+#   it can never quietly replace the real pictures in a local build.
 
 include_guard(GLOBAL)
 
@@ -39,3 +43,29 @@ function(patella_placeholder_resources out_dir)
 		message(FATAL_ERROR "tools/placeholder_resources.py failed (${placeholder_result}):\n${placeholder_output}")
 	endif()
 endfunction()
+
+macro(patella_resource_pictures)
+	set(PATELLA_HAS_PLACEHOLDERS OFF)
+	if(PATELLA_PLACEHOLDER_RESOURCES)
+		foreach(tibia_exe "${PATELLA_TIBIA_EXE}" "${PROJECT_SOURCE_DIR}/Tibia.exe")
+			if(EXISTS "${tibia_exe}")
+				message(FATAL_ERROR "PATELLA_PLACEHOLDER_RESOURCES=ON refused: ${tibia_exe} exists. The placeholders are "
+					"for machines without Tibia.exe (the hosted CI), and must never replace the real pictures in a local build.")
+			endif()
+		endforeach()
+		set(PATELLA_HAS_PLACEHOLDERS ON)
+	elseif(NOT EXISTS "${PATELLA_TIBIA_EXE}")
+		if(NOT PATELLA_TIBIA_EXE STREQUAL "${PROJECT_SOURCE_DIR}/Tibia.exe")
+			message(FATAL_ERROR "PATELLA_TIBIA_EXE names ${PATELLA_TIBIA_EXE}, which is missing")
+		endif()
+		message(STATUS "No Tibia.exe in ${PROJECT_SOURCE_DIR}: the client gets placeholder cursors and a placeholder icon")
+		set(PATELLA_HAS_PLACEHOLDERS ON)
+	endif()
+	if(PATELLA_HAS_PLACEHOLDERS)
+		set(PATELLA_RES_DIR "${PROJECT_BINARY_DIR}/res-placeholder")
+		patella_placeholder_resources("${PATELLA_RES_DIR}")
+	else()
+		set(PATELLA_RES_DIR "${PROJECT_BINARY_DIR}/res")
+		patella_extract_resources("${PATELLA_TIBIA_EXE}" "${PATELLA_RES_DIR}")
+	endif()
+endmacro()

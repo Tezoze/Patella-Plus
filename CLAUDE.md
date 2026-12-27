@@ -22,8 +22,8 @@ python -I tools/build.py --env <preset> <command>   # any other command in that 
 `python -I tools/source_check.py comments|names|rename|format` proves a change is only comments or only renames, renames,
 and checks the style of `.clang-format`. A worktree has no `Tibia.exe`: configure it with `-DPATELLA_TIBIA_EXE=<path>`.
 
-The normal builds read the local `Tibia.exe` for the pictures. `-DPATELLA_PLACEHOLDER_RESOURCES=ON` builds neutral ones and
-is refused where a `Tibia.exe` exists. `python -I tools/package_check.py <package>` proves a package holds no CipSoft file.
+The normal builds read the local `Tibia.exe` for the pictures, and have neutral ones where there is none.
+`-DPATELLA_PLACEHOLDER_RESOURCES=ON` always builds neutral ones and is refused where a `Tibia.exe` exists. `python -I tools/package_check.py <package>` proves a package holds no CipSoft file.
 
 ## Where values live
 

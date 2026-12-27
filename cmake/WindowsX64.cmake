@@ -7,14 +7,10 @@
 # - The resource pictures are extracted from the local Tibia.exe at configure time.
 #
 # Configure with MSVC for x64 set up (vcvarsall.bat x64; `python -I tools/build.py windows-x64` does
-# it). Without Tibia.exe (PATELLA_TIBIA_EXE) the configure stops; PATELLA_CLIENT=OFF builds only the
-# portable libraries, for machines without it.
+# it). PATELLA_CLIENT=OFF builds only the portable libraries.
 #
-# PATELLA_PLACEHOLDER_RESOURCES=ON (hosted CI, which has no Tibia.exe and must never get it): the full
-# Patella.exe with neutral placeholder pictures (tools/placeholder_resources.py, generated at
-# configure time, no CipSoft file read). The option refuses to run where a Tibia.exe is present (the source tree's or
-# PATELLA_TIBIA_EXE's), so it can never quietly replace the real pictures in a local build; the picture files then
-# go to a folder of their own (res-placeholder), and the client logs a warning at start.
+# Without Tibia.exe, or with PATELLA_PLACEHOLDER_RESOURCES=ON (hosted CI, which must never get one): the full Patella.exe
+# with neutral placeholder pictures (cmake/Resources.cmake), which logs a warning at start.
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
 	message(FATAL_ERROR "windows-x64 needs MSVC's x64 compiler: run python -I tools/build.py windows-x64, or "
@@ -33,24 +29,7 @@ option(PATELLA_PLACEHOLDER_RESOURCES "Build the client with neutral placeholder 
 set(PATELLA_TIBIA_EXE "${PROJECT_SOURCE_DIR}/Tibia.exe" CACHE FILEPATH
 	"The original Tibia.exe: the resource pictures are extracted from it")
 include("${PROJECT_SOURCE_DIR}/cmake/Resources.cmake")
-if(PATELLA_PLACEHOLDER_RESOURCES)
-	foreach(tibia_exe "${PATELLA_TIBIA_EXE}" "${PROJECT_SOURCE_DIR}/Tibia.exe")
-		if(EXISTS "${tibia_exe}")
-			message(FATAL_ERROR "PATELLA_PLACEHOLDER_RESOURCES=ON refused: ${tibia_exe} exists. The placeholders are "
-				"for machines without Tibia.exe (the hosted CI), and must never replace the real pictures in a local build.")
-		endif()
-	endforeach()
-	set(PATELLA_RES_DIR "${PROJECT_BINARY_DIR}/res-placeholder")
-	patella_placeholder_resources("${PATELLA_RES_DIR}")
-else()
-	if(NOT EXISTS "${PATELLA_TIBIA_EXE}")
-		message(FATAL_ERROR "${PATELLA_TIBIA_EXE} is missing: the resource pictures are extracted from it "
-			"(set PATELLA_TIBIA_EXE to use another copy, PATELLA_CLIENT=OFF to build only "
-			"the portable libraries, or PATELLA_PLACEHOLDER_RESOURCES=ON on a machine without Tibia.exe)")
-	endif()
-	set(PATELLA_RES_DIR "${PROJECT_BINARY_DIR}/res")
-	patella_extract_resources("${PATELLA_TIBIA_EXE}" "${PATELLA_RES_DIR}")
-endif()
+patella_resource_pictures()
 
 include("${PROJECT_SOURCE_DIR}/cmake/Warnings.cmake")
 include("${PROJECT_SOURCE_DIR}/cmake/Hardening.cmake")
@@ -122,7 +101,7 @@ function(patella_client_compile_settings target)
 	patella_target_hardening(${target})
 	target_compile_definitions(${target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:PATELLA_VULKAN>)
 	target_link_libraries(${target} PRIVATE patella_render_vulkan)
-	if(PATELLA_PLACEHOLDER_RESOURCES) # the client's warning at start (Player.cpp)
+	if(PATELLA_HAS_PLACEHOLDERS) # the client's warning at start (Player.cpp)
 		target_compile_definitions(${target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:PATELLA_PLACEHOLDER_RESOURCES>)
 	endif()
 	# SDL3's headers (the library itself is linked by patella_client).
