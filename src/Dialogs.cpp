@@ -26,6 +26,7 @@ const char *TextUseCpuDevice = "CPU (compatibility): draw without the graphics c
 #include "Creatures.h"
 #include "Help.h"
 #include "Map.h"
+#include "mods/Mods.h"
 #include "Objects.h"
 #include "Preferences.h"
 #include "Status.h"
@@ -37,11 +38,13 @@ const char *TextUseCpuDevice = "CPU (compatibility): draw without the graphics c
 #include "BuildConfig.h"
 #include "ClientVersion.h"
 #include "Network.h"
+#include "platform/Platform.h" // Patella-Plus: the wall clock of the Report Offence wizard
 #include "Skins.h"
 #include "common.h"
 #include "compat/span.h"
 #include "types/FixedString.h"
 #include "graphics.h"
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <cstddef>
@@ -59,6 +62,8 @@ const char *TextNoAccountYet = "If you don't have\nan account yet:";            
 const char *TextSelectCharacter = "Select character:";                           // 61
 const char *TextTryingToReconnect = "Trying to reconnect in %d %s.";             // 62
 const char *TextSetNumberOfItems = "Set the number of\nitems you want to move:"; // 63
+// Patella-Plus: 8.60's (Tibia.exe 8.60 PTR_s_Account_name__0063a5d4).
+const char *TextAccountName = "Account name:";
 // Patella-Plus: 8.00's.
 const char *TextSelectOutfit800 = "Select an outfit and determine the colours of the\nvarious parts of your character's body.\nTo activate an addon, tick the corresponding box.\nAddons are outfit accessories that can be earned in\nthe game by premium players.";
 const char *TextChooseOutfit = "Choose an outfit and determine the colours of the various\nparts of your character's body"; // 64
@@ -234,8 +239,12 @@ bool SwitchClientVersion(int Version)
 		Preferences().SetClientVersion(Current);
 		Preferences().SelectGameData();
 		TFixedString<200> Text;
-		Text.Format("The data files of {} are missing.\nPut Tibia.dat, Tibia.spr and Tibia.pic of {} into\nthe folder {}.",
-			patella::ClientVersionName(Version), patella::ClientVersionName(Version), patella::GameDataFolder(Version));
+		if (patella::HasObjectTable(Version))
+			Text.Format("The data files of {} are missing.\nPut Tibia.dat, Tibia.spr, Tibia.pic and {}\ninto the folder {}.",
+				patella::ClientVersionName(Version), patella::buildconfig::ObjectTableFileName, patella::GameDataFolder(Version));
+		else
+			Text.Format("The data files of {} are missing.\nPut Tibia.dat, Tibia.spr and Tibia.pic of {} into\nthe folder {}.",
+				patella::ClientVersionName(Version), patella::ClientVersionName(Version), patella::GameDataFolder(Version));
 		ShowLoginProblem(Text);
 		return false;
 	}
@@ -245,6 +254,7 @@ bool SwitchClientVersion(int Version)
 		throw TProgramError{PROGRAM_ERROR::OBJECTS_FILE};
 	}
 	Graphics().ReloadFiles();
+	SetInventoryLayout(Version);
 	Preferences().SavePreferences(Talk());
 	return true;
 }
@@ -346,7 +356,10 @@ TDialog *CreateInfoDialog(void (*OpenURL)(const char *URL))
 	TWindow *Window = new TWindow();
 	Window->SetSize(SkinProperties().InfoDialog.Width, SkinProperties().InfoDialog.Height);
 	TLabel *Label = new TLabel(0, 0, SkinProperties().InfoDialog.LabelFont,
-		Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 ? patella::buildtexts::ClientVersion800 : TextClientVersion);
+		Preferences().GetClientVersion() == patella::CLIENT_VERSION_860       ? patella::buildtexts::ClientVersion860
+			: Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 ? patella::buildtexts::ClientVersion800
+			: Preferences().GetClientVersion() == patella::CLIENT_VERSION_740 ? patella::buildtexts::ClientVersion740
+																			  : TextClientVersion);
 	TLink *Link = new TLink(TextOfficialWebsite, patella::buildconfig::WebsiteCaption, TextTibiaURL, OpenURL,
 		SkinProperties().InfoDialog.LinkFont);
 	TSeparator *Separator = new TSeparator(true);
@@ -577,13 +590,86 @@ TDialog *CreateHelpDialog(void (*OpenURL)(const char *URL))
 	return Dialog;
 }
 
-// Cancel goes to the frame.
+// Cancel goes to the frame. Patella-Plus: 8.60's is "Tutorial Hints" (Tibia.exe 8.60 FUN_004a2670).
 TDialog *CreateHintsDialog()
 {
 	THintsDialog *Body = new THintsDialog();
-	TDialog *Dialog = new TDialog(patella::buildtexts::HintsCaption, Body);
+	TDialog *Dialog = new TDialog(patella::HasEventHelp(Preferences().GetClientVersion()) ? patella::buildtexts::HintsCaption : "Tutorial Hints", Body);
 	Dialog->SetOkButton("Ok", TCallback(Body, 1));
 	Dialog->SetCancelButton("Cancel", TCallback(Dialog, EVENT_CANCEL));
+	return Dialog;
+}
+
+// Patella-Plus: only Close, which goes to the body (Tibia.exe 8.60 FUN_004a3ac0).
+TDialog *CreateTutorialHintDialog(int Hint)
+{
+	TTutorialHintDialog *Body = new TTutorialHintDialog(Hint);
+	TDialog *Dialog = new TDialog("Tutorial Hint", Body);
+	Dialog->SetOkButton(nullptr, NoCallback);
+	Dialog->SetCancelButton("Close", TCallback(Body, EVENT_CANCEL));
+	return Dialog;
+}
+
+namespace {
+// Patella-Plus: 8.60's report (Tibia.exe 8.60 DAT_0079ce00), kept between the steps of its wizard until the next one.
+std::unique_ptr<TReportOffence> KeptReport;
+// The wizard's events: its Next and Send, its Previous, step 1's buttons, step 2's list.
+constexpr int EVENT_REPORT_NEXT = 0x195;
+constexpr int EVENT_REPORT_PREVIOUS = 0x324;
+constexpr int EVENT_REPORT_NAME = 1000; // then the statement and the bot/macro
+constexpr int EVENT_REPORT_REASON = 11;
+} // namespace
+
+void OpenReportOffence(const char *Name, bool BotAllowed, const TTalkLine *Statement)
+{
+	KeptReport = std::make_unique<TReportOffence>();
+	if (Statement != nullptr) {
+		KeptReport->Name.Assign(Statement->Addressee.View());
+		KeptReport->Statement.Assign(Statement->Text);
+		KeptReport->StatementID = Statement->StatementID;
+	} else if (Name != nullptr) {
+		KeptReport->Name.Assign(Name);
+	}
+	KeptReport->NameEditable = KeptReport->Name.Length() == 0;
+	KeptReport->BotAllowed = BotAllowed;
+	Interaction().AddMessage(MESSAGE_REPORT_OFFENCE_DIALOG, 1, 0);
+}
+
+// Patella-Plus: Tibia.exe 8.60 FUN_004a3cf0. A report sent less than ten minutes ago whose answer (0xf2) has not come
+// stops it; a step after the first needs the kind chosen there. Return goes to the body (the text fields' lines).
+TDialog *CreateReportOffenceDialog(int Step)
+{
+	Limit(&Step, 1, 4);
+	const std::int64_t Sent = Communication().ReportOffenceTime;
+	const std::int64_t Since = patella::platform::Platform().Clock.WallSeconds() - Sent;
+	if (Sent != 0 && Since > -600 && Since < 600) {
+		const char *Text = "Report failed. Please wait a few minutes before you report again as your previous report is currently still processed.";
+		Talk().AddMessageTalkbox(TALK_INFO_MESSAGE, Text);
+		Talk().AddConsoleText(0, Text, TALK_INFO_MESSAGE, nullptr, -1, 0);
+		return nullptr;
+	}
+	if (KeptReport == nullptr) {
+		KeptReport = std::make_unique<TReportOffence>();
+		Step = 1;
+	}
+	if (Step > 1 && KeptReport->Type == -1)
+		Step = 1;
+	TWindow *Body = nullptr;
+	switch (Step) {
+	case 1: Body = new TReportOffenceStep1(KeptReport.get()); break;
+	case 2: Body = new TReportOffenceStep2(KeptReport.get()); break;
+	case 3: Body = new TReportOffenceStep3(KeptReport.get()); break;
+	default: Body = new TReportOffenceStep4(KeptReport.get()); break;
+	}
+	TDialog *Dialog = new TDialog("Report Rule Violation", Body);
+	if (Step == 1) {
+		Dialog->SetOkButton(nullptr, NoCallback);
+	} else {
+		Dialog->SetExtraButton("Previous", TCallback(Body, EVENT_REPORT_PREVIOUS));
+		Dialog->SetOkButton(Step == 4 ? "Send" : "Next", TCallback(Body, EVENT_REPORT_NEXT));
+	}
+	Dialog->OkCallback = NoCallback;
+	Dialog->SetCancelButton("Cancel", TCallback(Body, EVENT_CANCEL));
 	return Dialog;
 }
 
@@ -670,6 +756,17 @@ TDialog *CreateHotkeyDialog(int ObjectType, int ObjectData)
 	THotkeyDialog *Body = new THotkeyDialog(ObjectType, ObjectData);
 	TDialog *Dialog = new TDialog("Hotkey Options", Body);
 	Dialog->SetOkButton("Ok", TCallback(Body, 1));
+	return Dialog;
+}
+
+// Escape is Ok: what the page does is done at once.
+TDialog *CreateModsDialog()
+{
+	TModsDialog *Body = new TModsDialog();
+	TDialog *Dialog = new TDialog("Mods", Body);
+	Dialog->SetOkButton("Ok", TCallback(Body, 1));
+	Dialog->SetCancelButton(nullptr, TCallback(Body, 1));
+	Dialog->CancelCallback = TCallback(Body, 1);
 	return Dialog;
 }
 
@@ -991,7 +1088,7 @@ TLoginDialog::TLoginDialog(void (*OpenURL)(const char *URL))
 	// by the rows not shown.
 	constexpr int ServerRowHeight = 29;
 	constexpr bool VersionShown = !patella::buildconfig::IsForced(patella::buildconfig::OptionClientVersion);
-	constexpr bool ServerShown = patella::buildconfig::ServerAddressOverride[0] == '\0' || patella::buildconfig::ServerPortOverride == 0;
+	constexpr bool ServerShown = !patella::buildconfig::IsServerForced(patella::buildconfig::ServerAddressOverride, patella::buildconfig::ServerPortOverride);
 	constexpr int Shift = ServerRowHeight * ((VersionShown ? 1 : 0) + (ServerShown ? 1 : 0));
 	const auto Shifted = [](TRect Area) {
 		Area.y += Shift;
@@ -1044,7 +1141,7 @@ TLoginDialog::TLoginDialog(void (*OpenURL)(const char *URL))
 		Server->SetCursor((int)strlen(Server->Text.get()));
 		PlaceRow(TextLoginServer, Server);
 	}
-	Account = new TPasswordEditLine(8);
+	Account = new TPasswordEditLine(30); // Patella-Plus: 8.60's name, Tibia.exe 8.60 FUN_004715b0(0x1e); ShowAccount
 	Account->SetFocusGroup(FocusGroup.get());
 	Password = new TPasswordEditLine(29);
 	Password->SetFocusGroup(FocusGroup.get());
@@ -1055,10 +1152,10 @@ TLoginDialog::TLoginDialog(void (*OpenURL)(const char *URL))
 	SetChildArea(Password, Shifted(SkinProperties().LoginDialogPassword));
 	InsertChild(Link);
 	SetChildArea(Link, Shifted(SkinProperties().LoginDialogLink));
-	TLabel *Label = new TLabel(SkinProperties().Dialog.TextFont, TextAccountNumber);
-	InsertChild(Label);
-	SetChildArea(Label, Shifted(SkinProperties().LoginDialogAccountLabel));
-	Label = new TLabel(SkinProperties().Dialog.TextFont, TextPassword);
+	AccountLabel = new TLabel(SkinProperties().Dialog.TextFont, TextAccountNumber);
+	InsertChild(AccountLabel);
+	SetChildArea(AccountLabel, Shifted(SkinProperties().LoginDialogAccountLabel));
+	TLabel *Label = new TLabel(SkinProperties().Dialog.TextFont, TextPassword);
 	InsertChild(Label);
 	SetChildArea(Label, Shifted(SkinProperties().LoginDialogPasswordLabel));
 	Remember = NewOptionCheckBox("Remember login", patella::buildconfig::OptionRememberLogin);
@@ -1066,13 +1163,7 @@ TLoginDialog::TLoginDialog(void (*OpenURL)(const char *URL))
 		std::array<TRect, 1>{RememberArea});
 	if (Remember != nullptr)
 		Remember->SetChecked(Preferences().GetRememberLogin());
-	if (Preferences().GetRememberLogin() && Preferences().GetLoginAccount() > 0) {
-		TFixedString<16> Number;
-		Number.Format("{}", Preferences().GetLoginAccount());
-		Account->SetText(Number);
-		Password->SetText(Preferences().GetLoginPassword());
-		Account->SetCursor((int)strlen(Account->Text.get()));
-		Password->SetCursor((int)strlen(Password->Text.get()));
+	if (ShowAccount()) {
 		FocusGroup->SetActive(Password);
 	} else if (Server != nullptr && Server->Text[0] == 0) {
 		FocusGroup->SetActive(Server); // Patella-Plus: no server yet
@@ -1080,6 +1171,34 @@ TLoginDialog::TLoginDialog(void (*OpenURL)(const char *URL))
 		FocusGroup->SetActive(Account);
 	}
 	Arrange();
+}
+
+// Patella-Plus: the account row of the client's version: 7.72's and 8.00's number of up to 8 digits ("Account
+// number:"), 8.60's name of up to 30 characters ("Account name:", Tibia.exe 8.60 FUN_00485850), each masked; and that
+// version's saved login, each kept apart in Patella.ini. True when one is filled in.
+bool TLoginDialog::ShowAccount()
+{
+	const bool Name = patella::HasAccountNames(Preferences().GetClientVersion());
+	AccountLabel->SetText(Name ? TextAccountName : TextAccountNumber, false);
+	Account->MaxLength = Name ? 30 : 8;
+	Account->SetText("");
+	if (!Preferences().GetRememberLogin())
+		return false;
+	if (Name) {
+		if (Preferences().GetLoginAccountName()[0] == 0)
+			return false;
+		Account->SetText(Preferences().GetLoginAccountName());
+	} else {
+		if (Preferences().GetLoginAccount() <= 0)
+			return false;
+		TFixedString<16> Number;
+		Number.Format("{}", Preferences().GetLoginAccount());
+		Account->SetText(Number);
+	}
+	Password->SetText(Name ? Preferences().GetLoginNamePassword() : Preferences().GetLoginPassword());
+	Account->SetCursor((int)strlen(Account->Text.get()));
+	Password->SetCursor((int)strlen(Password->Text.get()));
+	return true;
 }
 
 void TLoginDialog::KeyPress(int Key)
@@ -1107,6 +1226,15 @@ void TLoginDialog::HandleEvent(int Event)
 				if (Versions[i] == Preferences().GetClientVersion())
 					VersionList->SetSelection(static_cast<int>(i));
 		}
+		// Patella-Plus: the account row is the version's (8.60: a name); a switch between versions of the same kind of
+		// account keeps what was typed.
+		if (patella::HasAccountNames(Preferences().GetClientVersion()) != (Account->MaxLength == 30)) {
+			Password->SetText("");
+			if (ShowAccount())
+				FocusGroup->SetActive(Password);
+			else
+				FocusGroup->SetActive(Account);
+		}
 		return;
 	}
 	if (Event == 1) {
@@ -1114,12 +1242,19 @@ void TLoginDialog::HandleEvent(int Event)
 			Interaction().SetActionState(ACTIONSTATE_NONE);
 			return;
 		}
-		const int Number = atoi(Account->Text.get()); // NOLINT(bugprone-unchecked-string-to-number-conversion): the original's; the field takes digits only
-		Session().SetAccount(Number, Password->Text.get());
 		// Without a box (forced) the developer's value decides.
 		const bool Remembered = Remember != nullptr ? Remember->IsChecked() : Preferences().GetRememberLogin();
-		if (Remembered || Preferences().GetRememberLogin())
-			Preferences().SetLogin(Remembered, Number, Password->Text.get());
+		if (patella::HasAccountNames(Preferences().GetClientVersion())) {
+			// Patella-Plus: 8.60's name as typed (Tibia.exe 8.60 FUN_00485fb0, no conversion).
+			Session().SetAccountName(Account->Text.get(), Password->Text.get());
+			if (Remembered || Preferences().GetRememberLogin())
+				Preferences().SetLoginName(Remembered, Account->Text.get(), Password->Text.get());
+		} else {
+			const int Number = atoi(Account->Text.get()); // NOLINT(bugprone-unchecked-string-to-number-conversion): the original's; the field takes digits only
+			Session().SetAccount(Number, Password->Text.get());
+			if (Remembered || Preferences().GetRememberLogin())
+				Preferences().SetLogin(Remembered, Number, Password->Text.get());
+		}
 		Preferences().SavePreferences(Talk()); // Patella-Plus: also the server and the version
 		Interaction().AddMessage(MESSAGE_CONNECT_LOGIN_SERVER, 0, 0);
 		Interaction().AddMessage(MESSAGE_CONNECTING_LOGIN_DIALOG, 0, 0);
@@ -1433,33 +1568,47 @@ TOutfitDialog::TOutfitDialog(const int *Data, const char *Names)
 
 // Patella-Plus: 8.00's dialog (Tibia.exe 8.00 FUN_00488f00, its layout FUN_004a86c0): 413x227, the outfit framed at
 // 0,0 (92x92), its name framed below, Prev. and Next, the parts Head, Primary, Secondary and Detail, the colours, the three
-// addon boxes and the text.
+// addon boxes and the text. 8.60's (Tibia.exe 8.60 FUN_004988f0, its layout FUN_004b9ef0 from 0x64b6ec) is 461x251, the
+// outfit 140x140, the arrow buttons "Previous outfit" and "Next outfit" (skins 70-73 of 8.60) on both sides of the name.
 void TOutfitDialog::BuildListLayout(int Addons)
 {
-	TComponent::SetSize(413, 227);
+	const bool Arrows = patella::HasOutfitArrows(Preferences().GetClientVersion());
+	const int IconSize = Arrows ? 140 : 92;
+	const int PartX = Arrows ? 153 : 105;
+	TComponent::SetSize(Arrows ? 461 : 413, Arrows ? 251 : 227);
 	OutfitIcon = new TOutfitIcon(Outfit, DIRECTION_SOUTH, Colors.data(), &SkinProperties().OutfitDialogIconHighlight);
 	OutfitIcon->Sized800 = true;
 	TBorder *Border = new TBorder(OutfitIcon, SKIN_NONE, SKIN_FRAME_EDGE_TOP, SKIN_NONE, SKIN_FRAME_EDGE_LEFT, SKIN_FRAME_EDGE_RIGHT, SKIN_NONE, SKIN_FRAME_EDGE_BOTTOM, SKIN_NONE, 0);
 	InsertChild(Border);
-	SetChildArea(Border, TRect(0, 0, 92, 92));
+	SetChildArea(Border, TRect(0, 0, IconSize, IconSize));
 	TFont NameFont = SkinProperties().Dialog.TextFont;
 	NameFont.Alignment = CENTER_ALIGN;
 	NameLabel = new TLabel(0, 0, 84, 12, NameFont, "", true);
 	TBorder *NameBorder = new TBorder(NameLabel, SKIN_NONE, SKIN_FRAME_EDGE_TOP, SKIN_NONE, SKIN_FRAME_EDGE_LEFT, SKIN_FRAME_EDGE_RIGHT, SKIN_NONE, SKIN_FRAME_EDGE_BOTTOM, SKIN_NONE, 0);
 	InsertChild(NameBorder);
-	SetChildArea(NameBorder, TRect(0, 96, 92, 20));
-	TTextButton *PrevButton = new TTextButton(0, 0, "Prev.", TCallback(this, EVENT_OUTFIT_PREV), nullptr);
-	InsertChild(PrevButton);
-	SetChildPosition(PrevButton, 0, 120);
-	TTextButton *NextButton = new TTextButton(0, 0, "Next", TCallback(this, EVENT_OUTFIT_NEXT), nullptr);
-	InsertChild(NextButton);
-	SetChildPosition(NextButton, 49, 120);
+	if (Arrows) {
+		SetChildArea(NameBorder, TRect(24, 144, 92, 20));
+		TSkinButton *PrevButton = new TSkinButton(0, 0, SKIN_PREVIOUS_OUTFIT_BUTTON_UP, SKIN_PREVIOUS_OUTFIT_BUTTON_DOWN, TCallback(this, EVENT_OUTFIT_PREV), "Previous outfit", false);
+		InsertChild(PrevButton);
+		SetChildPosition(PrevButton, 0, 144);
+		TSkinButton *NextButton = new TSkinButton(0, 0, SKIN_NEXT_OUTFIT_BUTTON_UP, SKIN_NEXT_OUTFIT_BUTTON_DOWN, TCallback(this, EVENT_OUTFIT_NEXT), "Next outfit", false);
+		InsertChild(NextButton);
+		SetChildPosition(NextButton, 120, 144);
+	} else {
+		SetChildArea(NameBorder, TRect(0, 96, 92, 20));
+		TTextButton *PrevButton = new TTextButton(0, 0, "Prev.", TCallback(this, EVENT_OUTFIT_PREV), nullptr);
+		InsertChild(PrevButton);
+		SetChildPosition(PrevButton, 0, 120);
+		TTextButton *NextButton = new TTextButton(0, 0, "Next", TCallback(this, EVENT_OUTFIT_NEXT), nullptr);
+		InsertChild(NextButton);
+		SetChildPosition(NextButton, 49, 120);
+	}
 	PartGroup.reset(new TRadioButtonGroup);
 	const std::array<const char *, 4> PartNames{"Head", "Primary", "Secondary", "Detail"};
 	for (int i = 0; i < 4; i++) {
 		PartButtons[i] = new TTextButton(0, 0, PartNames[static_cast<std::size_t>(i)], TCallback(this, i + EVENT_OUTFIT_PART), nullptr);
 		InsertChild(PartButtons[i]);
-		SetChildPosition(PartButtons[i], 105, i * 24);
+		SetChildPosition(PartButtons[i], PartX, i * 24);
 		PartButtons[i]->SetRadioButtonGroup(PartGroup.get());
 	}
 	ColorGroup.reset(new TRadioButtonGroup);
@@ -1467,7 +1616,7 @@ void TOutfitDialog::BuildListLayout(int Addons)
 		ColorButtons[i] = new TColorButton(0, 0, OutfitColor(i), SKIN_COLOR_BUTTON_UP, SKIN_COLOR_BUTTON_DOWN, TCallback(this, i + EVENT_OUTFIT_COLOR), nullptr);
 		ColorButtons[i]->SetRadioButtonGroup(ColorGroup.get());
 		InsertChild(ColorButtons[i]);
-		SetChildPosition(ColorButtons[i], 167, 0);
+		SetChildPosition(ColorButtons[i], Arrows ? 215 : 167, 0);
 		ColorButtons[i]->SetPosition(i % 19 * SkinProperties().OutfitDialogColorColumnWidth + ColorButtons[i]->OffsetX,
 			i / 19 * SkinProperties().OutfitDialogColorRowHeight + ColorButtons[i]->OffsetY);
 	}
@@ -1476,11 +1625,11 @@ void TOutfitDialog::BuildListLayout(int Addons)
 		Caption.Format("Addon {}", i + 1);
 		AddonBoxes[i] = new TCheckBox(Caption);
 		InsertChild(AddonBoxes[i]);
-		SetChildArea(AddonBoxes[i], TRect(0, 153 + static_cast<int>(i) * 26, 92, 22));
+		SetChildArea(AddonBoxes[i], TRect(0, (Arrows ? 177 : 153) + static_cast<int>(i) * 26, IconSize, 22));
 	}
 	TLabel *Label = new TLabel(SkinProperties().Dialog.TextFont, TextSelectOutfit800);
 	InsertChild(Label);
-	SetChildPosition(Label, 105, 105);
+	SetChildPosition(Label, PartX, 105);
 	PartGroup->Selected = PartButtons[0];
 	HandleEvent(EVENT_OUTFIT_PART);
 	ShowListOutfit(Addons);
@@ -1683,22 +1832,16 @@ TDeathDialog::TDeathDialog()
 	Fit(false);
 }
 
-// Ok logs the character in again once the connection is gone (Control.cpp's reconnect); Cancel only leaves the game.
+// Ok and Cancel both log out (Tibia.exe 8.00 FUN_004c2690, 8.60 FUN_004d4ea0: events 0x1fe and 0x1fa, SendLogout); Ok
+// also asks for the reconnect (MESSAGE_RECONNECT, 8.00's message 0x41, 8.60's 0x4d): the game login again when the
+// server has closed the connection within 5 seconds (Control.cpp's ConnectionClosed), the login at once when it is
+// already closed.
 void TDeathDialog::HandleEvent(int Event)
 {
 	Interaction().SetActionState(ACTIONSTATE_NONE);
-	const bool Again = Event == 1;
-	if (Session().GetConnectionState() == CONNECTION_OFFLINE) {
-		if (Again) {
-			Interaction().AddMessage(MESSAGE_CONNECT_GAME_SERVER, 0, 0);
-			Interaction().AddMessage(MESSAGE_CONNECTING_GAME_DIALOG, 0, 0);
-		}
-		return;
-	}
-	::Network().Reconnect = Again;
-	::Network().ReconnectTimeout = GetMilliseconds() + 5000;
-	::Network().Disconnect(true);
-	GUI().ConnectionClosed();
+	Communication().SendLogout();
+	if (Event == 1)
+		Interaction().AddMessage(MESSAGE_RECONNECT, 0, 0);
 }
 
 // --- TTextDialog ----------------------------------------------------------------
@@ -1712,7 +1855,7 @@ TTextDialog::TTextDialog(int MaximumLength, const char *Text, uint32 _ObjectNumb
 	ObjectNumber = _ObjectNumber;
 	Obj = _Obj;
 	// Patella-Plus: 8.00's description is 14 pixels taller (the writer and the date), the text below it.
-	const int Extra = Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 ? 14 : 0;
+	const int Extra = patella::HasWritingDate(Preferences().GetClientVersion()) ? 14 : 0;
 	TRect TextArea = SkinProperties().TextDialogText;
 	TextArea.y += Extra;
 	TRect DescriptionArea = SkinProperties().TextDialogDescription;
@@ -2214,6 +2357,8 @@ void TNewChannelDialog::HandleEvent(int Event)
 			const int ChannelID = ChannelIDs[Selection];
 			if (ChannelID == CHANNEL_NEW_PRIVATE)
 				Communication().SendOpenPrivateChannel();
+			else if (ChannelID == TALK_NPC_CHANNEL && patella::UsesTalkModes860(Preferences().GetClientVersion()))
+				Interaction().AddMessage(MESSAGE_OPEN_NPC_CHANNEL, 0, 0); // Patella-Plus: 8.60 opens it itself (Tibia.exe 8.60 FUN_0048ad00, message 0x36)
 			else
 				Communication().SendJoinChannel(ChannelID);
 		}
@@ -2403,17 +2548,19 @@ void TEditBuddyDialog::HandleEvent(int Event)
 THelpDialog::THelpDialog(void (*_OpenURL)(const char *URL))
 {
 	OpenURL = _OpenURL;
-	TComponent::SetSize(SkinProperties().HelpDialog.Width, SkinProperties().HelpDialog.Height);
+	// Patella-Plus: 8.60's is 226 wide, its hints are the tutorial hints (Tibia.exe 8.60 FUN_0048eb10).
+	const bool Tutorial = !patella::HasEventHelp(Preferences().GetClientVersion());
+	TComponent::SetSize(Tutorial ? 226 : SkinProperties().HelpDialog.Width, SkinProperties().HelpDialog.Height);
 	TTextButton *Button = new TTextButton(0, 0, "Client Help", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_HELP_MODE), nullptr);
 	// Patella-Plus: 8.00's two texts have no full stop.
-	const bool Texts800 = Preferences().GetClientVersion() == patella::CLIENT_VERSION_800;
+	const bool Texts800 = patella::UsesInterface800(Preferences().GetClientVersion());
 	TLabel *Label = new TLabel(SkinProperties().Dialog.TextFont, Texts800 ? "Click here to get\ninfo on the client" : TextClientInfo);
 	InsertChild(Button);
 	SetChildPosition(Button, SkinProperties().HelpDialog.ClientHelpButton.x, SkinProperties().HelpDialog.ClientHelpButton.y);
 	InsertChild(Label);
 	SetChildPosition(Label, SkinProperties().HelpDialog.ClientHelpLabel.x, SkinProperties().HelpDialog.ClientHelpLabel.y);
-	Button = new TTextButton(0, 0, "Hints", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_HINTS), nullptr);
-	Label = new TLabel(SkinProperties().Dialog.TextFont, TextShowPreviousHints);
+	Button = new TTextButton(0, 0, Tutorial ? "Tutorial Hints" : "Hints", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_HINTS), nullptr);
+	Label = new TLabel(SkinProperties().Dialog.TextFont, Tutorial ? "Show previous\ntutorial hints" : TextShowPreviousHints);
 	InsertChild(Button);
 	SetChildPosition(Button, SkinProperties().HelpDialog.HintsButton.x, SkinProperties().HelpDialog.HintsButton.y);
 	InsertChild(Label);
@@ -2471,7 +2618,7 @@ void THelpDialog::HandleEvent(int Event)
 		Interaction().SetActionState(ACTIONSTATE_NONE);
 		break;
 	case EVENT_TUTOR_HELP:
-		Communication().SendJoinChannel(7);
+		Communication().SendJoinChannel(patella::TutorChannel(Preferences().GetClientVersion())); // Patella-Plus: 8.60's 9
 		Interaction().SetActionState(ACTIONSTATE_NONE);
 		break;
 	case EVENT_REPORT:
@@ -2493,16 +2640,27 @@ void THelpDialog::HandleEvent(int Event)
 
 // --- THintsDialog ------------------------------------------------------------------
 
-// The hints 1-14 the player has seen.
+// The hints 1-14 the player has seen. Patella-Plus: in 8.60 the tutorial hints the server has sent, the last one
+// selected, in a taller dialog (Tibia.exe 8.60 FUN_0048f7e0).
 THintsDialog::THintsDialog()
 {
-	TComponent::SetSize(SkinProperties().HintsDialogWidth, SkinProperties().HintsDialogHeight);
-	TLabel *Label = new TLabel(SkinProperties().Dialog.TextFont, TextAvailableHints);
+	const bool Tutorial = !patella::HasEventHelp(Preferences().GetClientVersion());
+	TComponent::SetSize(SkinProperties().HintsDialogWidth, Tutorial ? 258 : SkinProperties().HintsDialogHeight);
+	TLabel *Label = new TLabel(SkinProperties().Dialog.TextFont, Tutorial ? "Previous tutorial hints:" : TextAvailableHints);
 	InsertChild(Label);
 	SetChildArea(Label, SkinProperties().HintsDialogLabel);
 	ListBox = new TListBox(NoCallback, TCallback(this, 1));
 	InsertChild(ListBox);
-	SetChildArea(ListBox, SkinProperties().HintsDialogList);
+	SetChildArea(ListBox, Tutorial ? TRect(0, 15, 0, 0) : SkinProperties().HintsDialogList);
+	if (Tutorial) {
+		for (int i = 1; i <= TUTORIALHINTS; i++) {
+			if (Preferences().IsKnownTutorialHint(i))
+				ListBox->AddLine(patella::THelp::GetTutorialHintTitle(i));
+		}
+		if (ListBox->GetNumberOfLines() > 0)
+			ListBox->SetSelection(ListBox->GetNumberOfLines() - 1);
+		return;
+	}
 	for (int i = HINT_FIRST; i <= HINT_LAST; i++) {
 		if (Preferences().IsKnownHint(i))
 			ListBox->AddLine(Help().GetEventHelpTitle(i));
@@ -2526,6 +2684,20 @@ void THintsDialog::HandleEvent(int Event)
 	if (Event == 1 && ListBox->GetSelection() != -1) {
 		const char *Title = ListBox->GetLine(ListBox->GetSelection());
 		int Number = -1;
+		// Patella-Plus: 8.60's tutorial hint again, then this list (Tibia.exe 8.60 FUN_0048fcd0).
+		if (!patella::HasEventHelp(Preferences().GetClientVersion())) {
+			for (int i = 1; i <= TUTORIALHINTS; i++) {
+				if (CompareStrings(Title, patella::THelp::GetTutorialHintTitle(i), -1) == 0) {
+					Number = i;
+					break;
+				}
+			}
+			PATELLA_ASSERT(Number!=-1);
+			Interaction().AddMessageFirst(MESSAGE_HINTS_DIALOG, 0, 0);
+			Interaction().AddMessageFirst(MESSAGE_TUTORIAL_HINT, Number, 0);
+			Interaction().SetActionState(ACTIONSTATE_NONE);
+			return;
+		}
 		for (int i = HINT_FIRST; i <= HINT_LAST; i++) {
 			if (CompareStrings(Title, Help().GetEventHelpTitle(i), -1) == 0) {
 				Number = i;
@@ -2539,6 +2711,467 @@ void THintsDialog::HandleEvent(int Event)
 		TStringBuffer(Text, Size).Assign(HelpText);
 		Interaction().AddMessageFirst(MESSAGE_HINTS_DIALOG, 0, 0);
 		Interaction().AddMessageFirst(MESSAGE_FORMATTED_DIALOG, reinterpret_cast<std::intptr_t>(Help().GetEventHelpTitle(Number)), reinterpret_cast<std::intptr_t>(Text));
+	}
+	Interaction().SetActionState(ACTIONSTATE_NONE);
+}
+
+// --- TTutorialHintDialog (Patella-Plus) ------------------------------------------
+
+// The text in a window of the formatted message's size, the window shrunk to it (Tibia.exe 8.60 FUN_00495ee0).
+TTutorialHintDialog::TTutorialHintDialog(int _Hint) : Hint(_Hint)
+{
+	TComponent::SetSize(SkinProperties().FormattedMessageWidth, SkinProperties().FormattedMessageHeight);
+	TFormattedText *Text = new TFormattedText(patella::THelp::GetTutorialHintText(Hint));
+	Text->SetSize(SkinProperties().FormattedMessageWidth, SkinProperties().FormattedMessageHeight);
+	Text->FitToChildren(TRect(0, 0, 0, 0), false);
+	InsertChild(Text);
+	FitToChild(Text, TRect(0, 0, 0, 0), true);
+}
+
+// Close (FUN_00496310): in the game the text goes to the console as an event message, without its tokens and with
+// spaces for its line breaks, and the default tab is shown; then the hint's highlight starts.
+void TTutorialHintDialog::HandleEvent(int Event)
+{
+	if (Event != EVENT_CANCEL)
+		return;
+	if (Session().GetConnectionState() == CONNECTION_IN_GAME) {
+		std::string Text;
+		bool InToken = false;
+		for (const char c : std::string_view(patella::THelp::GetTutorialHintText(Hint))) {
+			if (c == '<')
+				InToken = true;
+			else if (c == '>')
+				InToken = false;
+			else if (!InToken)
+				Text.push_back(c == '\n' ? ' ' : c);
+		}
+		Talk().AddConsoleText(0, Text.c_str(), TALK_EVENT_STATUS_MESSAGE, nullptr, -1, 0);
+		Interaction().AddMessage(MESSAGE_SHOW_DEFAULT_CHANNEL, 0, 0);
+	}
+	Help().StartTutorialHighlight(Hint);
+	Interaction().SetActionState(ACTIONSTATE_NONE);
+}
+
+// --- The Report Offence wizard (Patella-Plus) ------------------------------------
+
+namespace {
+// Its layout (Tibia.exe 8.60 FUN_004b9ef0's values from 0x64c0f0): a 512x356 body; the fields from x 104, 318 wide in
+// step 1, where the buttons (86 wide) stand at x 426.
+constexpr int ReportWidth = 512;
+constexpr int ReportHeight = 356;
+constexpr int ReportFieldX = 104;
+constexpr int ReportFieldWidth = 318;
+constexpr int ReportButtonX = 426;
+constexpr int ReportCommentLength = 300;
+
+// The number each reason sends, by kind (the third word of the tables' entries).
+constexpr std::array<int, 12> ReportNameCodes{0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3};
+constexpr std::array<int, 21> ReportStatementCodes{4, 4, 4, 4, 4, 4, 5, 5, 6, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17};
+constexpr std::array<int, 1> ReportBotCodes{12};
+
+int GetReportReasons(int Type)
+{
+	return Type == 0 ? (int)ReportNameCodes.size() : Type == 1 ? (int)ReportStatementCodes.size()
+															   : (int)ReportBotCodes.size();
+}
+
+const char *GetReportReason(int Type, int Number)
+{
+	return Type == 0 ? patella::buildtexts::ReportNameReasons[Number] : Type == 1 ? patella::buildtexts::ReportStatementReasons[Number]
+																				  : patella::buildtexts::ReportBotReasons[Number];
+}
+
+const char *GetReportExplanation(int Type, int Number)
+{
+	return Type == 0 ? patella::buildtexts::ReportNameExplanations[Number] : Type == 1 ? patella::buildtexts::ReportStatementExplanations[Number]
+																					   : patella::buildtexts::ReportBotExplanations[Number];
+}
+
+int GetReportCode(int Type, int Number)
+{
+	return Type == 0 ? ReportNameCodes[Number] : Type == 1 ? ReportStatementCodes[Number]
+														   : ReportBotCodes[Number];
+}
+
+bool HasReportReason(const TReportOffence &Report)
+{
+	return Report.Type != -1 && In(Report.Reason, 0, GetReportReasons(Report.Type) - 1);
+}
+
+// The kinds that can be reported (FUN_0051d9d0): a character name always, a statement with its ID and text, a bot
+// or macro of a named character where the report allows it.
+bool CanReport(const TReportOffence &Report, int Type)
+{
+	if (Type == 1)
+		return Report.StatementID != 0 && Report.Statement.Length() != 0;
+	if (Type == 2)
+		return Report.BotAllowed && Report.Name.Length() != 0;
+	return true;
+}
+
+// The grey "%d characters left" and the red warnings, right-aligned (0x64c138, 0x64c14c).
+TFont GetReportHintFont(bool Warning)
+{
+	TFont Font = SkinProperties().Dialog.TextFont;
+	Font.Alignment = RIGHT_ALIGN;
+	Font.Color = Warning ? TRGBColor(192, 64, 64) : TRGBColor(192, 192, 192);
+	return Font;
+}
+
+void SetReportHint(TLabel *Label, bool Warning, const char *WarningText, int Left)
+{
+	Label->Font = GetReportHintFont(Warning);
+	if (Warning) {
+		Label->SetText(WarningText, false);
+	} else {
+		TFixedString<20> Text;
+		Text.Format("{} characters left", Left);
+		Label->SetText(Text, false);
+	}
+}
+
+// The step's text over a separator (the label LabelHeight high).
+void AddReportHeader(TWindow *Window, const char *Text, int LabelHeight)
+{
+	TLabel *Label = new TLabel(SkinProperties().Dialog.TextFont, Text);
+	Window->InsertChild(Label);
+	Window->SetChildArea(Label, TRect(0, 0, 0, LabelHeight));
+	TSeparator *Separator = new TSeparator(true);
+	Window->InsertChild(Separator);
+	Window->SetChildArea(Separator, TRect(0, LabelHeight + 3, 0, 2));
+}
+
+void AddReportLabel(TWindow *Window, const char *Text, int x, int y)
+{
+	TLabel *Label = new TLabel(SkinProperties().Dialog.TextFont, Text);
+	Window->InsertChild(Label);
+	Window->SetChildPosition(Label, x, y);
+}
+
+// A read-only text field with a text.
+void AddReportText(TWindow *Window, const char *Text, int MaxLength, TRect Area)
+{
+	TEditText *Field = new TEditText(MaxLength, true);
+	Window->InsertChild(Field);
+	Window->SetChildArea(Field, Area);
+	Field->SetText(Text, false);
+}
+
+// The wizard goes on with another step.
+void ShowReportStep(int Step)
+{
+	Interaction().AddMessage(MESSAGE_REPORT_OFFENCE_DIALOG, Step, 0);
+	Interaction().SetActionState(ACTIONSTATE_NONE);
+}
+} // namespace
+
+// The rows from y 35: the name, editable with its hint where no character was given; the statement; the bot/macro.
+TReportOffenceStep1::TReportOffenceStep1(TReportOffence *_Report) : Report(_Report)
+{
+	TComponent::SetSize(ReportWidth, ReportHeight);
+	AddReportHeader(this, patella::buildtexts::ReportOffenceStep1, 28);
+	int y = 35;
+	const int RowHeight = Report->NameEditable ? 31 : 16;
+	const int FieldY = y + (std::max)((20 - RowHeight) / 2, 0);
+	AddReportLabel(this, "Character Name:", 0, FieldY + 1);
+	NameEdit = new TEditLine(29, !Report->NameEditable);
+	InsertChild(NameEdit);
+	SetChildArea(NameEdit, TRect(ReportFieldX, FieldY, ReportFieldWidth, 16));
+	NameEdit->SetText(Report->Name);
+	TTextButton *Button = new TTextButton(0, 0, "Report Name", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_REPORT_NAME), nullptr);
+	InsertChild(Button);
+	SetChildPosition(Button, ReportButtonX, y);
+	if (Report->NameEditable) {
+		NameHint = new TLabel(GetReportHintFont(false), "");
+		InsertChild(NameHint);
+		SetChildArea(NameHint, TRect(ReportFieldX, FieldY + 17, ReportFieldWidth, 14));
+		NameEdit->SetActive(true);
+	}
+	y += 16 + (std::max)(RowHeight, 20);
+	if (CanReport(*Report, 1)) {
+		AddReportLabel(this, "Statement:", 0, y + 1);
+		AddReportText(this, Report->Statement, 255, TRect(ReportFieldX, y, ReportFieldWidth, 118));
+		Button = new TTextButton(0, 0, "Report Statement", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_REPORT_NAME + 1), nullptr);
+		InsertChild(Button);
+		SetChildPosition(Button, ReportButtonX, y);
+		y += 118 + 16;
+	}
+	if (CanReport(*Report, 2)) {
+		AddReportLabel(this, "Bot/Macro:", 0, y + 3);
+		TEditLine *BotEdit = new TEditLine(29, true);
+		InsertChild(BotEdit);
+		SetChildArea(BotEdit, TRect(ReportFieldX, y + 2, ReportFieldWidth, 16));
+		BotEdit->SetText(Report->Name);
+		Button = new TTextButton(0, 0, "Report Bot/Macro", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_REPORT_NAME + 2), nullptr);
+		InsertChild(Button);
+		SetChildPosition(Button, ReportButtonX, y);
+	}
+}
+
+// The name's hint follows the name (FUN_00496730).
+void TReportOffenceStep1::Draw(int Surface, int x, int y)
+{
+	if (NameHint != nullptr) {
+		const int Length = (int)strlen(NameEdit->Text.get());
+		if (Length != NameHintLength) {
+			NameHintLength = Length;
+			SetReportHint(NameHint, Length == 0, "Please enter a name.", 29 - Length);
+		}
+	}
+	TWindow::Draw(Surface, x, y);
+}
+
+void TReportOffenceStep1::KeyPress(int Key)
+{
+	if (Report->NameEditable) {
+		NameEdit->KeyPress(Key);
+		Report->Name.Assign(NameEdit->Text.get());
+	}
+}
+
+// A kind other than the one chosen before starts its reason and texts anew (FUN_00496520, FUN_0051da40).
+void TReportOffenceStep1::HandleEvent(int Event)
+{
+	if (Event == EVENT_CANCEL) {
+		Interaction().SetActionState(ACTIONSTATE_NONE);
+		return;
+	}
+	const int Type = Event - EVENT_REPORT_NAME;
+	if (!In(Type, 0, 2) || (Type == 0 && Report->Name.Length() == 0) || !CanReport(*Report, Type))
+		return;
+	if (Report->Type != Type) {
+		Report->Type = Type;
+		Report->Reason = -1;
+		Report->Comment.Assign("");
+		Report->Translation.Assign("");
+	}
+	ShowReportStep(2);
+}
+
+// The kind's reasons over the selected one's explanation (FUN_0049d220).
+TReportOffenceStep2::TReportOffenceStep2(TReportOffence *_Report) : Report(_Report)
+{
+	TComponent::SetSize(ReportWidth, ReportHeight);
+	AddReportHeader(this, patella::buildtexts::ReportOffenceStep2, 28);
+	ReasonList = new TListBox(TCallback(this, EVENT_REPORT_REASON), NoCallback);
+	InsertChild(ReasonList);
+	SetChildArea(ReasonList, TRect(0, 34, 0, 161));
+	Explanation = new TEditText(0x400, true);
+	InsertChild(Explanation);
+	SetChildArea(Explanation, TRect(0, 196, 0, 146));
+	Warning = new TLabel(GetReportHintFont(true), "");
+	InsertChild(Warning);
+	SetChildArea(Warning, TRect(0, 342, 0, 14));
+	for (int i = 0; i < GetReportReasons(Report->Type); i++)
+		ReasonList->AddLine(GetReportReason(Report->Type, i));
+	if (HasReportReason(*Report)) {
+		ReasonList->SetSelection(Report->Reason);
+		Explanation->SetText(GetReportExplanation(Report->Type, Report->Reason), false);
+	}
+	ShowReason();
+}
+
+void TReportOffenceStep2::ShowReason()
+{
+	Warning->SetText(HasReportReason(*Report) ? "" : "Please select a reason.", false);
+}
+
+void TReportOffenceStep2::KeyPress(int Key)
+{
+	ReasonList->KeyPress(Key);
+}
+
+// FUN_0049d670.
+void TReportOffenceStep2::HandleEvent(int Event)
+{
+	switch (Event) {
+	case EVENT_REPORT_REASON: {
+		const int Selection = ReasonList->GetSelection();
+		if (In(Selection, 0, GetReportReasons(Report->Type) - 1)) {
+			Explanation->SetText(GetReportExplanation(Report->Type, Selection), false);
+			Report->Reason = Selection;
+		}
+		ShowReason();
+		break;
+	}
+	case EVENT_REPORT_NEXT:
+		if (HasReportReason(*Report))
+			ShowReportStep(3);
+		break;
+	case EVENT_REPORT_PREVIOUS:
+		ShowReportStep(1);
+		break;
+	case EVENT_CANCEL:
+		Interaction().SetActionState(ACTIONSTATE_NONE);
+		break;
+	default:
+		break;
+	}
+}
+
+// From y 35: the statement (read only) for a statement report, the translation unless it is a bot/macro report, the
+// comment; the fields share the height left by the labels, the hints and 2 pixel gaps (FUN_0049d8c0).
+TReportOffenceStep3::TReportOffenceStep3(TReportOffence *_Report) : Report(_Report)
+{
+	TComponent::SetSize(ReportWidth, ReportHeight);
+	TFixedString<256> Header;
+	if (Report->Type == 1)
+		Header.Assign("Step 3 of 4:\nAdd details on the statement report.");
+	else
+		Header.Format("Step 3 of 4:\nAdd details on the report of \"{}\".", Report->Name);
+	AddReportHeader(this, Header, 28);
+	FocusGroup = std::make_unique<TFocusGroup>();
+	const bool HasStatement = Report->Type == 1;
+	const bool HasTranslation = Report->Type != 2;
+	const int Fields = (HasTranslation ? 1 : 0) + 1 + (HasStatement ? 1 : 0);
+	const int Rows = (HasTranslation ? 2 : 0) + 2 + (HasStatement ? 1 : 0);
+	int y = 35;
+	const int FieldHeight = (ReportHeight - Rows * 14 - (Fields * 4 - 3) * 2 - y) / Fields;
+	if (HasStatement) {
+		AddReportLabel(this, "Statement:", 0, y);
+		y += 14 + 2;
+		TEditText *Statement = new TEditText(255, true);
+		Statement->SetFocusGroup(FocusGroup.get());
+		InsertChild(Statement);
+		SetChildArea(Statement, TRect(0, y, 0, FieldHeight));
+		Statement->SetText(Report->Statement, false);
+		y += FieldHeight + 4;
+	}
+	if (HasTranslation) {
+		AddReportLabel(this, "Please give a translation if you report something that is not in English:", 0, y);
+		y += 14 + 2;
+		TranslationEdit = new TEditText(ReportCommentLength, false);
+		TranslationEdit->SetFocusGroup(FocusGroup.get());
+		InsertChild(TranslationEdit);
+		SetChildArea(TranslationEdit, TRect(0, y, 0, FieldHeight));
+		TranslationEdit->SetText(Report->Translation, false);
+		TranslationHint = new TLabel(GetReportHintFont(false), "");
+		InsertChild(TranslationHint);
+		SetChildArea(TranslationHint, TRect(0, y + FieldHeight, 0, 14));
+		y += FieldHeight + 14 + 4;
+	}
+	AddReportLabel(this, "Please give us more details about your report:", 0, y);
+	y += 14 + 2;
+	CommentEdit = new TEditText(ReportCommentLength, false);
+	CommentEdit->SetFocusGroup(FocusGroup.get());
+	InsertChild(CommentEdit);
+	SetChildArea(CommentEdit, TRect(0, y, 0, FieldHeight));
+	CommentEdit->SetText(Report->Comment, false);
+	CommentHint = new TLabel(GetReportHintFont(false), "");
+	InsertChild(CommentHint);
+	SetChildArea(CommentHint, TRect(0, y + FieldHeight, 0, 14));
+	FocusGroup->SetActive(TranslationEdit != nullptr ? TranslationEdit : CommentEdit);
+}
+
+// The hints follow the texts (FUN_00497050).
+void TReportOffenceStep3::Draw(int Surface, int x, int y)
+{
+	if (TranslationEdit != nullptr) {
+		const int Length = (int)strlen(TranslationEdit->Text.get());
+		if (Length != TranslationHintLength) {
+			TranslationHintLength = Length;
+			SetReportHint(TranslationHint, false, nullptr, ReportCommentLength - Length);
+		}
+	}
+	const int Length = (int)strlen(CommentEdit->Text.get());
+	if (Length != CommentHintLength) {
+		CommentHintLength = Length;
+		SetReportHint(CommentHint, Length == 0, "Please enter a comment.", ReportCommentLength - Length);
+	}
+	TWindow::Draw(Surface, x, y);
+}
+
+void TReportOffenceStep3::KeyPress(int Key)
+{
+	if (FocusGroup->Active != nullptr)
+		FocusGroup->Active->KeyPress(Key);
+	Keep();
+}
+
+// The texts stay with the report, as 8.60's fields write into it.
+void TReportOffenceStep3::Keep()
+{
+	if (TranslationEdit != nullptr)
+		Report->Translation.Assign(TranslationEdit->Text.get());
+	Report->Comment.Assign(CommentEdit->Text.get());
+}
+
+// Next needs a comment (FUN_00496e60).
+void TReportOffenceStep3::HandleEvent(int Event)
+{
+	Keep();
+	switch (Event) {
+	case EVENT_REPORT_NEXT:
+		if (Report->Comment.Length() != 0)
+			ShowReportStep(4);
+		break;
+	case EVENT_REPORT_PREVIOUS:
+		ShowReportStep(2);
+		break;
+	case EVENT_CANCEL:
+		Interaction().SetActionState(ACTIONSTATE_NONE);
+		break;
+	default:
+		break;
+	}
+}
+
+// From y 49: the name and the reason, then the statement, the translation and the comment in read-only fields that
+// share the height left (FUN_00497480).
+TReportOffenceStep4::TReportOffenceStep4(TReportOffence *_Report) : Report(_Report)
+{
+	TComponent::SetSize(ReportWidth, ReportHeight);
+	TFixedString<200> Header;
+	Header.Format("Step 4 of 4:\nPlease verify your {} report. If everything is correct, click on \"Send\"\nto forward the report to customer support.",
+		Report->Type == 0 ? "character name" : Report->Type == 1 ? "statement"
+																 : "bot/macro");
+	AddReportHeader(this, Header, 42);
+	const bool HasStatement = Report->Type == 1;
+	const bool HasTranslation = Report->Type != 2;
+	const int Fields = 1 + (HasStatement ? 1 : 0) + (HasTranslation ? 1 : 0);
+	int y = 49;
+	const int FieldHeight = (ReportHeight - (Fields + 1) * 2 - 14 - 14 - y) / Fields;
+	AddReportLabel(this, "Name:", 0, y + 1);
+	TEditLine *Line = new TEditLine(29, true);
+	InsertChild(Line);
+	SetChildArea(Line, TRect(ReportFieldX, y, 0, 14));
+	Line->SetText(Report->Name);
+	y += 14 + 2;
+	AddReportLabel(this, "Reason:", 0, y + 1);
+	Line = new TEditLine(0x200, true);
+	InsertChild(Line);
+	SetChildArea(Line, TRect(ReportFieldX, y, 0, 14));
+	if (HasReportReason(*Report))
+		Line->SetText(GetReportReason(Report->Type, Report->Reason));
+	y += 14 + 2;
+	if (HasStatement) {
+		AddReportLabel(this, "Statement:", 0, y + 1);
+		AddReportText(this, Report->Statement, 255, TRect(ReportFieldX, y, 0, FieldHeight));
+		y += FieldHeight + 2;
+	}
+	if (HasTranslation) {
+		AddReportLabel(this, "Translation:", 0, y + 1);
+		AddReportText(this, Report->Translation, ReportCommentLength, TRect(ReportFieldX, y, 0, FieldHeight));
+		y += FieldHeight + 2;
+	}
+	AddReportLabel(this, "Comment:", 0, y);
+	AddReportText(this, Report->Comment, ReportCommentLength, TRect(ReportFieldX, y, 0, FieldHeight));
+}
+
+// Send sends the report (0xf2), whose time Communication keeps (FUN_00498070).
+void TReportOffenceStep4::HandleEvent(int Event)
+{
+	switch (Event) {
+	case EVENT_REPORT_NEXT:
+		if (HasReportReason(*Report) && Report->Comment.Length() != 0)
+			Communication().SendReportOffence(Report->Type, GetReportCode(Report->Type, Report->Reason), Report->Name,
+				Report->Comment, Report->Type != 2 ? Report->Translation.Chars : nullptr, Report->StatementID);
+		break;
+	case EVENT_REPORT_PREVIOUS:
+		ShowReportStep(3);
+		return;
+	default:
+		break;
 	}
 	Interaction().SetActionState(ACTIONSTATE_NONE);
 }
@@ -2717,7 +3350,7 @@ int TRuleViolationDialog::GetAction() const
 
 // --- TEditMarkDialog ------------------------------------------------------------
 
-// The symbols are skins 74-87.
+// The symbols are skins 74-87. Patella-Plus: 8.60 has 20, the last six its skins 88-93 (Tibia.exe 8.60 FUN_00490700).
 TEditMarkDialog::TEditMarkDialog(TCoordinate *_Coordinate, TMark *_Mark)
 {
 	Coordinate.x = 0;
@@ -2740,8 +3373,9 @@ TEditMarkDialog::TEditMarkDialog(TCoordinate *_Coordinate, TMark *_Mark)
 	InsertChild(Label);
 	SetChildArea(Label, SkinProperties().EditMarkDialogTypeLabel);
 	TypeGroup.reset(new TRadioButtonGroup);
-	for (int i = 0; i < 14; i++) {
-		TypeButtons[i] = new TIconButton(0, 0, i + SKIN_MARK_0, SKIN_ICON_BUTTON_UP, SKIN_ICON_BUTTON_DOWN, NoCallback, nullptr);
+	const int Version = Preferences().GetClientVersion();
+	for (int i = 0; i < patella::AutomapMarkTypes(Version); i++) {
+		TypeButtons[i] = new TIconButton(0, 0, MarkSkin(i, patella::HasSkins860(Version)), SKIN_ICON_BUTTON_UP, SKIN_ICON_BUTTON_DOWN, NoCallback, nullptr);
 		InsertChild(TypeButtons[i]);
 		TypeButtons[i]->SetRadioButtonGroup(TypeGroup.get());
 		if (Mark.Type == i)
@@ -2770,8 +3404,9 @@ void TEditMarkDialog::HandleEvent(int Event)
 {
 	if (Event == 1) {
 		CopyString(Mark.Text.Chars, TextEdit->Text.get());
-		int Type = 0;
-		for (int i = 0; i < 14; i++) {
+		// Patella-Plus: a mark of a type this version has no button for (8.60's 14..19 in 7.72 and 8.00) keeps it.
+		int Type = Mark.Type;
+		for (int i = 0; i < patella::AutomapMarkTypes(Preferences().GetClientVersion()); i++) {
 			if (TypeGroup->Selected == TypeButtons[i]) {
 				Type = i;
 				break;
@@ -2797,9 +3432,11 @@ TOptionsDialog::TOptionsDialog()
 {
 	// Patella-Plus: 8.00 has no Network row (Tibia.exe 8.00 FUN_00483a20): the rows below it, the separator and the
 	// body are a row shorter.
-	const bool Network = Preferences().GetClientVersion() != patella::CLIENT_VERSION_800;
+	const bool Network = !patella::UsesInterface800(Preferences().GetClientVersion());
 	const int Shift = Network ? 0 : SkinProperties().OptionsDialog.NetworkButton.y - SkinProperties().OptionsDialog.ConsoleButton.y;
-	TComponent::SetSize(SkinProperties().OptionsDialog.Width, SkinProperties().OptionsDialog.Height - Shift);
+	// Patella-Plus: a row for the mods below Hotkeys', unless a developer forbade them: what is below it moves down.
+	const int ModsPitch = Preferences().GetModsAllowed() ? SkinProperties().OptionsDialog.HotkeysButton.y - SkinProperties().OptionsDialog.NetworkButton.y : 0;
+	TComponent::SetSize(SkinProperties().OptionsDialog.Width, SkinProperties().OptionsDialog.Height - Shift + ModsPitch);
 	TTextButton *Button = new TTextButton(0, 0, "General", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_OPTIONS_GENERAL), nullptr);
 	TLabel *Label = new TLabel(SkinProperties().Dialog.TextFont, TextChangeGeneralOptions);
 	InsertChild(Button);
@@ -2832,16 +3469,24 @@ TOptionsDialog::TOptionsDialog()
 	SetChildPosition(Button, SkinProperties().OptionsDialog.HotkeysButton.x, SkinProperties().OptionsDialog.HotkeysButton.y - Shift);
 	InsertChild(Label);
 	SetChildPosition(Label, SkinProperties().OptionsDialog.HotkeysLabel.x, SkinProperties().OptionsDialog.HotkeysLabel.y - Shift);
+	if (ModsPitch != 0) {
+		Button = new TTextButton(0, 0, "Mods", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_OPTIONS_MODS), nullptr);
+		Label = new TLabel(SkinProperties().Dialog.TextFont, "Turn mods on and off");
+		InsertChild(Button);
+		SetChildPosition(Button, SkinProperties().OptionsDialog.HotkeysButton.x, SkinProperties().OptionsDialog.HotkeysButton.y - Shift + ModsPitch);
+		InsertChild(Label);
+		SetChildPosition(Label, SkinProperties().OptionsDialog.HotkeysLabel.x, SkinProperties().OptionsDialog.HotkeysLabel.y - Shift + ModsPitch);
+	}
 	Button = new TTextButton(0, 0, "Motd", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_OPTIONS_MOTD), nullptr);
 	Label = new TLabel(0, 0, SkinProperties().Dialog.TextFont, TextShowMotD);
 	InsertChild(Button);
-	SetChildPosition(Button, SkinProperties().OptionsDialog.MotdButton.x, SkinProperties().OptionsDialog.MotdButton.y - Shift);
+	SetChildPosition(Button, SkinProperties().OptionsDialog.MotdButton.x, SkinProperties().OptionsDialog.MotdButton.y - Shift + ModsPitch);
 	InsertChild(Label);
-	SetChildPosition(Label, SkinProperties().OptionsDialog.MotdLabel.x, SkinProperties().OptionsDialog.MotdLabel.y - Shift);
+	SetChildPosition(Label, SkinProperties().OptionsDialog.MotdLabel.x, SkinProperties().OptionsDialog.MotdLabel.y - Shift + ModsPitch);
 	TSeparator *Separator = new TSeparator(true);
 	InsertChild(Separator);
 	TRect SeparatorArea = SkinProperties().OptionsDialog.Separator;
-	SeparatorArea.y -= Shift;
+	SeparatorArea.y += ModsPitch - Shift;
 	SetChildArea(Separator, SeparatorArea);
 	Arrange();
 }
@@ -2879,6 +3524,10 @@ void TOptionsDialog::HandleEvent(int Event)
 		Interaction().AddMessage(MESSAGE_HOTKEY_DIALOG, 0, 0);
 		Interaction().AddMessage(MESSAGE_OPTIONS_DIALOG, 0, 0);
 		break;
+	case EVENT_OPTIONS_MODS: // Patella-Plus
+		Interaction().AddMessage(MESSAGE_MODS_DIALOG, 0, 0);
+		Interaction().AddMessage(MESSAGE_OPTIONS_DIALOG, 0, 0);
+		break;
 	case EVENT_OPTIONS_GENERAL:
 		Interaction().AddMessage(MESSAGE_GENERAL_OPTIONS_DIALOG, 0, 0);
 		Interaction().AddMessage(MESSAGE_OPTIONS_DIALOG, 0, 0);
@@ -2909,7 +3558,8 @@ TGeneralOptionsDialog::TGeneralOptionsDialog(void (*_OpenURL)(const char *URL))
 	HeldKeyWalkingArea.y += RowPitch;
 	ClassicControl = NewOptionCheckBox(patella::buildtexts::ClassicControlLabel, OptionClassicControl);
 	AutoChaseOff = NewOptionCheckBox("Auto Chase Off", OptionAutoChaseOff);
-	ShowHints = NewOptionCheckBox("Show Hints", OptionShowNewHints);
+	// Patella-Plus: 8.60 has no event help and no box for it (Tibia.exe 8.60 FUN_00491d30).
+	ShowHints = patella::HasEventHelp(Preferences().GetClientVersion()) ? NewOptionCheckBox("Show Hints", OptionShowNewHints) : nullptr;
 	CreatureNames = NewOptionCheckBox("Show Names of Creatures", OptionCreatureInfo);
 	TextualEffects = NewOptionCheckBox("Show Textual Effects", OptionTextualEffects);
 	DragFullStacks = NewOptionCheckBox("Drag Full Stacks", OptionDragFullStacks);
@@ -3088,7 +3738,7 @@ TAdvancedGraphicsDialog::TAdvancedGraphicsDialog(void (*_OpenURL)(const char *UR
 	const int Pitch = SkinProperties().AdvancedGraphicsDialog.NoStretching.y - SkinProperties().AdvancedGraphicsDialog.LightEffects.y;
 	// Patella-Plus: 8.00's "Set ambient light" text and bar (Tibia.exe 8.00 FUN_004857d0) are above the rows, which
 	// move 40 pixels down; the frame rate's texts and bar 33, the body 29 (its layout, FUN_004a86c0).
-	const bool Ambient = Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 && !patella::buildconfig::IsForced(OptionAmbientLight);
+	const bool Ambient = patella::HasAmbientLight(Preferences().GetClientVersion()) && !patella::buildconfig::IsForced(OptionAmbientLight);
 	AmbientShift = Ambient ? 40 : 0;
 	const int AmbientBodyShift = Ambient ? 29 : 0;
 	const int AmbientFramerateShift = Ambient ? 33 : 0;
@@ -3101,12 +3751,12 @@ TAdvancedGraphicsDialog::TAdvancedGraphicsDialog(void (*_OpenURL)(const char *UR
 	TRect AntialiasingArea = MousepointerArea;
 	AntialiasingArea.y += Pitch;
 	LightEffects = NewOptionCheckBox("Show Light Effects", OptionLightEffects);
-	NoStretching = NewOptionCheckBox(Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 ? "Don't Stretch/Shrink Game Window" : "Don't stretch/shrink the Map", OptionNoStretching); // 8.00's, 7.72's
+	NoStretching = NewOptionCheckBox(patella::UsesInterface800(Preferences().GetClientVersion()) ? "Don't Stretch/Shrink Game Window" : "Don't stretch/shrink the Map", OptionNoStretching); // 8.00's, 7.72's
 	Antialiasing = NewOptionCheckBox("Anti-aliasing", OptionAntialiasing);
 	WindowsMousepointer = NewOptionCheckBox("Windows Mouse Pointer", OptionWindowsMousepointer);
 	// SetChildArea needs the dialog's size: the full one first, the forced options' rows taken off below.
 	// Patella-Plus: 8.00's is 230 wide (Tibia.exe 8.00 FUN_004a86c0's DAT_006162e8), for its longer stretch text.
-	const int Width = Preferences().GetClientVersion() == patella::CLIENT_VERSION_800 ? 230 : SkinProperties().AdvancedGraphicsDialog.Width;
+	const int Width = patella::UsesInterface800(Preferences().GetClientVersion()) ? 230 : SkinProperties().AdvancedGraphicsDialog.Width;
 	TComponent::SetSize(Width, SkinProperties().AdvancedGraphicsDialog.Height + Pitch + AmbientBodyShift);
 	// Light needs a surface that shades rectangles; without one its box is greyed, as the original's.
 	const int EmptyRows = PlaceOptionRows(*this,
@@ -3274,7 +3924,7 @@ TConsoleOptionsDialog::TConsoleOptionsDialog(void (*_OpenURL)(const char *URL))
 	EventMessages = NewOptionCheckBox("Show Event Messages in Console", OptionEventMessages);
 	StatusMessages = NewOptionCheckBox("Show Status Messages in Console", OptionStatusMessages);
 	int EmptyRows = 0;
-	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800) {
+	if (patella::UsesInterface800(Preferences().GetClientVersion())) {
 		// Patella-Plus: 8.00's (Tibia.exe 8.00 FUN_004865f0): "Timestamps", and the speaker levels before the last row.
 		TimeStamps = NewOptionCheckBox("Show Timestamps in Console", OptionTimeStamps);
 		LevelsInConsole = NewOptionCheckBox("Show Levels in Console", OptionLevelsInConsole);
@@ -3389,7 +4039,7 @@ enum : int {
 
 THotkeyDialog::THotkeyDialog(int ObjectType, int ObjectData)
 {
-	const bool Objects800 = Preferences().GetClientVersion() == patella::CLIENT_VERSION_800;
+	const bool Objects800 = patella::HasObjectHotkeys(Preferences().GetClientVersion());
 	if (Objects800)
 		TComponent::SetSize(251, 313);
 	else
@@ -3649,6 +4299,422 @@ bool THotkeyDialog::LeftButtonUp(int x, int y, int Flags)
 		AutoSend[Selected] = AutoSendCheckBox->IsChecked();
 		UpdateLine(Selected);
 	}
+	return Result;
+}
+
+// --- TModsDialog (Patella-Plus) -------------------------------------------------------
+
+// Names, authors, versions and errors are the texts of strangers. Each stands in a place of its own beside the client's
+// words ("Author:"), and what a mod may do has a colour of its own, so that none of them passes for the client's. In the list
+// they have the left half, and the client's remarks the right one.
+namespace {
+
+enum : int {
+	EVENT_MODS_TURN = 34,
+	EVENT_MODS_RELOAD = 35,
+	EVENT_MODS_WINDOWS = 36,
+};
+
+constexpr int ModsWidth = 330;
+constexpr int ModsLines = 8;
+constexpr int ModsValueX = 58; // the values, right of their names
+constexpr int ModsRemarkGap = 8;
+constexpr int ModsStateLines = 3;
+constexpr int ModsKeyLines = 3;
+constexpr int ModsReadMs = 1000; // between two looks at the mods
+constexpr int ModsAgreeMs = 700; // that a question is shown before a click agrees: the second one of a double click doesn't
+
+int ModsLineHeight() { return Graphics().GetFontLineHeight(SkinProperties().Dialog.TextFont.FontNumber); }
+int ModsListHeight(int Lines) { return Lines * Graphics().GetFontLineHeight(SkinProperties().ListBox.Font.FontNumber) + 2 * SkinProperties().ListBox.TextMargin; }
+
+// One line without control characters, and without rows of blanks that could push a text to where another begins.
+std::string OneLine(const std::string &Text)
+{
+	std::string Line;
+	for (const char Character : Text) {
+		const auto Code = static_cast<unsigned char>(Character);
+		const bool IsUndefined = Code == 0x81 || Code == 0x8D || Code == 0x8F || Code == 0x90 || Code == 0x9D;
+		const bool IsBlank = Code <= 0x20 || Code == 0x7F || Code == 0xA0 || IsUndefined;
+		if (!IsBlank)
+			Line += Character;
+		else if (!Line.empty() && Line.back() != ' ')
+			Line += ' ';
+	}
+	return Line;
+}
+
+// Cut to Width, with "..." at its end then.
+std::string CutToWidth(std::string Text, const TFont &Font, int Width)
+{
+	if (ShortenString(Text.data(), Graphics().GetFittingTextLength(Font.FontNumber, Text.c_str(), Width)))
+		Text.resize(strlen(Text.c_str()));
+	return Text;
+}
+
+// In lines of at most Width, broken at blanks where there are any.
+std::vector<std::string> Wrap(std::string Text, const TFont &Font, int Width)
+{
+	std::vector<std::string> Result;
+	while (!Text.empty()) {
+		const auto Fitting = static_cast<std::size_t>((std::max)(Graphics().GetFittingTextLength(Font.FontNumber, Text.c_str(), Width), 1));
+		const std::size_t Blank = Fitting < Text.size() ? Text.rfind(' ', Fitting) : std::string::npos;
+		const bool AtBlank = Blank != std::string::npos && Blank > 0;
+		Result.push_back(Text.substr(0, AtBlank ? Blank : Fitting));
+		Text.erase(0, AtBlank ? Blank + 1 : Fitting);
+	}
+	return Result;
+}
+
+// Keeps the place it was scrolled to.
+void SetLines(TListBox *Box, const std::vector<std::string> &Lines)
+{
+	const int First = Box->ScrollBar->Range->Value;
+	Box->Clear();
+	for (const std::string &Line : Lines)
+		Box->AddLine(Line.c_str());
+	Box->ScrollBar->Range->SetValue(First);
+	Box->Selected = -1;
+}
+
+// What a mod may do, in the client's words. Of one that has a problem it may be unknown.
+std::string RightsText(const patella::mods::TModInfo &Mod)
+{
+	if (Mod.Permissions.empty() && !Mod.On && !Mod.CanTurnOn)
+		return {};
+	std::string Text;
+	for (const std::string &Permission : Mod.Permissions)
+		Text += (Text.empty() ? "" : " ") + (Permission == "act" ? std::string("May act in the game: one action per key press.") : "May " + Permission + ".");
+	return Text.empty() ? "Can't act in the game." : Text;
+}
+
+} // namespace
+
+TModList::TModList(TCallback InSelectCallback)
+	: TListBox(InSelectCallback, NoCallback)
+{
+}
+
+void TModList::SetMods(const std::vector<patella::mods::TModInfo> &Infos)
+{
+	const int First = ScrollBar->Range->Value;
+	const TFont &Font = SkinProperties().ListBox.Font;
+	const int RemarkWidth = TextWidth - TextWidth / 2;
+	Clear();
+	Rows.clear();
+	for (const patella::mods::TModInfo &Mod : Infos) {
+		const std::string Remark = Mod.CanTurnOn ? std::string() : OneLine(Mod.State);
+		Rows.push_back({OneLine(Mod.Name), Remark, CutToWidth(Remark, Font, RemarkWidth)});
+		AddLine(CutToWidth((Mod.On ? "[x] " : "[ ] ") + Rows.back().Name, Font, TextWidth / 2 - ModsRemarkGap).c_str());
+	}
+	ScrollBar->Range->SetValue(First);
+}
+
+void TModList::Draw(int Surface, int x, int y)
+{
+	TListBox::Draw(Surface, x, y);
+	const TListBoxProperties &Style = SkinProperties().ListBox;
+	const int First = ScrollBar->Range->Value;
+	for (int Line = First; Line < Lines && Line < First + VisibleLines; Line++)
+		Graphics().PrintFormattedText(Surface, x + Style.TextMargin + TextWidth / 2, y + Style.TextMargin + (Line - First) * Graphics().GetFontLineHeight(Style.Font.FontNumber),
+			Line == Selected ? Style.SelectedFont : Style.Font, Rows[static_cast<std::size_t>(Line)].CutRemark.c_str());
+}
+
+// The full name or the full remark, whichever was cut and is under the mouse.
+void TModList::MouseHover(int x, int y)
+{
+	const int Line = GetLineAt(x, y);
+	if (Line == -1)
+		return;
+	const TRow &Row = Rows[static_cast<std::size_t>(Line)];
+	if (x >= SkinProperties().ListBox.TextMargin + TextWidth / 2) {
+		if (Row.CutRemark != Row.Remark)
+			Interaction().SetMouseOverText(Row.Remark.c_str());
+	} else if (!std::string_view(GetLine(Line)).ends_with(Row.Name)) {
+		Interaction().SetMouseOverText(Row.Name.c_str());
+	}
+}
+
+TModsDialog::TModsDialog()
+{
+	const TFont &Font = SkinProperties().Dialog.TextFont;
+	const int LineHeight = ModsLineHeight();
+	const int ListHeight = ModsListHeight(ModsLines);
+	const int RowsY = ListHeight + 20;
+	const int StateY = RowsY + ROW_STATE * LineHeight + 2;
+	const int StateHeight = ModsListHeight(ModsStateLines);
+	const int KeysY = StateY + StateHeight + 4;
+	const int KeysHeight = ModsListHeight(ModsKeyLines);
+	const int ButtonsY = KeysY + KeysHeight + 11;
+	TurnButton = new TTextButton(0, 0, "Turn on", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_MODS_TURN), nullptr);
+	TComponent::SetSize(ModsWidth, ButtonsY + (std::max)(TurnButton->Height, 22));
+	ListBox = new TModList(TCallback(this, EVENT_LIST_SELECTED));
+	InsertChild(ListBox);
+	SetChildArea(ListBox, TRect(0, 0, 0, ListHeight));
+	TSeparator *Separator = new TSeparator(true);
+	InsertChild(Separator);
+	SetChildArea(Separator, TRect(0, ListHeight + 10, 0, 2));
+	EmptyLabel = new TLabel(0, 0, ModsWidth, ButtonsY - RowsY, Font, "", false);
+	InsertChild(EmptyLabel); // before the others: it lies behind them, and the mouse reaches them
+	SetChildPosition(EmptyLabel, 0, RowsY);
+	const std::array<const char *, ROWS> RowNames{"Name:", "Version:", "Author:", "Rights:", "State:", "Keys:"};
+	TFont RightsFont = Font;
+	RightsFont.Color = SkinProperties().HotkeyDialogAutoSendColor;
+	for (int Row = 0; Row < ROWS; Row++) {
+		const auto Index = static_cast<std::size_t>(Row);
+		const int BoxY = Row == ROW_STATE ? StateY : KeysY;
+		const int y = Row >= ROW_STATE ? BoxY + SkinProperties().ListBox.TextMargin : RowsY + Row * LineHeight;
+		Names[Index] = new TLabel(0, 0, ModsValueX, LineHeight, Font, RowNames[Index], false);
+		InsertChild(Names[Index]);
+		SetChildPosition(Names[Index], 0, y);
+		if (Row >= ROW_STATE)
+			continue;
+		Values[Index] = new TLabel(0, 0, ModsWidth - ModsValueX, LineHeight, Row == ROW_RIGHTS ? RightsFont : Font, "", false);
+		InsertChild(Values[Index]);
+		SetChildPosition(Values[Index], ModsValueX, y);
+	}
+	StateBox = new TListBox(NoCallback, NoCallback);
+	KeyBox = new TListBox(NoCallback, NoCallback);
+	WindowsButton = new TTextButton(0, 0, "Show windows", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_MODS_WINDOWS), nullptr);
+	WindowsButton->SetPosition(ModsWidth - WindowsButton->Width, StateY);
+	ShowBoxes(true);
+	SetChildArea(StateBox, TRect(ModsValueX, StateY, 0, StateHeight));
+	SetChildArea(KeyBox, TRect(ModsValueX, KeysY, 0, KeysHeight));
+	InsertChild(TurnButton);
+	SetChildPosition(TurnButton, 0, ButtonsY);
+	ReloadButton = new TTextButton(0, 0, "Reload", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_MODS_RELOAD), nullptr);
+	InsertChild(ReloadButton);
+	SetChildPosition(ReloadButton, TurnButton->Width + 8, ButtonsY);
+	Developer = NewOptionCheckBox("Developer mode", patella::buildconfig::OptionModDeveloper);
+	if (Developer != nullptr) {
+		InsertChild(Developer);
+		SetChildArea(Developer, TRect(2 * (TurnButton->Width + 8), ButtonsY, 0, 22));
+		Developer->SetChecked(Preferences().GetModDeveloper());
+	}
+	Read();
+	if (!Infos.empty()) {
+		ListBox->SetSelection(0);
+		HandleEvent(EVENT_LIST_SELECTED);
+	}
+	Arrange();
+}
+
+// The tooltip may be a text of this page.
+TModsDialog::~TModsDialog()
+{
+	Interaction().SetMouseOverText(nullptr);
+	ShowBoxes(true); // it deletes its children
+	if (WindowsButton->GetParent() == nullptr)
+		InsertChild(WindowsButton);
+}
+
+void TModsDialog::ShowBoxes(bool Shown)
+{
+	if (Shown == (KeyBox->GetParent() != nullptr))
+		return;
+	for (TListBox *Box : {StateBox, KeyBox}) {
+		if (Shown)
+			InsertChild(Box);
+		else
+			RemoveChild(Box);
+	}
+}
+
+// The box of the state makes room for it.
+void TModsDialog::ShowWindowsButton(bool Shown)
+{
+	if (Shown == (WindowsButton->GetParent() != nullptr))
+		return;
+	if (Shown)
+		InsertChild(WindowsButton);
+	else
+		RemoveChild(WindowsButton);
+	StateBox->SetSize(ModsWidth - ModsValueX - (Shown ? WindowsButton->Width + 8 : 0), StateBox->Height);
+}
+
+// Between two looks nothing is read: a look goes through the mods' folders. Where that takes long, looks are rarer.
+void TModsDialog::Draw(int Surface, int x, int y)
+{
+	if (GetMilliseconds() - NextRead >= 0)
+		Read();
+	if (CanAgree())
+		(AskedOn ? ReloadButton : TurnButton)->SetEnabled(true);
+	TWindow::Draw(Surface, x, y);
+	if (!AskedFor.empty() && !AgreeFrom)
+		AgreeFrom = GetMilliseconds() + ModsAgreeMs;
+}
+
+void TModsDialog::Read()
+{
+	const int Begun = GetMilliseconds();
+	std::vector<patella::mods::TModInfo> Found = Mods().List();
+	for (patella::mods::TModInfo &Mod : Found)
+		if (Mod.Name.empty())
+			Mod.Name = "?"; // a folder whose name can't be shown
+	const int Now = GetMilliseconds();
+	NextRead = Now + (std::max)(ModsReadMs, 20 * (Now - Begun));
+	if (Found == Infos && !Infos.empty())
+		return;
+	Infos = std::move(Found);
+	ShowList();
+	ShowSelected();
+}
+
+// The selected mod's line may be another one now; where the mod is gone, none is selected.
+void TModsDialog::ShowList()
+{
+	ListBox->SetMods(Infos);
+	const auto Is = [this](const patella::mods::TModInfo &Mod) { return Mod.Id == SelectedId && Mod.Name == SelectedName; };
+	auto Place = std::ranges::find_if(Infos, Is);
+	if (Place == Infos.end() && !SelectedId.empty())
+		Place = std::ranges::find(Infos, SelectedId, &patella::mods::TModInfo::Id);
+	ListBox->Selected = Place == Infos.end() ? -1 : static_cast<int>(Place - Infos.begin());
+	if (Place == Infos.end())
+		SelectedId.clear();
+	SelectedName = Place == Infos.end() ? std::string() : Place->Name;
+}
+
+const patella::mods::TModInfo *TModsDialog::GetSelected() const
+{
+	const int Selected = ListBox->GetSelection();
+	return Selected == -1 ? nullptr : &Infos[static_cast<std::size_t>(Selected)];
+}
+
+// Whether the question stands for exactly what the mod asks for now, on the same button. A running mod's is not the button that
+// turns it off: when the mod ends meanwhile, that one must not become "Agree and turn on" under the player's mouse.
+bool TModsDialog::IsAsked(const patella::mods::TModInfo &Mod) const
+{
+	return !AskedFor.empty() && AskedFor == Mod.NewPermissions && AskedOn == Mod.On;
+}
+
+// Whether the player had the time to read the question.
+bool TModsDialog::CanAgree() const
+{
+	return !AskedFor.empty() && AgreeFrom && GetMilliseconds() - *AgreeFrom >= 0;
+}
+
+void TModsDialog::SetRow(int Row, const std::string &Text)
+{
+	Values[static_cast<std::size_t>(Row)]->SetText(OneLine(Text).c_str(), true);
+}
+
+void TModsDialog::ShowSelected()
+{
+	Interaction().SetMouseOverText(nullptr); // it may be a text that goes now
+	const patella::mods::TModInfo *Mod = GetSelected();
+	const bool IsEmpty = Infos.empty();
+	const std::array<const char *, ROWS> RowNames{"Name:", "Version:", "Author:", "Rights:", "State:", "Keys:"};
+	for (std::size_t Row = 0; Row < Names.size(); Row++)
+		Names[Row]->SetText(IsEmpty ? "" : RowNames[Row], false);
+	std::string Empty;
+	if (IsEmpty) {
+		Empty = "There are no mods. Put mods into";
+		for (const std::string &Line : Wrap(Mods().Folder(), EmptyLabel->Font, EmptyLabel->Width))
+			Empty += "\n" + Line;
+	}
+	EmptyLabel->SetText(Empty.c_str(), false);
+	ShowBoxes(!IsEmpty);
+	SetRow(ROW_NAME, Mod == nullptr ? "" : Mod->Name);
+	SetRow(ROW_VERSION, Mod == nullptr ? "" : Mod->Version);
+	SetRow(ROW_AUTHOR, Mod == nullptr ? "" : Mod->Author);
+	SetRow(ROW_RIGHTS, Mod == nullptr ? "" : RightsText(*Mod));
+	std::vector<std::string> KeyLines;
+	const std::string Keys = Mod == nullptr ? std::string() : Mod->Keys;
+	for (std::size_t Begin = 0; Begin < Keys.size();) {
+		const std::size_t End = (std::min)(Keys.find('\n', Begin), Keys.size());
+		KeyLines.push_back(OneLine(Keys.substr(Begin, End - Begin)));
+		Begin = End + 1;
+	}
+	SetLines(KeyBox, KeyLines);
+
+	const bool HasId = Mod != nullptr && !Mod->Id.empty();
+	const bool IsNew = HasId && Mod->CanTurnOn && !Mod->NewPermissions.empty(); // the player must agree to something
+	const bool Asks = IsNew && IsAsked(*Mod);
+	if (!Asks)
+		AskedFor.clear();
+	ShowWindowsButton(HasId && Mod->HasClosedWindows);
+	const std::string State = Asks ? "Do you agree to these rights?" : (Mod == nullptr ? "" : Mod->State);
+	SetLines(StateBox, Wrap(OneLine(State), SkinProperties().ListBox.Font, StateBox->TextWidth));
+	const char *Agree = "Agree and turn on";
+	const bool MayClick = !Asks || CanAgree(); // else Draw enables the button that asks
+	TurnButton->SetText(HasId && Mod->On ? "Turn off" : (Asks ? Agree : "Turn on"));
+	TurnButton->SetEnabled(HasId && (Mod->On || (Mod->CanTurnOn && MayClick)));
+	const bool IsUpdate = IsNew && Mod->On; // its old version runs
+	ReloadButton->SetText(IsUpdate ? (Asks ? Agree : "New version") : "Reload");
+	ReloadButton->SetEnabled((IsUpdate && MayClick) || (!IsUpdate && HasId && Mod->On && Mod->CanTurnOn && Session().GetConnectionState() == CONNECTION_IN_GAME));
+}
+
+void TModsDialog::KeyPress(int Key)
+{
+	if ((Key == KEY_UP || Key == KEY_DOWN) && !Infos.empty())
+		ListBox->KeyPress(Key);
+}
+
+// The first click of two agrees to nothing: only what the player has seen since then, for a while, can be agreed to. That click
+// alone brings "Agree and turn on" under the mouse, never a mod that changes meanwhile.
+void TModsDialog::HandleEvent(int Event)
+{
+	const patella::mods::TModInfo *Mod = GetSelected();
+	switch (Event) {
+	case 1:
+	case EVENT_CANCEL:
+		Interaction().SetActionState(ACTIONSTATE_NONE);
+		if (Interaction().PeekMessageType() != MESSAGE_OPTIONS_DIALOG)
+			Preferences().SavePreferences(Talk());
+		break;
+	case EVENT_LIST_SELECTED:
+		if (Mod == nullptr)
+			return;
+		SelectedId = Mod->Id;
+		SelectedName = Mod->Name;
+		AskedFor.clear();
+		StateBox->ScrollBar->Range->SetValue(0);
+		KeyBox->ScrollBar->Range->SetValue(0);
+		ShowSelected();
+		break;
+	case EVENT_MODS_WINDOWS:
+		if (Mod == nullptr)
+			return;
+		Mods().ShowWindows(Mod->Id);
+		NextRead = GetMilliseconds();
+		break;
+	case EVENT_MODS_TURN:
+	case EVENT_MODS_RELOAD: {
+		if (Mod == nullptr || Mod->Id.empty())
+			return;
+		const std::string Id = Mod->Id;
+		if (Event == EVENT_MODS_TURN && Mod->On) {
+			Mods().SetOn(Id, false);
+		} else if (!Mod->CanTurnOn) {
+			return;
+		} else if (!Mod->NewPermissions.empty() && !IsAsked(*Mod)) {
+			AskedFor = Mod->NewPermissions;
+			AskedOn = Mod->On;
+			AgreeFrom.reset();
+			ShowSelected();
+			return;
+		} else if (!Mod->NewPermissions.empty() && !CanAgree()) {
+			return;
+		} else if (Event == EVENT_MODS_TURN || !Mod->NewPermissions.empty()) {
+			Mods().SetOn(Id, true);
+		} else {
+			Mods().Reload(Id);
+		}
+		AskedFor.clear();
+		ShowSelected();
+		NextRead = GetMilliseconds(); // in the next picture, when the mods have had their turn
+		break;
+	}
+	default:
+		TERROR1("unknown event", Event);
+	}
+}
+
+// A click may have changed the check box.
+bool TModsDialog::LeftButtonUp(int x, int y, int Flags)
+{
+	const bool Result = TWindow::LeftButtonUp(x, y, Flags);
+	if (Developer != nullptr && Developer->IsChecked() != Preferences().GetModDeveloper())
+		Preferences().SetModDeveloper(Developer->IsChecked());
 	return Result;
 }
 // NOLINTEND(cppcoreguidelines-owning-memory,cppcoreguidelines-pro-type-vararg)

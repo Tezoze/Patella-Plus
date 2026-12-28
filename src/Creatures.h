@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 inline constexpr int CREATURES = 150; // slots in the creature table (loops up to 0x96)
 inline constexpr int BUDDIES = 200;   // "NumberOfBuddies<BUDDIES"
@@ -30,6 +31,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants, enumera
 	PK_GREEN = 2,  // "You are a member of a party"
 	PK_WHITE = 3,  // "You have attacked an unmarked player"
 	PK_RED = 4,    // "You have killed too many unmarked players"
+	PK_BLACK = 5,  // Patella-Plus: 8.60's black skull
 };
 
 // The values of TCreature::PARTYFlag, the party shield beside the name: the creature's part in a party as the player
@@ -99,6 +101,8 @@ public:
 	int PKFlag;             // the skull (PK_*); name from "Creature->PKFlag" (MapWindow.cpp)
 	int PARTYFlag;          // the party shield (PARTY_*); "Creature->PARTYFlag" (MapWindow.cpp)
 	std::int64_t SkullTime; // the wall clock's time when a skull was removed (0: none); it stays four seconds longer
+	int WarEmblem;          // Patella-Plus: 8.60's guild war emblem, 0 none, 1-3 (only a new creature, 0x61, sends it)
+	bool Unpassable;        // Patella-Plus: 8.60's, the creature blocks the way (0x61, 0x62, 0x92); true in 7.72 and 8.00
 };
 
 // A VIP list entry. Preferences.h has the stored data
@@ -195,6 +199,9 @@ public:
 	// The battle list.
 	bool IsOpponent(TCreature *Creature);
 	int GetNumberOfOpponents(); // also updates the list
+	// Patella-Plus: the creatures the battle list has once it is up to date, without a change of it; none without the
+	// player's creature.
+	void ListOpponents(std::vector<const TCreature *> &Result);
 	TCreature *GetOpponent(int Number);
 
 	// The VIP list.
@@ -266,8 +273,13 @@ public:
 	void SetMana(int Mana, int MaxMana);
 	void SetSoul(int Soul);
 	void SetCapacity(int Capacity);
+	void SetCapacityHundredths(int Hundredths); // Patella-Plus: 8.60's capacity, in 1/100 oz
 	void SetState(int State);
 	void SetStamina(int Minutes); // Patella-Plus: 8.00's stamina
+	// Patella-Plus, for the mods: the server has sent the statistics, the skills; both since the last Reset.
+	void NoteStats();
+	void NoteSkills();
+	[[nodiscard]] bool HasStatsAndSkills() const;
 	[[nodiscard]] uint32 GetID() const;
 	[[nodiscard]] int GetHealth() const;
 	[[nodiscard]] int GetMaxHealth() const;
@@ -280,6 +292,9 @@ public:
 	[[nodiscard]] int GetMagicLevel() const;
 	[[nodiscard]] int GetMagicLevelProgress() const;
 	[[nodiscard]] int GetCapacity() const;
+	// Patella-Plus: GetCapacity is in ounces, as every version shows it; this in 1/100 oz, exact in 8.60 (else ounces
+	// * 100).
+	[[nodiscard]] int GetCapacityHundredths() const;
 	[[nodiscard]] bool IsPoisoned() const;     // state bit 0
 	[[nodiscard]] bool IsBurning() const;      // bit 1
 	[[nodiscard]] bool IsElectrified() const;  // bit 2
@@ -289,23 +304,42 @@ public:
 	[[nodiscard]] bool IsHasted() const;       // bit 6
 	[[nodiscard]] bool IsInFight() const;      // bit 7
 	[[nodiscard]] bool IsDrowning() const;     // Patella-Plus: 8.00's bit 8
+	[[nodiscard]] bool IsFreezing() const;     // Patella-Plus: 8.60's bit 9
+	[[nodiscard]] bool IsDazzled() const;      // Patella-Plus: 8.60's bit 10
+	[[nodiscard]] bool IsCursed() const;       // Patella-Plus: 8.60's bit 11
+	[[nodiscard]] bool IsStrengthened() const; // Patella-Plus: 8.60's bit 12
+	[[nodiscard]] bool IsPZBlocked() const;    // Patella-Plus: 8.60's bit 13, may not log out or enter a protection zone
+	[[nodiscard]] bool IsInPZ() const;         // Patella-Plus: 8.60's bit 14, in a protection zone
 	[[nodiscard]] int GetStamina() const;      // Patella-Plus: 8.00's stamina in minutes (0 in 7.72)
 	[[nodiscard]] int GetStep(int Step) const;
 	void StartStep();
 	int FindPath();
 	int SetDestination(int x, int y, int z, bool Exact, bool Diagonal);
-	[[nodiscard]] bool IsStanding() const; // Patella-Plus
+	[[nodiscard]] bool IsStanding() const;                      // Patella-Plus
+	[[nodiscard]] bool IsOnTheWayTo(int x, int y, int z) const; // Patella-Plus
+	[[nodiscard]] bool IsBeyondStep(int x, int y, int z) const; // Patella-Plus
 	void Stop();
 	bool CancelWalk(int NewDirection);
 	void SetExperience(int Experience, int Level, int Progress);
+	// Patella-Plus: 8.60's experience per hour, from the gains of the last 15 minutes (0 in 7.72 and 8.00), and its
+	// reset ("Reset Experience Counter").
+	[[nodiscard]] int GetExperiencePerHour() const;
+	void ResetExperienceCounter();
 	void SetSkill(int SkillNumber, int Value, int Progress);
 	[[nodiscard]] int GetSkillValue(int SkillNumber) const;
 	[[nodiscard]] int GetSkillProgress(int SkillNumber) const;
 	static const char *GetSkillName(int SkillNumber);
+	[[nodiscard]] int GetSkull() const; // Patella-Plus: the player's PKFlag
 	[[nodiscard]] bool HasSkull() const;
 	[[nodiscard]] bool IsInParty() const;
 	[[nodiscard]] int GetPartyFlag() const;
+	[[nodiscard]] bool IsPartyLeader() const;       // Patella-Plus: 8.60's, the shield of a leader (1, 4, 6, 8, 10)
+	[[nodiscard]] bool IsSharingExperience() const; // Patella-Plus: 8.60's, a shared experience shield (5-10)
 
+private:
+	void AddExperienceGain(int Gain); // Patella-Plus
+
+public:
 	// Ours (TCreaturesPlayer): MoveCreatures' continuation of the walk (true if a new walk is to be sent) and
 	// TCreatures::Reset's writes of the player's state, the original's code of those two functions.
 	bool ContinueWalk();
@@ -323,8 +357,15 @@ private:
 	std::array<int, SKILLS> PlayerSkillProgress{};
 	std::array<int, SKILLS> PlayerSkillValue{};
 	int PlayerCapacity{};
+	int PlayerCapacityHundredths{}; // Patella-Plus
+	// Patella-Plus: 8.60's experience counter, one slot per minute of the last 15 (the slot is the minute modulo 15):
+	// the minute (wall clock seconds / 60) and the experience gained in it.
+	std::array<int, 15> ExperienceMinutes{};
+	std::array<int, 15> ExperienceGains{};
 	int PlayerSoul{};
 	int PlayerStamina{}; // Patella-Plus
+	bool HasStats{};     // Patella-Plus
+	bool HasSkills{};    // Patella-Plus
 	int PlayerMaxMana{};
 	int PlayerMana{};
 	int PlayerMagicLevelProgress{};

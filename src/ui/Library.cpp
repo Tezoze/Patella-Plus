@@ -1,0 +1,340 @@
+#include "ui/Library.h"
+
+#include "ui/Page.h"
+#include "ui/Skin.h"
+
+#include <RmlUi/Core.h>
+#include <RmlUi/Core/Decorator.h>
+#include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/Factory.h>
+#include <RmlUi/Core/Plugin.h>
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cstddef>
+#include <format>
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace patella::ui {
+
+struct TRunning {
+	TDeadline *Deadline = nullptr;
+	int OwnStyles = 0;
+	bool Started = false;
+
+	[[nodiscard]] TPageCount *Page() const { return Deadline != nullptr ? Deadline->Page : nullptr; }
+
+	bool OutOfTime() const
+	{
+		if (Deadline == nullptr) return false;
+		if (!Deadline->IsOver && (++Deadline->Asked & 15u) == 0 && TDeadline::TClock::now() > Deadline->End) Deadline->IsOver = true;
+		return Deadline->IsOver;
+	}
+};
+
+namespace {
+
+TRunning Running;
+
+constexpr int MaxTyped = 1024; // characters of up to four bytes
+constexpr double MaxLength = 100'000;
+constexpr int MaxBrackets = 16; // in a style sheet, one inside the other
+
+// ---- Counting ----
+
+class TCounter final : public Rml::Plugin {
+public:
+	int GetEventClasses() override { return EVT_ELEMENT; }
+	void OnElementCreate(Rml::Element *Element) override
+	{
+		TPageCount *Page = Running.Page();
+		if (Page == nullptr) return;
+		++Page->Elements;
+		const Rml::String &Tag = Element->GetTagName();
+		if (Tag == "body" && Page->Model != nullptr) {
+			Element->SetAttribute("data-model", Page->Model);
+		} else if (Tag == "input" || Tag == "textarea") {
+			const int Longest = Element->GetAttribute<int>("maxlength", -1);
+			if (Longest < 0 || Longest > MaxTyped) Element->SetAttribute("maxlength", MaxTyped);
+		}
+	}
+	void OnElementDestroy(Rml::Element *) override
+	{
+		if (TPageCount *Page = Running.Page()) --Page->Elements;
+	}
+};
+TCounter Counter;
+
+// ---- Decorators ----
+
+// Stands for the decorators that need more than the client draws (gradients, shaders).
+class TRefusedDecorator final : public Rml::DecoratorInstancer {
+public:
+	Rml::SharedPtr<Rml::Decorator> InstanceDecorator(const Rml::String &, const Rml::PropertyDictionary &, const Rml::DecoratorInstancerInterface &) override { return nullptr; }
+};
+
+constexpr std::array RefusedDecorators{"text", "shader", "gradient", "horizontal-gradient", "vertical-gradient", "linear-gradient", "repeating-linear-gradient", "radial-gradient",
+	"repeating-radial-gradient", "conic-gradient", "repeating-conic-gradient"};
+
+// It lives until the library has ended.
+TRefusedDecorator &RefusedDecorator()
+{
+	static TRefusedDecorator Result;
+	return Result;
+}
+
+// ---- Styles ----
+
+bool IsNameLetter(char Letter)
+{
+	return (Letter >= 'a' && Letter <= 'z') || (Letter >= 'A' && Letter <= 'Z') || (Letter >= '0' && Letter <= '9') || Letter == '-' || Letter == '_' || Letter == '#' || Letter == '.';
+}
+
+// The skins in a decorator; else RmlUi would say it only when an element needs one.
+bool SkinsExist(std::string_view Value)
+{
+	constexpr std::string_view Call = "skin(";
+	for (std::size_t Pos = Value.find(Call); Pos != std::string_view::npos; Pos = Value.find(Call, Pos + 1)) {
+		if (Pos > 0 && IsNameLetter(Value[Pos - 1])) continue; // the end of another name
+		const std::string Name = Rml::StringUtilities::StripWhitespace(Rml::String(Value.substr(Pos + Call.size(), Value.find(')', Pos) - Pos - Call.size())));
+		if (!Name.starts_with("var(") && !HasSkin(Name)) return false;
+	}
+	return true;
+}
+
+constexpr std::array<std::string_view, 9> RefusedProperties{"box-shadow", "filter", "backdrop-filter", "mask-image", "transform", "transform-origin", "perspective", "perspective-origin", "font-effect"};
+constexpr std::array<std::string_view, 5> RefusedParts{"transform-origin-x", "transform-origin-y", "transform-origin-z", "perspective-origin-x", "perspective-origin-y"};
+constexpr std::array<std::string_view, 4> FontFamilies{"smooth", "sharp", "bordered", "small"};
+constexpr std::string_view NoSizes = "a page has four fonts, without sizes: font-family: smooth | sharp | bordered | small";
+
+// The first length in Value that is too large ("1e30px"), else empty.
+std::string_view TooLong(std::string_view Value)
+{
+	std::size_t Pos = 0;
+	while (Pos < Value.size()) {
+		if (!IsNameLetter(Value[Pos])) {
+			++Pos;
+			continue;
+		}
+		std::size_t End = Pos;
+		while (End < Value.size() && (IsNameLetter(Value[End]) || (Value[End] == '+' && (Value[End - (End > Pos ? 1 : 0)] | 0x20) == 'e'))) ++End;
+		std::string_view Word = Value.substr(Pos, End - Pos);
+		std::string_view Number = Word.starts_with('-') ? Word.substr(1) : Word;
+		double Size = 0;
+		const auto [Rest, Error] = std::from_chars(Number.data(), Number.data() + Number.size(), Size);
+		const bool HasUnit = Rest != Number.data() + Number.size();
+		if (Rest != Number.data() && HasUnit && (Error == std::errc::result_out_of_range || !(Size <= MaxLength))) return Word;
+		Pos = End;
+	}
+	return {};
+}
+
+} // namespace
+
+void Tell(const std::string &Text) { Rml::Log::Message(Rml::Log::LT_WARNING, "%c%s", OwnMessage, Text.c_str()); }
+
+std::string CutText(std::string Text)
+{
+	if (Text.size() <= MaxPageText) return Text;
+	std::size_t End = MaxPageText;
+	while (End > 0 && (static_cast<unsigned char>(Text[End]) & 0xC0) == 0x80) --End;
+	Text.resize(End);
+	return Text;
+}
+
+bool MayDraw(std::size_t Corners)
+{
+	const TPageCount *Page = Running.Page();
+	if (Page == nullptr || static_cast<std::size_t>(Page->Corners) + Corners <= MaxCorners) return true;
+	Tell(std::format("a page may show at most {} letters and boxes at the same time", MaxCorners / 4));
+	return false;
+}
+
+// ---- The library ----
+
+bool StartLibrary(const TInterfaces &Interfaces)
+{
+	if (Running.Started) return true;
+	Rml::SetSystemInterface(Interfaces.System);
+	Rml::SetFileInterface(Interfaces.File);
+	Rml::SetRenderInterface(Interfaces.Render);
+	Rml::SetFontEngineInterface(Interfaces.Font);
+	if (!Rml::Initialise()) return false;
+	Rml::RegisterPlugin(&Counter);
+	for (const char *Name : RefusedDecorators) Rml::Factory::RegisterDecoratorInstancer(Name, &RefusedDecorator());
+	Running.Started = true;
+	return true;
+}
+
+void EndLibrary() noexcept
+{
+	if (!Running.Started) return;
+	Running.Started = false;
+	try {
+		Rml::Shutdown();
+	} catch (...) {
+		// The client ends; nobody would read it.
+	}
+}
+
+bool LibraryRuns() { return Running.Started; }
+
+TDeadline::TDeadline(double Ms, TPageCount *ItsPage) : Start(TClock::now()), Page(ItsPage), Outer(Running.Deadline)
+{
+	End = Start + std::chrono::duration_cast<TClock::duration>(std::chrono::duration<double, std::milli>(Ms));
+	if (Outer != nullptr) {
+		End = (std::min)(End, Outer->End);
+		if (Page == nullptr) Page = Outer->Page;
+	}
+	Running.Deadline = this;
+}
+
+TPageCount *TDeadline::Paying() { return Running.Page(); }
+
+TDeadline::~TDeadline()
+{
+	Running.Deadline = Outer;
+}
+
+bool TDeadline::Passed() const
+{
+	if (!IsOver && TClock::now() > End) IsOver = true;
+	return IsOver;
+}
+
+double TDeadline::SpentMs() const
+{
+	return std::chrono::duration<double, std::milli>(TClock::now() - Start).count();
+}
+
+TOwnStyles::TOwnStyles() { ++Running.OwnStyles; }
+TOwnStyles::~TOwnStyles() { --Running.OwnStyles; }
+
+} // namespace patella::ui
+
+// ---- What cmake/RmlUiPatch.cmake asks ----
+
+namespace Rml {
+
+bool PatellaOutOfTime();
+bool PatellaAllows(const String &Property, const String &Value);
+bool PatellaMayCreate(const Element *Parent, const String &Tag);
+bool PatellaMayRead(const String &Style);
+String PatellaCut(String Text);
+
+// Reads the clock at each 16th question.
+bool PatellaOutOfTime() { return patella::ui::Running.OutOfTime(); }
+
+// Whether a page may use the property; if not, the reason is told, and RmlUi adds the file and the line.
+bool PatellaAllows(const String &Property, const String &Value)
+{
+	using namespace patella::ui;
+	if (Running.OwnStyles > 0) return true;
+	if (Property == "font-size" || Property == "font") {
+		Tell(std::format("{}: {}", Property, NoSizes));
+		return false;
+	}
+	if (Property == "font-family" && !Value.contains("var(")) {
+		const std::string_view Name = std::string_view(Value).substr(0, 40);
+		if (!std::ranges::contains(FontFamilies, Rml::StringUtilities::StripWhitespace(Value))) {
+			Tell(std::format("font-family: there is no font \"{}\"; there are: smooth, sharp, bordered, small", Name));
+			return false;
+		}
+	}
+	if (Property == "decorator" && !SkinsExist(Value)) return false;
+	if (std::ranges::contains(RefusedProperties, std::string_view(Property)) || std::ranges::contains(RefusedParts, std::string_view(Property))) {
+		Tell(std::format("{} isn't drawn by the client", Property));
+		return false;
+	}
+	if (const std::string_view Length = TooLong(Value); !Length.empty()) {
+		Tell(std::format("{}: {} is too long", Property, Length.substr(0, 40)));
+		return false;
+	}
+	return true;
+}
+
+// Whether an element or a text ("#text") may be added to Parent; no Parent: a document, or a row of a list, which is told apart
+// later.
+bool PatellaMayCreate(const Element *Parent, const String &Tag)
+{
+	using namespace patella::ui;
+	const TPageCount *Page = Running.Page();
+	if (Page == nullptr) return true;
+	if (Running.OutOfTime()) return false;
+	// The context's own elements and the document are more than the page named.
+	if (Page->Elements > MaxElements) {
+		Tell(std::format("a page may have at most {} elements, its texts included", MaxElements));
+		return false;
+	}
+	if (Tag == "script" || Tag == "template" || Tag == "handle") {
+		Tell(std::format("<{}> isn't allowed in a page", Tag));
+		return false;
+	}
+	const bool IsControl = Tag == "input" || Tag == "select" || Tag == "textarea";
+	int Depth = 0;
+	for (const Element *Above = Parent; Above != nullptr; Above = Above->GetParentNode()) {
+		++Depth;
+		if (IsControl) {
+			const String &Name = Above->GetTagName();
+			if (Name == "input" || Name == "select" || Name == "textarea") {
+				Tell(std::format("<{}> can't be inside <{}>", Tag, Name));
+				return false;
+			}
+		}
+	}
+	// The document and RmlUi's root above it don't count. A select needs its options: they are parts of it.
+	if (Depth > MaxDepth + 2 && Tag != "option") {
+		Tell(std::format("elements may be at most {} deep inside each other", MaxDepth));
+		return false;
+	}
+	return true;
+}
+
+// Whether a style sheet may be read at all: its rules are counted, and brackets inside each other make the parser call itself.
+bool PatellaMayRead(const String &Style)
+{
+	using namespace patella::ui;
+	TPageCount *Page = Running.Page();
+	if (Running.OwnStyles > 0 || Page == nullptr) return true;
+	if (Style.contains("@font-face")) {
+		Tell("@font-face: a page has the client's four fonts");
+		return false;
+	}
+	int Rules = 0, Selectors = 1, Brackets = 0;
+	for (std::size_t Pos = 0; Pos < Style.size(); ++Pos) {
+		switch (Style[Pos]) {
+		case '/':
+			if (Pos + 1 < Style.size() && Style[Pos + 1] == '*') {
+				const std::size_t End = Style.find("*/", Pos + 2);
+				Pos = End == String::npos ? Style.size() : End + 1;
+			}
+			break;
+		case ',': ++Selectors; break;
+		case '{': Rules += Selectors; [[fallthrough]];
+		case ';':
+		case '}': Selectors = 1; break;
+		case '(':
+			if (++Brackets > MaxBrackets) {
+				Tell("the style has too many brackets inside each other");
+				return false;
+			}
+			break;
+		case ')': Brackets = (std::max)(Brackets - 1, 0); break;
+		default: break;
+		}
+	}
+	Page->Rules += Rules;
+	if (Page->Rules > MaxRules) {
+		Tell(std::format("a page may have at most {} style rules", MaxRules));
+		return false;
+	}
+	return true;
+}
+
+// A text that is put together while the page is shown.
+String PatellaCut(String Text) { return patella::ui::CutText(std::move(Text)); }
+
+} // namespace Rml

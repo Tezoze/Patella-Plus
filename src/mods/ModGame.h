@@ -1,0 +1,158 @@
+// ModGame.h: what the mods need from the game. ClientGame.cpp has it over the client's classes, the tests in memory. All
+// text is UTF-8. Portable: the standard library only.
+
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace patella::mods {
+
+// ---- Words ----
+
+// The names mods use, in the order of the arrays below. "api": 1 promises them: more may come at the end, none may go.
+inline constexpr const char *SkillWords = "fist club sword axe distance shielding fishing";
+inline constexpr const char *SlotWords = "head neck back body right left legs feet finger ammo";
+inline constexpr const char *ConditionWords = "poisoned burning electrified drunk manaShield paralysed hasted fighting drowning freezing dazzled cursed "
+											  "strengthened protectionZoneBlock protectionZone";
+inline constexpr const char *TalkWords = "say whisper yell private channel npc monster gamemaster";
+inline constexpr const char *SayWords = "say whisper yell private channel npc"; // the talk that a player can send
+inline constexpr const char *TextWords = "admin event eventStatus status info statusOnly red blue";
+inline constexpr const char *DirectionWords = "north east south west";
+inline constexpr const char *FeatureWords = "soul stamina itemHotkeys quests npcTrade addons";
+
+// The word at Index, counted from 0; empty behind the last.
+[[nodiscard]] constexpr std::string_view Word(std::string_view Words, std::size_t Index)
+{
+	for (; Index > 0; --Index) {
+		const std::size_t Space = Words.find(' ');
+		if (Space == std::string_view::npos) return {};
+		Words.remove_prefix(Space + 1);
+	}
+	return Words.substr(0, Words.find(' '));
+}
+
+[[nodiscard]] constexpr std::size_t WordCount(std::string_view Words)
+{
+	std::size_t Count = 0;
+	while (!Word(Words, Count).empty()) ++Count;
+	return Count;
+}
+
+// The place of Name among Words.
+[[nodiscard]] constexpr std::optional<std::size_t> WordIndex(std::string_view Words, std::string_view Name)
+{
+	for (std::size_t Index = 0; !Word(Words, Index).empty(); ++Index)
+		if (Word(Words, Index) == Name) return Index;
+	return std::nullopt;
+}
+
+static_assert(std::string_view(TalkWords).starts_with(SayWords));
+
+// ---- What a mod sees ----
+
+struct TPosition {
+	int X = 0, Y = 0, Z = 0;
+	bool operator==(const TPosition &) const = default;
+};
+
+struct TItem {
+	int Id = 0, Count = 0;
+	bool operator==(const TItem &) const = default;
+};
+
+struct TSkill {
+	int Level = 0, Percent = 0;
+	bool operator==(const TSkill &) const = default;
+};
+
+struct TCreatureView {
+	std::uint32_t Id = 0;
+	std::string Name;
+	int HealthPercent = 0;
+	TPosition Position;
+	int Outfit = 0;
+	int Skull = 0;
+	int Speed = 0;
+	bool IsPlayer = false;
+};
+
+struct TContainerView {
+	int Number = 0;
+	std::string Name;
+	int Capacity = 0;
+	std::vector<TItem> Items;
+};
+
+struct TPlayerView {
+	std::uint32_t Id = 0;
+	std::string Name;
+	int Level = 0, LevelPercent = 0;
+	std::int64_t Experience = 0;
+	int Health = 0, MaxHealth = 0;
+	int Mana = 0, MaxMana = 0;
+	int MagicLevel = 0, MagicLevelPercent = 0;
+	int Capacity = 0;
+	int Soul = 0;
+	int Stamina = 0; // minutes
+	TPosition Position;
+	std::optional<TCreatureView> Target, Following;
+	std::array<TSkill, WordCount(SkillWords)> Skills{};
+	std::array<bool, WordCount(ConditionWords)> Conditions{};
+	std::array<std::optional<TItem>, WordCount(SlotWords)> Equipment{};
+};
+
+// A line of chat, for chat.onTalk.
+struct TMessageView {
+	std::string Speaker;
+	std::string Kind; // of TalkWords
+	std::optional<int> Channel;
+	std::string Text;
+	std::optional<int> Level; // the speaker's, where the server tells it
+};
+
+// ---- The game ----
+
+// Every call is safe at any time, and gives nothing or false where the game has none.
+class IModGame {
+public:
+	IModGame() = default;
+	virtual ~IModGame() = default;
+	IModGame(const IModGame &) = delete;
+	IModGame &operator=(const IModGame &) = delete;
+
+	virtual bool InGame() = 0;                      // state 8 and the player's creature is known; false stops the mods
+	virtual bool Ready() = 0;                       // InGame, and stats and skills have arrived; the mods start
+	virtual std::string World() = 0;                // for the storage's file name
+	virtual int Version() = 0;                      // 772
+	virtual bool Has(std::string_view Feature) = 0; // of FeatureWords
+	virtual TPlayerView Player() = 0;
+	virtual std::vector<TCreatureView> Creatures() = 0; // what the Battle window would list
+	virtual std::vector<TContainerView> Containers() = 0;
+	virtual std::optional<std::vector<TItem>> Tile(TPosition Position) = 0;
+	virtual bool KeyTaken(int Code) = 0;                         // the client's, or an F-key with the player's hotkey
+	virtual void Print(std::string_view Text, bool IsError) = 0; // a line of the "Mods" tab
+	virtual void ShowLine(std::string_view Text) = 0;            // chat.print: a line only the player sees
+	// The actions; an empty result means done, else a text saying why not.
+	virtual std::string Say(std::string_view Text, std::string_view Kind, std::string_view To) = 0; // Kind is of SayWords; To: "", a name or a channel's number
+	virtual std::string WalkTo(TPosition Position) = 0;
+	virtual std::string Turn(std::string_view Direction) = 0; // of DirectionWords
+	virtual std::string Stop() = 0;
+	virtual std::string Attack(std::uint32_t Id) = 0;
+	virtual std::string Follow(std::uint32_t Id) = 0;
+	virtual std::string Look(TPosition Position) = 0;
+	virtual std::string UseItem(int ItemId, std::string_view On) = 0; // On: "", "self", "target"
+	virtual std::string Crosshair(int ItemId) = 0;
+	virtual double Milliseconds() = 0;
+
+	// Called inside a catch block: the text of the exception being handled when it is of the client's own kinds, which are
+	// no std::exception and whose types the mods' code doesn't know. Nothing for every other: it is passed on.
+	virtual std::optional<std::string> CaughtException() = 0;
+};
+
+} // namespace patella::mods

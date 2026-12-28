@@ -13,6 +13,7 @@
 
 #include "DialogWindow.h"
 #include "DialogElements.h"
+#include "ModFrames.h"
 #include "Preferences.h"
 #include "Skins.h"
 #include "Surface.h"
@@ -259,12 +260,13 @@ TContentWindow *TDialogWindow::GetContentWindow(int Identifier)
 	return nullptr;
 }
 
-// The windows that the next game opens again (not the containers).
+// The windows that the next game opens again (not the containers; Patella-Plus: nor the mods' windows, which their mods open).
 void TDialogWindow::StoreOpenDialogs()
 {
 	for (TComponent *Child = FirstChild; Child != nullptr; Child = Child->GetNext()) {
-		if ((static_cast<TContentWindow *>(Child))->Identifier < CONTAINER_WINDOW)
-			Preferences().AddOpenDialog((static_cast<TContentWindow *>(Child))->Identifier);
+		const int Identifier = static_cast<TContentWindow *>(Child)->Identifier;
+		if (Identifier < CONTAINER_WINDOW && Identifier != MOD_WINDOW)
+			Preferences().AddOpenDialog(Identifier);
 	}
 }
 
@@ -509,6 +511,8 @@ void TContentWindow::ReleaseCapture(TComponent *Component)
 bool TContentWindow::MouseMove(int x, int y)
 {
 	if (Dragging) {
+		if (Identifier == MOD_WINDOW && patella::DragModWindow(static_cast<TSubWindow *>(this), x, y)) // Patella-Plus
+			return true;
 		TDialogWindow *Column = static_cast<TDialogWindow *>(GetParent());
 		int NewY = OffsetY - DragY + y;
 		if (NewY < 0)
@@ -539,6 +543,10 @@ bool TContentWindow::LeftButtonUp(int x, int y, int Flags)
 {
 	if (Dragging) {
 		ReleaseCapture(nullptr);
+		if (Floats) { // Patella-Plus
+			patella::DropModWindow(static_cast<TSubWindow *>(this), x, y);
+			return true;
+		}
 		(static_cast<TDialogWindow *>(GetParent()))->Rearrange(1, nullptr);
 		return true;
 	}
@@ -580,8 +588,10 @@ TSubWindow::TSubWindow(int _Identifier, TSubWindowBody *_Body, bool _Resizable, 
 // shrank (4) or kept its height (32), then fits its children into its height (8).
 void TSubWindow::SetSize(int Width, int Height)
 {
-	TDialogWindow *Column = static_cast<TDialogWindow *>(GetParent());
+	TDialogWindow *Column = Floats ? nullptr : static_cast<TDialogWindow *>(GetParent());
 	int Change = 0;
+	if (Floats) // Patella-Plus
+		patella::LimitFloatingWindow(*this, Width, Height);
 	if (IsMinimized) {
 		TWindow::SetSize(Width, SkinProperties().SubWindow.MinimizedHeight);
 	} else {
@@ -599,6 +609,8 @@ void TSubWindow::SetSize(int Width, int Height)
 		if (Resizer2 != nullptr)
 			SetChildArea(Resizer2, SkinProperties().SubWindow.Resizer2);
 	}
+	if (Identifier == MOD_WINDOW) // Patella-Plus: the width of the others never changes
+		patella::PlaceModWindowParts(*this);
 	Arrange();
 	if (Column != nullptr) {
 		switch (Change) {

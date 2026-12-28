@@ -429,6 +429,42 @@ TMemoryCacheItem *patella::TGraphics::GetMemoryPicture(int PictureNumber, int Ti
 	return &MemoryCache[Position];
 }
 
+namespace {
+
+// A decoded tile; Stride: pixels from one row of Out to the next.
+void CopyTile(const TMemoryCacheItem &Tile, const TRGBColor &ColorKey, std::uint32_t *Out, int Stride)
+{
+	const uint8 *Pixel = Tile.Data;
+	for (int y = 0; y < 32; ++y) {
+		for (int x = 0; x < 32; ++x, Pixel += 3) {
+			const bool IsNothing = Pixel[0] == ColorKey.R && Pixel[1] == ColorKey.G && Pixel[2] == ColorKey.B;
+			Out[y * Stride + x] = IsNothing ? 0U : 0xFF000000U | static_cast<std::uint32_t>(Pixel[0]) << 16 | static_cast<std::uint32_t>(Pixel[1]) << 8 | Pixel[2];
+		}
+	}
+}
+
+} // namespace
+
+bool patella::TGraphics::ReadSprite(int SpriteNumber, std::span<std::uint32_t, 1024> Pixels)
+{
+	if (!In(SpriteNumber, 1, NumberOfSprites)) return false;
+	CopyTile(*GetMemorySprite(SpriteNumber), Sprites[SpriteNumber - 1].ColorKey, Pixels.data(), 32);
+	return true;
+}
+
+bool patella::TGraphics::ReadPicture(int PictureNumber, std::vector<std::uint32_t> &Pixels, int &Width, int &Height)
+{
+	if (!In(PictureNumber, 1, NumberOfPictures)) return false;
+	const TPicture &Picture = Pictures[PictureNumber - 1];
+	Width = Picture.TilesX * 32;
+	Height = Picture.TilesY * 32;
+	Pixels.assign(static_cast<std::size_t>(Width) * static_cast<std::size_t>(Height), 0);
+	for (int TileY = 0; TileY < Picture.TilesY; ++TileY)
+		for (int TileX = 0; TileX < Picture.TilesX; ++TileX)
+			CopyTile(*GetMemoryPicture(PictureNumber, TileX, TileY), Picture.ColorKey, &Pixels[static_cast<std::size_t>((TileY * Width + TileX) * 32)], Width);
+	return true;
+}
+
 // --- The video cache -------------------------------------------------------------
 
 // Called by Player.cpp once the surfaces exist and by ResetVideoCache.
@@ -793,8 +829,9 @@ void patella::TGraphics::DrawObject(int Surface, int x, int y, int Size, TObject
 		const int Height = GetTextHeight(Font.FontNumber, Count);
 		PrintFormattedTextClipped(Surface, x - 1 + Size, y - Height - 1 + Size, Font, Count, Clip);
 	}
-	// Patella-Plus: 8.00's charges (a rune's), written in the top right corner (Tibia.exe 8.00 FUN_004a43c0).
-	if (ObjectTypes().GetObjectFlag(Obj.Type, CHARGES) && (Obj.Data > 1 || ShowCount)) {
+	// Patella-Plus: 8.00's charges (a rune's), written in the top right corner (Tibia.exe 8.00 FUN_004a43c0); 8.60 has
+	// none, its bit 31 is LOOKTHROUGH (Tibia.exe 8.60 FUN_004b5990 writes only the cumulative count).
+	if (ObjectTypes().GetObjectCharges(Obj.Type) && (Obj.Data > 1 || ShowCount)) {
 		TFixedString<4> Charges;
 		Charges.Format("{}", Obj.Data);
 		PrintFormattedTextClipped(Surface, x - 1 + Size, y + 1, Font, Charges, Clip);
@@ -1172,6 +1209,7 @@ void patella::TGraphics::ResetVideoCache()
 // LoadPictures'.
 void patella::TGraphics::ReloadFiles()
 {
+	FileGeneration++;
 	const int MemoryCacheBytes = MemoryCacheSize * 32 * 32 * 3;
 	for (int i = 0; i < NumberOfPictures; i++)
 		delete[] Pictures[i].Offsets;

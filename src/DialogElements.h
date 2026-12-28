@@ -219,6 +219,22 @@ public:
 	int Skin;
 };
 
+// Patella-Plus: 8.60's tutorial hint image, a part of Tibia.pic's picture 2 (Tibia.exe 8.60 FUN_0046bb10, the
+// <tutorialhintimage=n> of a formatted text, n from 0 to TUTORIALHINTIMAGES - 1).
+inline constexpr int TUTORIALHINTIMAGES = 13;
+class TTutorialHintImage final : public TElement {
+public:
+	TTutorialHintImage(int _Image);
+	void Draw(int Surface, int x, int y) override;
+	bool MouseMove([[maybe_unused]] int x, [[maybe_unused]] int y) override { return false; }
+	bool LeftButtonDown([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Flags) override { return false; }
+	bool LeftButtonUp([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Flags) override { return false; }
+	bool RightButtonUp([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Flags) override { return false; }
+	bool MouseWheel([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Direction) override { return false; }
+
+	int Image;
+};
+
 // An object, optionally in a frame (skin 102).
 class TObjectIcon final : public TElement {
 public:

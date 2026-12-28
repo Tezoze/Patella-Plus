@@ -15,6 +15,7 @@
 #include "GUI.h"
 #include "graphics.h"
 #include "DialogElements.h"
+#include "mods/Mods.h"
 #include "Communication.h" // TQuestEntry, TMissionEntry
 #include "Map.h"           // TCoordinate, TMark
 #include "Preferences.h"   // TFullscreenMode, HOTKEYS
@@ -22,6 +23,7 @@
 #include <cstddef>
 #include <vector>
 #include <memory>
+#include <optional>
 #include <string>
 
 // cppcoreguidelines-pro-type-vararg is off for the file, for the original's varargs (TMultiStateButton's constructor,
@@ -74,6 +76,17 @@ TDialog *CreateAdvancedGraphicsDialog(void (*OpenURL)(const char *URL), TCompone
 TDialog *CreateConsoleOptionsDialog(void (*OpenURL)(const char *URL));
 TDialog *CreateNetworkOptionsDialog(void (*OpenURL)(const char *URL));
 TDialog *CreateHotkeyDialog(int ObjectType = 0, int ObjectData = 0);
+TDialog *CreateModsDialog(); // Patella-Plus
+// Patella-Plus: 8.60's tutorial hint (1 to TUTORIALHINTS, Help.h).
+TDialog *CreateTutorialHintDialog(int Hint);
+// Patella-Plus: 8.60's "Report Rule Violation" wizard (Tibia.exe 8.60 FUN_004a3cf0, message 0x40): step 1 to 4 of the
+// kept report; NULL, with a message, while the last report sent waits for its answer (ten minutes at most).
+TDialog *CreateReportOffenceDialog(int Step);
+// Patella-Plus: 8.60's "Report Offence" of a context menu (Tibia.exe 8.60 FUN_0044e960 and others, case 0x2729): a new
+// report for a character (BotAllowed: the bot/macro report too, as for creatures on the map or the battle list), for a
+// statement in the console (Statement, the name its speaker) or for nobody (Name NULL), and its wizard's first step
+// (MESSAGE_REPORT_OFFENCE_DIALOG).
+void OpenReportOffence(const char *Name, bool BotAllowed, const TTalkLine *Statement);
 
 // --- The frame ------------------------------------------------------------------
 
@@ -197,7 +210,7 @@ public:
 
 // --- Login and character list ------------------------------------------------
 
-// "Enter Game": account number and password, both shown as stars, and a
+// "Enter Game": account number (8.60: name) and password, both shown as stars, and a
 // link to the account creation. Patella-Plus: above them the client version
 // (a drop-down list of the versions whose data files are there; a choice
 // reads them at once) and the server as host:port, each gone when a
@@ -211,13 +224,17 @@ public:
 	void KeyPress(int Key) override;
 	void HandleEvent(int Event) override;
 
-	TPasswordEditLine *Account;
+	TPasswordEditLine *Account; // Patella-Plus: room for 8.60's name (30), MaxLength 8 for 7.72's and 8.00's number
 	TPasswordEditLine *Password;
+	TLabel *AccountLabel;      // Patella-Plus: "Account number:" or 8.60's "Account name:"
 	TCheckBox *Remember;       // Patella-Plus, not in the original
 	TDropDown *VersionList;    // Patella-Plus, not in the original; nullptr: forced
 	TEditLine *Server;         // Patella-Plus, not in the original: host:port; nullptr: both forced
 	std::vector<int> Versions; // Patella-Plus: VersionList's entries, the versions with their data files
 	std::unique_ptr<TFocusGroup> FocusGroup;
+
+private:
+	bool ShowAccount(); // Patella-Plus: the account row and the saved login of the client's version
 };
 
 // "Select Character": the account's characters and its premium state. With a
@@ -562,6 +579,91 @@ public:
 	TListBox *ListBox; // double click 1
 };
 
+// "Tutorial Hint" (Patella-Plus: 8.60's, Tibia.exe 8.60 FUN_004a3ac0 and FUN_00495ee0): the hint's formatted text.
+// Close puts the text, without its tokens, into the console and starts its highlight (FUN_00496310).
+class TTutorialHintDialog final : public TWindow {
+public:
+	TTutorialHintDialog(int _Hint);
+	void HandleEvent(int Event) override;
+
+	int Hint;
+};
+
+// --- Report Offence (Patella-Plus: 8.60's) ---------------------------------------
+
+// The report the wizard builds (Tibia.exe 8.60 FUN_0051ce50, FUN_0051d920, FUN_0051cea0, kept in DAT_0079ce00), and
+// the kind chosen in step 1 with its reason and texts (FUN_0051da40: a new kind starts them anew).
+struct TReportOffence {
+	TFixedString<30> Name{};
+	bool NameEditable{true}; // no character was given
+	TFixedString<256> Statement{};
+	uint32 StatementID{};
+	bool BotAllowed{};
+	int Type{-1};   // 0 character name, 1 statement, 2 bot/macro; -1 none chosen
+	int Reason{-1}; // the line of the kind's reason list
+	TFixedString<301> Comment{};
+	TFixedString<301> Translation{};
+};
+
+// Step 1 (FUN_0049c660): what is reported, one button per kind the report allows.
+class TReportOffenceStep1 final : public TWindow {
+public:
+	TReportOffenceStep1(TReportOffence *_Report);
+	void Draw(int Surface, int x, int y) override;
+	void KeyPress(int Key) override;
+	void HandleEvent(int Event) override;
+
+	TReportOffence *Report;
+	TEditLine *NameEdit{};
+	TLabel *NameHint{};     // "%d characters left" or "Please enter a name." (FUN_00496730)
+	int NameHintLength{-1}; // the name's length NameHint shows
+};
+
+// Step 2 (FUN_0049d220): the reason, with its explanation below.
+class TReportOffenceStep2 final : public TWindow {
+public:
+	TReportOffenceStep2(TReportOffence *_Report);
+	void KeyPress(int Key) override;
+	void HandleEvent(int Event) override;
+	void ShowReason();
+
+	TReportOffence *Report;
+	TListBox *ReasonList;
+	TEditText *Explanation;
+	TLabel *Warning; // "Please select a reason." (FUN_00496c00)
+};
+
+// Step 3 (FUN_0049d8c0): the statement, the translation and the comment.
+class TReportOffenceStep3 final : public TWindow {
+public:
+	TReportOffenceStep3(const TReportOffenceStep3 &) = delete;
+	TReportOffenceStep3 &operator=(const TReportOffenceStep3 &) = delete;
+	TReportOffenceStep3(TReportOffence *_Report);
+	~TReportOffenceStep3() override { FocusGroup.reset(); }
+	void Draw(int Surface, int x, int y) override;
+	void KeyPress(int Key) override;
+	void HandleEvent(int Event) override;
+	void Keep();
+
+	TReportOffence *Report;
+	std::unique_ptr<TFocusGroup> FocusGroup;
+	TEditText *TranslationEdit{};
+	TEditText *CommentEdit{};
+	TLabel *TranslationHint{};
+	TLabel *CommentHint{};         // "%d characters left" or "Please enter a comment." (FUN_00497050)
+	int TranslationHintLength{-1}; // the lengths the hints show
+	int CommentHintLength{-1};
+};
+
+// Step 4 (FUN_00497480, events FUN_00498070): everything once more, Send sends it.
+class TReportOffenceStep4 final : public TWindow {
+public:
+	TReportOffenceStep4(TReportOffence *_Report);
+	void HandleEvent(int Event) override;
+
+	TReportOffence *Report;
+};
+
 // --- Rule violations (gamemasters) ----------------------------------------------
 
 // "Rule Violation": a gamemaster's report of a player, optionally about a
@@ -607,7 +709,7 @@ public:
 	TMark Mark;
 	TEditLine *TextEdit;
 	std::unique_ptr<TRadioButtonGroup> TypeGroup;
-	std::array<TIconButton *, 14> TypeButtons;
+	std::array<TIconButton *, 20> TypeButtons{}; // Patella-Plus: 8.60's 20, 14 in the others (AutomapMarkTypes)
 };
 
 // --- Options -----------------------------------------------------------------------
@@ -746,5 +848,70 @@ public:
 	std::array<TTextButton *, 3> UseButtons{}; // yourself, target, crosshairs
 	std::unique_ptr<TRadioButtonGroup> UseGroup;
 	void ShowSelected(); // the selected hotkey's text, check box, object and use buttons
+};
+
+// The mods of the page. Remarks, the client's words about a mod, stand in a column of their own that no name reaches: a
+// stranger's name can hold any sentence.
+class TModList final : public TListBox {
+public:
+	explicit TModList(TCallback InSelectCallback);
+	void Draw(int Surface, int x, int y) override;
+	void MouseHover(int x, int y) override;
+	void SetMods(const std::vector<patella::mods::TModInfo> &Infos);
+
+private:
+	struct TRow {
+		std::string Name, Remark, CutRemark; // the first two in full, for the tooltips
+	};
+	std::vector<TRow> Rows; // LineText has the names, cut
+};
+
+// Patella-Plus, not in the original: "Mods": the mods in the folder and what the selected one may do, to switch it on and
+// off. What is done here applies at once, and the page follows the mods, which run on behind it.
+class TModsDialog final : public TWindow {
+public:
+	TModsDialog(const TModsDialog &) = delete;
+	TModsDialog &operator=(const TModsDialog &) = delete;
+	TModsDialog();
+	~TModsDialog() override;
+	void Draw(int Surface, int x, int y) override;
+	bool LeftButtonUp(int x, int y, int Flags) override;
+	void KeyPress(int Key) override;
+	void HandleEvent(int Event) override;
+
+private:
+	enum : int { ROW_NAME,
+		ROW_VERSION,
+		ROW_AUTHOR,
+		ROW_RIGHTS,
+		ROW_STATE,
+		ROW_KEYS,
+		ROWS };
+
+	void Read();
+	void ShowList();
+	void ShowSelected();
+	void SetRow(int Row, const std::string &Text);
+	void ShowBoxes(bool Shown);
+	void ShowWindowsButton(bool Shown);
+	[[nodiscard]] const patella::mods::TModInfo *GetSelected() const;
+	[[nodiscard]] bool IsAsked(const patella::mods::TModInfo &Mod) const;
+	[[nodiscard]] bool CanAgree() const;
+
+	std::vector<patella::mods::TModInfo> Infos; // as ListBox shows them
+	std::string SelectedId, SelectedName;       // the selection, wherever its line goes; both empty for none
+	std::vector<std::string> AskedFor;          // the permissions the player is asked for: the next click agrees
+	bool AskedOn = false;                       // whether the mod was on then, which tells the button that asks
+	std::optional<int> AgreeFrom;               // GetMilliseconds() time, once the question was drawn
+	int NextRead;                               // GetMilliseconds() time
+	TModList *ListBox;                          // event 11
+	std::array<TLabel *, ROWS> Names{};         // the client's words, "State:"
+	std::array<TLabel *, ROW_STATE> Values{};   // the rows below have a box
+	TLabel *EmptyLabel;                         // where to put mods, while there are none
+	TListBox *StateBox, *KeyBox;                // no children of the page while there are no mods
+	TTextButton *TurnButton;                    // "Turn on", "Agree and turn on" or "Turn off"
+	TTextButton *ReloadButton;                  // or the way to a running mod's new version
+	TTextButton *WindowsButton;                 // "Show windows", right of the state; a child only while the mod has closed ones
+	TCheckBox *Developer;                       // nullptr: forced
 };
 // NOLINTEND(cppcoreguidelines-pro-type-vararg)

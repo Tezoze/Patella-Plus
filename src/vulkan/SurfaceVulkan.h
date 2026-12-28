@@ -16,7 +16,9 @@
 #include "graphics.h"
 #include "vulkan/Renderer.h"
 #include <array>
+#include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 #include "common.h"
 #include "vulkan/Quads.h"
@@ -73,6 +75,12 @@ public:
 	void InitSurfaces() override;
 	void ExitSurfaces() override;
 	bool TestEngine() override;
+	int CreatePageImage(int Width, int Height, const std::uint32_t *Pixels, bool Smooth) override;
+	void UpdatePageImage(int PageImage, int x, int y, int Width, int Height, const std::uint32_t *Pixels) override;
+	void FreePageImage(int PageImage) override;
+	void DrawPage(std::span<const TPageVertex> Vertices, std::span<const int> Indices, float x, float y, int PageImage,
+		patella::platform::TEdgeRect Clip) override;
+	unsigned PageImageGeneration() override;
 
 	// The device's name ("" without one; DeviceSettings.h GetDeviceName).
 	[[nodiscard]] const char *DeviceName() const;
@@ -80,6 +88,7 @@ public:
 private:
 	using TEdgeRect = patella::platform::TEdgeRect; // the rectangles (RECT's edges)
 
+	[[nodiscard]] int PageImagePlace(int PageImage) const;
 	void AddShadeQuad(int Left, int Top, int Right, int Bottom, uint32 TopLeft, uint32 TopRight, uint32 BottomRight,
 		uint32 BottomLeft);
 	void FlushVertices();

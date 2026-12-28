@@ -8,6 +8,9 @@
 #include "Script.h"
 #include "Container.h"
 #include "common.h"
+#include <algorithm>
+#include <memory>
+#include <utility>
 
 // The data is TObjectTypes' (Objects.h).
 
@@ -107,6 +110,17 @@ bool patella::TObjectTypes::GetObjectFlag(int Type, int Flag) const
 		return Flag == UNPASS;
 	PATELLA_ASSERT_VALUES(In(Type,ObjectProperties->low(),ObjectProperties->high()), Type, ObjectProperties->high());
 	return GetEntryFlag((*ObjectProperties)(Type), Flag);
+}
+
+// Patella-Plus: bit 31 is 8.00's CHARGES in an 8.00 Tibia.dat, 8.60's LOOKTHROUGH in an 8.60 one (Objects.h).
+bool patella::TObjectTypes::GetObjectCharges(int Type) const
+{
+	return patella::HasChargesFlag(LoadedVersion) && GetObjectFlag(Type, CHARGES);
+}
+
+bool patella::TObjectTypes::GetObjectLookThrough(int Type) const
+{
+	return patella::HasLookThroughFlag(LoadedVersion) && GetObjectFlag(Type, LOOKTHROUGH);
 }
 
 int patella::TObjectTypes::GetObjectWaypoints(int Type) const
@@ -436,7 +450,7 @@ int LiquidColor800(int Liquid)
 void patella::TObjectTypes::GetLiquidPattern(TObject &Obj, int *PatternX, int *PatternY) const
 {
 	PATELLA_ASSERT(GetObjectFlag(Obj,LIQUIDPOOL) || GetObjectFlag(Obj,LIQUIDCONTAINER));
-	const int Color = LoadedVersion == patella::CLIENT_VERSION_800 ? LiquidColor800(Obj.Data) : Obj.Data;
+	const int Color = patella::HasNewLiquids(LoadedVersion) ? LiquidColor800(Obj.Data) : Obj.Data;
 	*PatternX = Color % 4 % PATELLA_DIVISOR(GetObjectPatternWidth(Obj.Type)) + 1;
 	*PatternY = Color / 4 % PATELLA_DIVISOR(GetObjectPatternHeight(Obj.Type)) + 1;
 }
@@ -497,7 +511,7 @@ namespace {
 // CHARGES at 8 and every flag from 8 on one higher, so its bytes above 8 are 7.72's one lower.
 int FlagOfByte(int Byte, int Version)
 {
-	if (Version != patella::CLIENT_VERSION_800 || Byte < 8)
+	if (!patella::HasChargesFlag(Version) || Byte < 8)
 		return Byte;
 	return Byte == 8 ? CHARGES : Byte - 1;
 }
@@ -505,7 +519,8 @@ int FlagOfByte(int Byte, int Version)
 // Reads one entry: flags with their values up to 0xff, then the sizes and
 // the sprite numbers. Unknown flags are only recorded; a flag above 31 (not
 // in Tibia.dat) sets a bit in the fields after Flags, up to offset 0x43, as
-// in the original. Version (Patella-Plus) chooses the flags' numbering.
+// in the original. Version (Patella-Plus) chooses the flags' numbering; 8.60
+// refuses a flag above 31.
 void LoadProperties(TReadBinaryFile *File, TProperties *Entry, int Version)
 {
 	for (int i = 0; i < 4; i++)
@@ -524,6 +539,9 @@ void LoadProperties(TReadBinaryFile *File, TProperties *Entry, int Version)
 		if (Byte == 0xff)
 			break;
 		const int Flag = FlagOfByte(Byte, Version);
+		// Patella-Plus: 8.60 asserts "Flag < FLAGS" (32; Tibia.exe 8.60 FUN_00500830); 7.72 and 8.00 do not check.
+		if (patella::HasLookThroughFlag(Version) && Flag >= 32)
+			TERROR1("unknown flag in an entry of Tibia.dat", Flag);
 		FlagByte(*Entry, Flag) |= (uint8)(1 << (Flag % 8));
 		switch (Flag) {
 		case BANK:
@@ -569,7 +587,7 @@ void LoadProperties(TReadBinaryFile *File, TProperties *Entry, int Version)
 		* Entry->PatternHeight * Entry->PatternDepth * Entry->Phases;
 	// Patella-Plus: 8.00 refuses an entry of more than 0x4000 sprites (Tibia.exe 8.00 FUN_004eb010, "throw 4"); 7.72 does
 	// not check.
-	if (Version == patella::CLIENT_VERSION_800 && Sprites > 0x4000)
+	if (patella::HasSpriteLimit(Version) && Sprites > 0x4000)
 		TERROR1("too many sprites in an entry of Tibia.dat", Sprites);
 	const int Count = static_cast<int>(Sprites);
 	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the entry's sprite table, deleted by TObjectTypes::Release
@@ -624,6 +642,64 @@ void patella::TObjectTypes::Load(const char *FileName, int Version)
 	for (int i = 1; i <= Missiles; i++)
 		LoadProperties(&File, &(*MissileProperties)(i), Version);
 	File.close();
+	if (patella::HasObjectTable(Version))
+		LoadTable(patella::buildconfig::ObjectTableFileName);
+}
+
+// Patella-Plus, not in the original: gives a Tibia.dat older than the server the server's objects. The table is
+// the signature of the Tibia.dat it is for, the server's highest object type, then for each type from 100: Tibia.dat's
+// number, the server's Waypoints and the server's flags. The pictures and what belongs to them stay Tibia.dat's. The
+// flags that say how the server reads and orders a field and how a creature walks (ServerFlags) must be the server's, or
+// the client and the server disagree about the map.
+void patella::TObjectTypes::LoadTable(const char *FileName)
+{
+	constexpr auto Bit = [](int Flag) { return uint32{1} << Flag; };
+	constexpr uint32 ServerFlags = Bit(BANK) | Bit(CLIP) | Bit(BOTTOM) | Bit(TOP) | Bit(CONTAINER) | Bit(CUMULATIVE) | Bit(FORCEUSE)
+		| Bit(MULTIUSE) | Bit(LIQUIDCONTAINER) | Bit(LIQUIDPOOL) | Bit(UNPASS) | Bit(UNMOVE) | Bit(UNTHROW) | Bit(AVOID) | Bit(TAKE)
+		| Bit(ROTATE);
+	TReadBinaryFile File;
+	File.open(FileName);
+	if (static_cast<uint32>(File.readQuad()) != DatSignature)
+		TERROR("the object table is not for this Tibia.dat");
+	const int Objects = File.readWord();
+	auto Table = std::make_unique<array<TProperties>>(100, Objects);
+	for (int i = 100; i <= Objects; i++)
+		(*Table)(i).Sprites = nullptr;
+	try {
+		for (int i = 100; i <= Objects; i++) {
+			const int Number = File.readWord();
+			const int Waypoints = File.readWord();
+			const uint32 Flags = static_cast<uint32>(File.readQuad());
+			if (!In(Number, ObjectProperties->low(), ObjectProperties->high()))
+				TERROR1("unknown object in the object table", Number);
+			const TProperties &Source = (*ObjectProperties)(Number);
+			TProperties &Entry = (*Table)(i);
+			const int Count = Source.Width * Source.Height * Source.Layers * Source.PatternWidth * Source.PatternHeight
+				* Source.PatternDepth * Source.Phases;
+			Entry = Source;
+			Entry.Sprites = nullptr;
+			// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the entry's sprite table, deleted by TObjectTypes::Release
+			Entry.Sprites = new uint16[Count];
+			std::copy_n(Source.Sprites, Count, Entry.Sprites);
+			Entry.Waypoints = Waypoints;
+			for (int Flag = 0; Flag < 32; Flag++) {
+				if ((ServerFlags & Bit(Flag)) == 0)
+					continue;
+				const uint8 Mask = static_cast<uint8>(1 << (Flag % 8));
+				if ((Flags & Bit(Flag)) != 0)
+					FlagByte(Entry, Flag) |= Mask;
+				else
+					FlagByte(Entry, Flag) &= static_cast<uint8>(~Mask);
+			}
+		}
+	} catch (...) {
+		for (int i = 100; i <= Objects; i++)
+			delete[] (*Table)(i).Sprites; // NOLINT(cppcoreguidelines-owning-memory): the tables made above
+		throw;
+	}
+	for (int i = ObjectProperties->low(); i <= ObjectProperties->high(); i++)
+		delete[] (*ObjectProperties)(i).Sprites; // NOLINT(cppcoreguidelines-owning-memory): LoadProperties' sprite table
+	ObjectProperties = std::move(Table);
 }
 
 // An exception while loading becomes PROGRAM_ERROR 1; InitControl then shuts

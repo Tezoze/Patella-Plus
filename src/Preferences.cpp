@@ -8,6 +8,7 @@
 #include "Preferences.h"
 #include "BuildConfig.h"
 #include "ClientVersion.h"
+#include "Help.h" // Patella-Plus: TUTORIALHINTS
 #include "Script.h"
 #include "Utils.h"
 #include "types/IndexedVector.h"
@@ -25,6 +26,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory off for the file: the original's malloc'd entries and
@@ -339,7 +341,30 @@ void TPreferences::SetLogin(bool Remember, int Account, const char *Password)
 {
 	RememberLogin = Remember;
 	LoginAccount = Remember ? Account : 0;
+	if (!Remember) {
+		LoginAccountName.clear();
+		LoginNamePassword.clear();
+	}
 	LoginPassword = Remember ? Password : "";
+}
+
+// Patella-Plus, not in the original: SetLogin for 8.60's account name. The account number of 7.72 and 8.00 stays as
+// it is, so that switching the version mangles neither.
+void TPreferences::SetLoginName(bool Remember, const char *AccountName, const char *Password)
+{
+	RememberLogin = Remember;
+	if (!Remember) {
+		LoginAccount = 0;
+		LoginPassword.clear();
+	}
+	LoginAccountName = Remember ? AccountName : "";
+	LoginNamePassword = Remember ? Password : "";
+}
+
+// Patella-Plus, not in the original: empty when none is saved.
+const char *TPreferences::GetLoginAccountName() const
+{
+	return GetRememberLogin() ? LoginAccountName.c_str() : "";
 }
 
 // Patella-Plus, not in the original.
@@ -358,6 +383,12 @@ int TPreferences::GetLoginAccount() const
 const char *TPreferences::GetLoginPassword() const
 {
 	return GetRememberLogin() ? LoginPassword.c_str() : "";
+}
+
+// Patella-Plus, not in the original: the password of 8.60's account name, kept apart from LoginPassword.
+const char *TPreferences::GetLoginNamePassword() const
+{
+	return GetRememberLogin() ? LoginNamePassword.c_str() : "";
 }
 
 // Patella-Plus, not in the original: the engine smooths what it stretches (the original always does).
@@ -414,15 +445,18 @@ bool TPreferences::HasGameData(int Version)
 }
 
 // Patella-Plus, not in the original: Tibia.dat, Tibia.spr and Tibia.pic from the version's folder (data/772, data/800)
-// where it has Tibia.dat, else from the data folder as before. True where the version's folder was taken.
+// where it has Tibia.dat, else from the data folder as before. True where the version's folder was taken; 7.40's needs
+// its object table too.
 bool TPreferences::SelectGameData()
 {
 	const int Version = GetClientVersion();
 	const char *Folder = patella::GameDataFolder(Version);
-	if (FileSystem.SetGameDataFolder(Folder)) {
+	if (FileSystem.SetGameDataFolder(Folder)
+		&& (!patella::HasObjectTable(Version) || FileSystem.Exists(patella::buildconfig::ObjectTableFileName))) {
 		patella::log::Info("client version {}: data files from {}", Version, Folder);
 		return true;
 	}
+	FileSystem.SetGameDataFolder(nullptr);
 	patella::log::Info("client version {}: no {} with {}; the data folder's files", Version, Folder, patella::buildconfig::DataFileName);
 	return false;
 }
@@ -503,6 +537,18 @@ void TPreferences::SetStaminaBar(bool Value)
 	StaminaBar = Value;
 }
 
+// Patella-Plus: 8.60
+bool TPreferences::GetExperienceBar() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionExperienceBar, ExperienceBar);
+}
+
+// Patella-Plus: 8.60
+void TPreferences::SetExperienceBar(bool Value)
+{
+	ExperienceBar = Value;
+}
+
 bool TPreferences::GetLevelsInConsole() const
 {
 	return patella::buildconfig::Enforce(patella::buildconfig::OptionLevelsInConsole, LevelsInConsole);
@@ -522,6 +568,87 @@ int TPreferences::GetAmbientLight() const
 void TPreferences::SetAmbientLight(int Value)
 {
 	AmbientLight = std::clamp(Value, 0, 128);
+}
+
+// Patella-Plus: 8.60's NPC trade window's options (Tibia.exe 8.60 FUN_0050cc00-FUN_0050cc90; Tibia.cfg's
+// SortOrderBuy, SortOrderSell, BuyWithBackpacks, IgnoreCapacity, SellEquipped).
+int TPreferences::GetSortOrderBuy() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionSortOrderBuy, SortOrderBuy);
+}
+
+void TPreferences::SetSortOrderBuy(int Value)
+{
+	SortOrderBuy = std::clamp(Value, 0, 2);
+}
+
+int TPreferences::GetSortOrderSell() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionSortOrderSell, SortOrderSell);
+}
+
+void TPreferences::SetSortOrderSell(int Value)
+{
+	SortOrderSell = std::clamp(Value, 0, 2);
+}
+
+bool TPreferences::GetBuyWithBackpacks() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionBuyWithBackpacks, BuyWithBackpacks);
+}
+
+void TPreferences::SetBuyWithBackpacks(bool Value)
+{
+	BuyWithBackpacks = Value;
+}
+
+bool TPreferences::GetIgnoreCapacity() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionIgnoreCapacity, IgnoreCapacity);
+}
+
+void TPreferences::SetIgnoreCapacity(bool Value)
+{
+	IgnoreCapacity = Value;
+}
+
+bool TPreferences::GetSellEquipped() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionSellEquipped, SellEquipped);
+}
+
+void TPreferences::SetSellEquipped(bool Value)
+{
+	SellEquipped = Value;
+}
+
+// Patella-Plus: the mods. That there are any is the developer's choice alone: Patella.ini has no key for it.
+bool TPreferences::GetModsAllowed() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionMods, true);
+}
+
+bool TPreferences::GetModDeveloper() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionModDeveloper, ModDeveloper);
+}
+
+void TPreferences::SetModDeveloper(bool Value)
+{
+	ModDeveloper = Value;
+}
+
+const std::vector<std::string> &TPreferences::GetMods() const
+{
+	return Mods;
+}
+
+bool TPreferences::SetMods(std::vector<std::string> Value)
+{
+	if (!patella::settings::ModsValue(Value))
+		return false;
+	Mods = std::move(Value);
+	return true;
 }
 
 void TPreferences::SetMagLevelBar(bool Value)
@@ -574,18 +701,29 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	WasdWalking = false;
 	RememberLogin = false;
 	LoginAccount = 0;
+	LoginAccountName.clear();
+	LoginNamePassword.clear();
 	LoginPassword.clear();
 	AttackMode = ATTACK_BALANCED;
 	ChaseMode = CHASE_STAND;
 	SecureMode = true;
 	Buddies.clear();
 	KnownHints.clear();
+	KnownTutorialHints.clear();
 	ShowNewHints = true;
 	LevelBar = true;
 	MagLevelBar = true;
 	StaminaBar = true;
+	ExperienceBar = true; // Patella-Plus: 8.60
 	LevelsInConsole = true;
 	AmbientLight = 32;
+	SortOrderBuy = 0;  // Patella-Plus: 8.60's (Tibia.exe 8.60 FUN_00513970)
+	SortOrderSell = 2; // Patella-Plus: 8.60's
+	BuyWithBackpacks = false;
+	IgnoreCapacity = false;
+	SellEquipped = false;
+	Mods.clear(); // Patella-Plus
+	ModDeveloper = false;
 	for (int i = 0; i < SKILLS; i++)
 		SkillBars[i] = true;
 	TestServerLogin = false;
@@ -645,6 +783,17 @@ void TPreferences::AddKnownHint(int Hint)
 bool TPreferences::IsKnownHint(int Hint)
 {
 	return std::ranges::find(KnownHints, Hint) != KnownHints.end();
+}
+
+void TPreferences::AddKnownTutorialHint(int Hint)
+{
+	if (In(Hint, 1, TUTORIALHINTS) && !IsKnownTutorialHint(Hint))
+		KnownTutorialHints.push_back(Hint);
+}
+
+bool TPreferences::IsKnownTutorialHint(int Hint)
+{
+	return std::ranges::find(KnownTutorialHints, Hint) != KnownTutorialHints.end();
 }
 
 void TPreferences::SetHotkey(int Number, const char *Text, bool AutoSend)
@@ -1073,6 +1222,8 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.WasdWalking = WasdWalking;
 	Values.RememberLogin = RememberLogin;
 	Values.LoginAccount = LoginAccount;
+	Values.LoginAccountName = LoginAccountName;
+	Values.LoginNamePassword = LoginNamePassword;
 	Values.LoginPassword = LoginPassword;
 	Values.AttackMode = AttackMode;
 	Values.ChaseMode = ChaseMode;
@@ -1100,12 +1251,21 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.White = Names(Lists.GetBuddyIgnoreText(), &TTalkLists::IsPermanentBuddyIgnore);
 	Values.Ignore = Names(Lists.GetIgnoreListText(), &TTalkLists::IsPermanentIgnore);
 	Values.KnownHints = KnownHints;
+	Values.KnownTutorialHints = KnownTutorialHints;
 	Values.ShowNewHints = ShowNewHints;
 	Values.LevelBar = LevelBar;
 	Values.MagLevelBar = MagLevelBar;
 	Values.StaminaBar = StaminaBar;
+	Values.ExperienceBar = ExperienceBar; // Patella-Plus: 8.60
 	Values.LevelsInConsole = LevelsInConsole;
 	Values.AmbientLight = AmbientLight;
+	Values.SortOrderBuy = SortOrderBuy; // Patella-Plus: 8.60
+	Values.SortOrderSell = SortOrderSell;
+	Values.BuyWithBackpacks = BuyWithBackpacks;
+	Values.IgnoreCapacity = IgnoreCapacity;
+	Values.SellEquipped = SellEquipped;
+	Values.Mods = Mods; // Patella-Plus
+	Values.ModDeveloper = ModDeveloper;
 	for (std::size_t i = 0; i < SKILLS; i++)
 		Values.SkillBars[i] = SkillBars[i];
 	return Values;
@@ -1181,6 +1341,8 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	WasdWalking = Values.WasdWalking;
 	RememberLogin = Values.RememberLogin;
 	LoginAccount = RememberLogin ? Values.LoginAccount : 0;
+	LoginAccountName = RememberLogin ? Values.LoginAccountName : std::string();
+	LoginNamePassword = RememberLogin ? Values.LoginNamePassword : std::string();
 	LoginPassword = RememberLogin ? Values.LoginPassword : std::string();
 	AttackMode = Values.AttackMode;
 	ChaseMode = Values.ChaseMode;
@@ -1197,12 +1359,22 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	for (const std::string &Name : Values.Ignore)
 		Lists.IgnoreName(Name.c_str(), true);
 	KnownHints.insert(KnownHints.end(), Values.KnownHints.begin(), Values.KnownHints.end());
+	for (const int Hint : Values.KnownTutorialHints)
+		AddKnownTutorialHint(Hint);
 	ShowNewHints = Values.ShowNewHints;
 	LevelBar = Values.LevelBar;
 	MagLevelBar = Values.MagLevelBar;
 	StaminaBar = Values.StaminaBar;
+	ExperienceBar = Values.ExperienceBar; // Patella-Plus: 8.60
 	LevelsInConsole = Values.LevelsInConsole;
 	AmbientLight = std::clamp(Values.AmbientLight, 0, 128);
+	SortOrderBuy = std::clamp(Values.SortOrderBuy, 0, 2); // Patella-Plus: 8.60
+	SortOrderSell = std::clamp(Values.SortOrderSell, 0, 2);
+	BuyWithBackpacks = Values.BuyWithBackpacks;
+	IgnoreCapacity = Values.IgnoreCapacity;
+	SellEquipped = Values.SellEquipped;
+	Mods = Values.Mods; // Patella-Plus
+	ModDeveloper = Values.ModDeveloper;
 	for (std::size_t i = 0; i < SKILLS; i++)
 		SkillBars[i] = Values.SkillBars[i];
 }
@@ -1236,6 +1408,8 @@ void TPreferences::ApplyFixedOptions()
 	RememberLogin = Enforce(OptionRememberLogin, RememberLogin);
 	if (!RememberLogin) {
 		LoginAccount = 0;
+		LoginAccountName.clear();
+		LoginNamePassword.clear();
 		LoginPassword.clear();
 	}
 	AttackMode = Enforce(OptionAttackMode, AttackMode);
@@ -1245,8 +1419,15 @@ void TPreferences::ApplyFixedOptions()
 	LevelBar = Enforce(OptionLevelBar, LevelBar);
 	MagLevelBar = Enforce(OptionMagLevelBar, MagLevelBar);
 	StaminaBar = Enforce(OptionStaminaBar, StaminaBar);
+	ExperienceBar = Enforce(OptionExperienceBar, ExperienceBar); // Patella-Plus: 8.60
 	LevelsInConsole = Enforce(OptionLevelsInConsole, LevelsInConsole);
 	AmbientLight = Enforce(OptionAmbientLight, AmbientLight);
+	SortOrderBuy = Enforce(OptionSortOrderBuy, SortOrderBuy); // Patella-Plus: 8.60
+	SortOrderSell = Enforce(OptionSortOrderSell, SortOrderSell);
+	BuyWithBackpacks = Enforce(OptionBuyWithBackpacks, BuyWithBackpacks);
+	IgnoreCapacity = Enforce(OptionIgnoreCapacity, IgnoreCapacity);
+	SellEquipped = Enforce(OptionSellEquipped, SellEquipped);
+	ModDeveloper = Enforce(OptionModDeveloper, ModDeveloper); // Patella-Plus
 	if constexpr (IsForced(OptionSkillBars)) {
 		for (int i = 0; i < SKILLS; i++)
 			SkillBars[i] = (*OptionSkillBars)[i];

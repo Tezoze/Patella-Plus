@@ -88,6 +88,8 @@ inline constexpr const char *SettingsFolderName = "patella";
 inline constexpr const char *DataFileName = "Tibia.dat";
 inline constexpr const char *SpriteFileName = "Tibia.spr";
 inline constexpr const char *PictureFileName = "Tibia.pic";
+// Patella-Plus: beside them in data/740, the server's objects for a Tibia.dat older than the server (TObjectTypes::LoadTable).
+inline constexpr const char *ObjectTableFileName = "Objects.tbl";
 
 // The original's options file, read once when the settings file has no options (it is never written). Empty: none is read.
 inline constexpr const char *ImportFileName = "Tibia.cfg";
@@ -142,17 +144,32 @@ inline constexpr std::optional<bool> OptionLevelBar = optional;                 
 inline constexpr std::optional<bool> OptionMagLevelBar = optional;              // (true)
 inline constexpr std::optional<std::array<bool, 7>> OptionSkillBars = optional; // (all true)
 inline constexpr std::optional<bool> OptionStaminaBar = optional;               // (true) Patella-Plus: 8.00's stamina bar
+inline constexpr std::optional<bool> OptionExperienceBar = optional;            // (true) Patella-Plus: 8.60's experience bar
 inline constexpr std::optional<bool> OptionLevelsInConsole = optional;          // (true) Patella-Plus: 8.00's speaker levels
 inline constexpr std::optional<int> OptionAmbientLight = optional;              // (32) Patella-Plus: 8.00's ambient light, 0-128
 // The VIP list's menu: "Hide offline VIPs".
 inline constexpr std::optional<bool> OptionBuddyHideOffline = optional; // (false)
+// Patella-Plus: the menu of 8.60's NPC trade window: the sort orders to buy (0 name, 1 price, 2 weight) and to sell
+// (0 name, 1 price, 2 amount), "Buy with backpacks", "Ignore capacity", "Sell equipped".
+inline constexpr std::optional<int> OptionSortOrderBuy = optional;      // (0)
+inline constexpr std::optional<int> OptionSortOrderSell = optional;     // (2)
+inline constexpr std::optional<bool> OptionBuyWithBackpacks = optional; // (false)
+inline constexpr std::optional<bool> OptionIgnoreCapacity = optional;   // (false)
+inline constexpr std::optional<bool> OptionSellEquipped = optional;     // (false)
 // Only in Patella.ini, no control (Patella-Plus): WalkFrameTime, the shortest time in milliseconds a walking creature
 // shows each frame of its walk, 0 to 1000. 0 is the original: a step changes the frame every 8 pixels, however fast, so a
 // very fast creature's legs flicker. With a value, a creature whose frames would change sooner changes them every
 // WalkFrameTime instead; a slower one looks as before. 60 calms the fastest walkers down a little.
 inline constexpr std::optional<int> OptionWalkFrameTime = optional; // (0)
-// The login dialog's client version (Patella-Plus): 772 or 800, the protocol spoken and the data files read (data/772,
-// data/800). Forced, the dialog has no version button.
+// The login dialog's client version (Patella-Plus): 740, 772, 800 or 860, the protocol spoken and the data files read
+// (data/740, data/772, data/800, data/860). Forced, the dialog has no version button.
 inline constexpr std::optional<int> OptionClientVersion = optional; // (772)
+// Mods (Patella-Plus): small programs in the folder mods beside Patella.ini, which the player switches on one by one on the
+// Mods page. Forced false, the client has no mods and no such page. true is the same as optional: the player can always
+// leave every mod off, and there is no key for it in Patella.ini.
+inline constexpr std::optional<bool> OptionMods = optional;
+// The Mods page's "Developer mode" (Patella-Plus), for people who write mods: a mod starts again by itself when one of its
+// files changes.
+inline constexpr std::optional<bool> OptionModDeveloper = optional; // (false)
 
 } // namespace patella::buildconfig

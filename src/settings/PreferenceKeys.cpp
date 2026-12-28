@@ -85,13 +85,13 @@ std::string Numbers(const std::vector<int> &List)
 	return Result;
 }
 
-std::string Texts(const std::vector<std::string> &List)
+std::string Texts(const std::vector<std::string> &List, TEncoding Encoding = TEncoding::Utf8)
 {
 	std::string Result;
 	for (const std::string &Text : List) {
 		if (!Result.empty())
 			Result += ',';
-		Result += QuoteText(Text);
+		Result += QuoteText(Text, Encoding);
 	}
 	return Result;
 }
@@ -221,6 +221,25 @@ private:
 	std::vector<std::string> &Problems;
 	TEncoding Encoding;
 };
+
+// Patella-Plus: the entries of the file's Mods, in UTF-8; nothing for a value that is not a list of them. TEncoding::Cp1252
+// here and in ModsValue: the texts' bytes as they are, which the client's own encoding would lose.
+std::optional<std::vector<std::string>> ModsOf(std::string_view Value, TEncoding Encoding)
+{
+	const std::string Utf8 = Encoding == TEncoding::Cp1252 ? patella::text::Cp1252ToUtf8(Value) : std::string(Value);
+	if (Utf8.size() > MaxModsLength)
+		return std::nullopt;
+	std::optional<std::vector<TField>> Fields = ParseFields(Utf8, TEncoding::Cp1252);
+	if (!Fields)
+		return std::nullopt;
+	std::vector<std::string> Mods;
+	for (TField &Field : *Fields) {
+		if (Field.Kind != TKind::Text)
+			return std::nullopt;
+		Mods.push_back(std::move(Field.Text));
+	}
+	return Mods;
+}
 
 // The bytes Windows-1252 leaves undefined: the C1 controls of their value (types/Cp1252.h), escaped as the C0 ones.
 bool Undefined(unsigned char Byte)
@@ -355,6 +374,15 @@ std::optional<std::vector<TField>> ParseFields(std::string_view Value, TEncoding
 	}
 }
 
+std::optional<std::string> ModsValue(const std::vector<std::string> &Mods)
+{
+	const auto HasNul = [](const std::string &Mod) { return Mod.find('\0') != std::string::npos; };
+	std::string Value = Texts(Mods, TEncoding::Cp1252);
+	if (Value.size() > MaxModsLength || std::any_of(Mods.begin(), Mods.end(), HasNul))
+		return std::nullopt;
+	return Value;
+}
+
 bool HasPreferences(const TSettingsFile &File)
 {
 	return File.Get(PreferencesVersionKey).has_value();
@@ -465,9 +493,18 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	Put(File, "RememberLogin", YesNo(Values.RememberLogin));
 	if (Values.RememberLogin) {
 		Put(File, "LoginAccount", Number(Values.LoginAccount));
+		if (Values.LoginAccountName.empty()) {
+			File.Remove("LoginAccountName");
+			File.Remove("LoginNamePassword");
+		} else {
+			Put(File, "LoginAccountName", QuoteText(Values.LoginAccountName));
+			Put(File, "LoginNamePassword", QuoteText(Values.LoginNamePassword));
+		}
 		Put(File, "LoginPassword", QuoteText(Values.LoginPassword));
 	} else {
 		File.Remove("LoginAccount");
+		File.Remove("LoginAccountName");
+		File.Remove("LoginNamePassword");
 		File.Remove("LoginPassword");
 	}
 	Put(File, "WalkFrameTime", Number(Values.WalkFrameTime));
@@ -485,12 +522,26 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	Put(File, "White", Texts(Values.White));
 	Put(File, "Ignore", Texts(Values.Ignore));
 	Put(File, "KnownHints", Numbers(Values.KnownHints));
+	Put(File, "KnownTutorialHints", Numbers(Values.KnownTutorialHints)); // Patella-Plus: 8.60's
 	Put(File, "ShowNewHints", YesNo(Values.ShowNewHints));
 	Put(File, "LevelBar", YesNo(Values.LevelBar));
 	Put(File, "MagLevelBar", YesNo(Values.MagLevelBar));
 	Put(File, "StaminaBar", YesNo(Values.StaminaBar));
+	Put(File, "ExperienceBar", YesNo(Values.ExperienceBar)); // Patella-Plus: 8.60
 	Put(File, "LevelsInConsole", YesNo(Values.LevelsInConsole));
 	Put(File, "AmbientLight", Number(Values.AmbientLight));
+	Put(File, "SortOrderBuy", Number(Values.SortOrderBuy)); // Patella-Plus: 8.60
+	Put(File, "SortOrderSell", Number(Values.SortOrderSell));
+	Put(File, "BuyWithBackpacks", YesNo(Values.BuyWithBackpacks));
+	Put(File, "IgnoreCapacity", YesNo(Values.IgnoreCapacity));
+	Put(File, "SellEquipped", YesNo(Values.SellEquipped));
+	// Patella-Plus: a list that did not change keeps its line as the player wrote it, a damaged one too.
+	const std::optional<std::string> OldMods = File.Get("Mods");
+	if (ModsOf(OldMods.value_or(""), TEncoding::Utf8).value_or(std::vector<std::string>()) != Values.Mods) {
+		if (const std::optional<std::string> Mods = ModsValue(Values.Mods))
+			Put(File, "Mods", *Mods);
+	}
+	Put(File, "ModDeveloper", YesNo(Values.ModDeveloper));
 	std::vector<int> Skills;
 	for (int i = 0; i < PreferenceSkills; i++) {
 		if (Values.SkillBars[static_cast<size_t>(i)])
@@ -587,6 +638,10 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 	Read.Flag("WasdWalking", Values.WasdWalking);
 	Read.Flag("RememberLogin", Values.RememberLogin);
 	Read.Number("LoginAccount", Values.LoginAccount);
+	if (const auto Fields = Read.Fields("LoginAccountName", "t"))
+		Values.LoginAccountName = (*Fields)[0].Text;
+	if (const auto Fields = Read.Fields("LoginNamePassword", "t"))
+		Values.LoginNamePassword = (*Fields)[0].Text;
 	if (const auto Fields = Read.Fields("LoginPassword", "t"))
 		Values.LoginPassword = (*Fields)[0].Text;
 	Read.Number("WalkFrameTime", Values.WalkFrameTime);
@@ -606,12 +661,26 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 	Read.TextList("White", Values.White);
 	Read.TextList("Ignore", Values.Ignore);
 	Read.NumberList("KnownHints", Values.KnownHints);
+	Read.NumberList("KnownTutorialHints", Values.KnownTutorialHints); // Patella-Plus: 8.60's
 	Read.Flag("ShowNewHints", Values.ShowNewHints);
 	Read.Flag("LevelBar", Values.LevelBar);
 	Read.Flag("MagLevelBar", Values.MagLevelBar);
 	Read.Flag("StaminaBar", Values.StaminaBar);
+	Read.Flag("ExperienceBar", Values.ExperienceBar); // Patella-Plus: 8.60
 	Read.Flag("LevelsInConsole", Values.LevelsInConsole);
 	Read.Number("AmbientLight", Values.AmbientLight);
+	Read.Number("SortOrderBuy", Values.SortOrderBuy); // Patella-Plus: 8.60
+	Read.Number("SortOrderSell", Values.SortOrderSell);
+	Read.Flag("BuyWithBackpacks", Values.BuyWithBackpacks);
+	Read.Flag("IgnoreCapacity", Values.IgnoreCapacity);
+	Read.Flag("SellEquipped", Values.SellEquipped);
+	if (const std::optional<std::string> Line = File.Get("Mods")) { // Patella-Plus
+		if (std::optional<std::vector<std::string>> Mods = ModsOf(*Line, EncodingOf(File)))
+			Values.Mods = std::move(*Mods);
+		else
+			Read.Problem("Mods: not a list of quoted texts of at most " + std::to_string(MaxModsLength) + " bytes; no mod is on, and the line stays until one is switched on");
+	}
+	Read.Flag("ModDeveloper", Values.ModDeveloper);
 	if (const auto Fields = Read.Fields("SkillBars", "*n")) {
 		std::array<bool, PreferenceSkills> Bars{};
 		bool Valid = true;

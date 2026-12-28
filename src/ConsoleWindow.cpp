@@ -14,6 +14,7 @@
 #include "Creatures.h"
 #include "DialogElements.h"
 #include "Help.h"
+#include "ModFrames.h"
 #include "Preferences.h"
 #include "Skins.h"
 #include "Status.h"
@@ -741,7 +742,9 @@ void TTab::OnClose()
 		PATELLA_ASSERT(PlayerName!=nullptr);
 		Communication().SendCloseRuleViolation(PlayerName);
 	} else if (!TextBuffer->IsPrivateChannel()) {
-		if (TextBuffer->GetChannelID() != -1)
+		if (TextBuffer->GetChannelID() == TALK_NPC_CHANNEL)
+			Communication().SendCloseNpcChannel(); // Patella-Plus: 8.60's NPCs tab (Tibia.exe 8.60 FUN_0041edb0)
+		else if (TextBuffer->GetChannelID() != -1)
 			Communication().SendLeaveChannel(TextBuffer->GetChannelID());
 	} else if (!TextBuffer->IsSelected() || TextBuffer->IsLocked()) {
 		if (TextBuffer->CanWrite())
@@ -1082,7 +1085,9 @@ void TTabBar::StoreOpenChannels()
 			TComponent *Next = Child->GetNext();
 			TTalkBuffer *TextBuffer = (static_cast<TTab *>(Child))->TextBuffer;
 			Child = Next;
-			if (TextBuffer != nullptr && TextBuffer->GetChannelID() != -1 && !TextBuffer->IsPrivateChannel())
+			// Patella-Plus: 8.60's NPCs tab is the client's own, not a channel to join again.
+			if (TextBuffer != nullptr && TextBuffer->GetChannelID() != -1 && TextBuffer->GetChannelID() != TALK_NPC_CHANNEL
+				&& !TextBuffer->IsPrivateChannel())
 				Preferences().AddOpenChannel(TextBuffer->GetChannelID());
 		}
 	}
@@ -1291,6 +1296,27 @@ void TConsoleWindow::SetSize(int Width, int Height)
 	Arrange();
 }
 
+namespace {
+// Patella-Plus: an arrow button's skins after the hidden tabs it brings back (Hidden): Up and Down while none has
+// unread text, Unread while one has, Flashing while one of those still flashes (Tibia.exe 8.60 FUN_0041b030).
+void ShowHiddenTabs(TSkinButton *Button, TWindow *Hidden, int Up, int Down, int Unread, int Flashing)
+{
+	bool AnyUnread = false;
+	bool AnyFlashing = false;
+	for (TComponent *Child = Hidden->GetFirstChild(); Child != nullptr; Child = Child->GetNext()) {
+		const TTab *Tab = static_cast<const TTab *>(Child);
+		AnyUnread = AnyUnread || Tab->Unread;
+		AnyFlashing = AnyFlashing || (Tab->Unread && Interaction().GetActionNumber() < Tab->BlinkEnd);
+	}
+	if (!AnyUnread)
+		Button->SetSkins(Up, Down);
+	else if (!AnyFlashing)
+		Button->SetSkins(Unread, Unread);
+	else
+		Button->SetSkins(Flashing, Flashing);
+}
+} // namespace
+
 // Talk.cpp's changes rearrange the tabs and the text; the ignore button's
 // skin shows the talk throttle; the buttons follow the tab bar's changes.
 void TConsoleWindow::Draw(int Surface, int x, int y)
@@ -1305,6 +1331,16 @@ void TConsoleWindow::Draw(int Surface, int x, int y)
 		Input->SetDisabled(!TextBuffer->CanWrite());
 	}
 	IgnoreButton->SetSkins(Talk().IsThrottled() ? SKIN_IGNORE_BUTTON_UP_THROTTLED : SKIN_IGNORE_BUTTON_UP, SKIN_IGNORE_BUTTON_DOWN);
+	// Patella-Plus: 8.60's arrow buttons show the tabs they bring back: unread while one of them has unread text,
+	// flashing while one of those flashes (Tibia.exe 8.60 FUN_00427520, FUN_004216a0, FUN_00421870, FUN_0041b030).
+	if (patella::HasSkins860(Preferences().GetClientVersion())) {
+		if (IsChild(MoveRightButton))
+			ShowHiddenTabs(MoveRightButton, TabBar->LeftTabs.get(), SKIN_TABS_RIGHT_BUTTON_UP, SKIN_TABS_RIGHT_BUTTON_DOWN,
+				SKIN_TABS_RIGHT_BUTTON_UNREAD, SKIN_TABS_RIGHT_BUTTON_FLASHING);
+		if (IsChild(MoveLeftButton))
+			ShowHiddenTabs(MoveLeftButton, TabBar->RightTabs.get(), SKIN_TABS_LEFT_BUTTON_UP, SKIN_TABS_LEFT_BUTTON_DOWN,
+				SKIN_TABS_LEFT_BUTTON_UNREAD, SKIN_TABS_LEFT_BUTTON_FLASHING);
+	}
 	const bool Changed = TabBar->Changed;
 	TabBar->Changed = false;
 	if (Changed)
@@ -1577,13 +1613,13 @@ void TConsoleWindow::HandleEvent(int Event)
 }
 
 // Activates the edit line, never in a channel the player may not write in
-// nor (Patella-Plus) while WASD walks; it is not deactivated while a context
+// nor (Patella-Plus) while WASD walks or a mod's page has the keyboard; it is not deactivated while a context
 // menu is open (action state 11).
 void TConsoleWindow::SetActive(bool Active) const
 {
 	TTalkBuffer *TextBuffer = CurrentConsole->GetTextBuffer();
 	PATELLA_ASSERT(TextBuffer!=nullptr);
-	if (!TextBuffer->CanWrite() || WasdButton->State)
+	if (!TextBuffer->CanWrite() || WasdButton->State || patella::HasPageText())
 		Active = false;
 	PATELLA_ASSERT(Input!=nullptr);
 	if (!Active && Interaction().GetActionState() == ACTIONSTATE_CONTEXT_MENU)
@@ -1706,8 +1742,12 @@ void TConsoleWindow::AddChannel(TTalkBuffer *TextBuffer, const char *Caption)
 	if (NewTab == nullptr) {
 		NewTab = new TTab(Caption, TextBuffer, TCallback(this, EVENT_SHOW_CHANNEL));
 		TabBar->AppendChild(NewTab);
-		if (TextBuffer->GetChannelID() == 7) {
-			Talk().AddTextBufferLine(TextBuffer, 0, TextHelpChannelWelcome, TALK_ADMIN_MESSAGE, nullptr, 0);
+		// Patella-Plus: the help channel is the version's tutor channel, 8.60 writes its welcome as an event message
+		// (Tibia.exe 8.60 FUN_004282c0: channel 9, mode 0x17).
+		if (TextBuffer->GetChannelID() == patella::TutorChannel(Preferences().GetClientVersion())) {
+			Talk().AddTextBufferLine(TextBuffer, 0, TextHelpChannelWelcome,
+				patella::UsesTalkModes860(Preferences().GetClientVersion()) ? TALK_EVENT_STATUS_MESSAGE : TALK_ADMIN_MESSAGE,
+				nullptr, 0);
 			TextBuffer->Close();
 		}
 		PATELLA_ASSERT(NewTab!=nullptr);
@@ -1720,6 +1760,27 @@ void TConsoleWindow::AddChannel(TTalkBuffer *TextBuffer, const char *Caption)
 	} else if (CurrentTab != nullptr) {
 		NewTab->SetActive(false);
 	}
+}
+
+// Patella-Plus, not in the original: a line of the mods, in a tab of their own that opens with the first line and never
+// becomes current by itself. Once the player has closed it, only an error opens it again in this game.
+bool TConsoleWindow::AddModsLine(const char *Text, bool IsError)
+{
+	TTalkBuffer *TextBuffer = Talk().GetTextBuffer(TALK_MODS, nullptr, -1);
+	if (TextBuffer == nullptr) {
+		if (ModsTabMade && !IsError)
+			return false;
+		TextBuffer = Talk().CreateTextBuffer(TALK_MODS, TALK_MODS, nullptr, -1);
+		PATELLA_ASSERT(TextBuffer!=nullptr);
+		TextBuffer->Closed = false;
+		TextBuffer->SendTalkMode = TALK_SAY; // what the player writes there
+		TTab *NewTab = new TTab("Mods", TextBuffer, TCallback(this, EVENT_SHOW_CHANNEL));
+		TabBar->AppendChild(NewTab);
+		NewTab->SetActive(false);
+		ModsTabMade = true;
+	}
+	Talk().AddTextBufferLine(TextBuffer, 0, Text, IsError ? TALK_ADMIN_MESSAGE : TALK_EVENT_STATUS_MESSAGE, nullptr, 0);
+	return true;
 }
 
 // Closes the current tab (never the default one): its buffer is locked, the
@@ -1822,7 +1883,9 @@ void TConsoleWindow::SendInput()
 	char *Text;
 	char MessageSeparator;
 	ParseInput(&Text, &Addressee, &TalkMode, &MessageSeparator);
-	if (ChannelID == -1 && (TalkMode == TALK_GAMEMASTER_CHANNELCALL || TalkMode == TALK_ANONYMOUS_CHANNELCALL)) {
+	// Patella-Plus: nor is 8.60's NPCs tab (Tibia.exe 8.60 FUN_00428d00).
+	if ((ChannelID == -1 || ChannelID == TALK_NPC_CHANNEL)
+		&& (TalkMode == TALK_GAMEMASTER_CHANNELCALL || TalkMode == TALK_ANONYMOUS_CHANNELCALL)) {
 		Talk().SetStatusMessage("This is not a chat channel.", false);
 		Text = nullptr;
 	}
@@ -1871,6 +1934,12 @@ void TConsoleWindow::SendInput()
 			Communication().SendTalk(TALK_PLAYER_ANSWER, Text);
 			Talk().AddChannelNotice(Creatures().GetCreature(PlayerState().GetID())->Name, Text,
 				TALK_GAMEMASTER_ANSWER, "", -1);
+			break;
+		case TALK_NPC_TO: // Patella-Plus: 8.60's NPCs tab, the own line noted there, then sent (FUN_00428d00)
+			PATELLA_ASSERT_VALUES(Creatures().GetCreature(PlayerState().GetID()), PlayerState().GetID());
+			Talk().AddChannelNotice(Creatures().GetCreature(PlayerState().GetID())->Name, Text, TALK_NPC_TO, nullptr,
+				ChannelID);
+			Communication().SendTalk(TALK_NPC_TO, Text);
 			break;
 		default:
 			TERROR1("unknown talk mode", TalkMode);
@@ -1967,9 +2036,7 @@ void TConsoleWindow::ParseInput(char **Text, char **Addressee, int *TalkMode, ch
 			*TalkMode = TALK_GAMEMASTER_MESSAGE;
 		}
 	}
-	if (strstr(Line + i, Session().GetAccountNumberString()) != nullptr
-		|| (strstr(Line + i, Session().GetAccountPassword()) != nullptr
-			&& strlen(Session().GetAccountPassword()) != 0)) {
+	if (Session().HoldsAccountData(Line + i)) {
 		*Text = nullptr;
 		*Addressee = nullptr;
 		*TalkMode = TALK_NONE;
@@ -1978,6 +2045,9 @@ void TConsoleWindow::ParseInput(char **Text, char **Addressee, int *TalkMode, ch
 			0);
 		return;
 	}
+	// Patella-Plus: 8.60 masks the links of the text it sends (Tibia.exe 8.60 FUN_004244a0: FUN_00520ff0).
+	if (patella::HasLinkMasking(Preferences().GetClientVersion()))
+		Interaction().MaskLinks(Line + i);
 	while (IsSpace(Line[i]))
 		i++;
 	if (Line[i] != 0)
@@ -2007,7 +2077,7 @@ bool TConsoleWindow::SaveChannel() const
 	TextBuffer->Write(File);
 	File.Close();
 	TFixedString<100> Message;
-	if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800)
+	if (patella::UsesInterface800(Preferences().GetClientVersion()))
 		Message.Format("Channel appended to '{}'.", FileName); // Patella-Plus: 8.00's
 	else
 		Message.Format("Channel appended to {}", FileName);
@@ -2022,29 +2092,35 @@ bool TConsoleWindow::SaveChannel() const
 namespace {
 bool UseHotkeyObject(int Number)
 {
-	if (Preferences().GetClientVersion() != patella::CLIENT_VERSION_800)
+	if (!patella::HasObjectHotkeys(Preferences().GetClientVersion()))
 		return false;
 	int Type, Data, UseMode;
 	Preferences().GetHotkeyObject(Number, &Type, &Data, &UseMode);
 	if (Type == 0 || !ObjectTypes().IsObjectType(Type)) // none, or not in this Tibia.dat (Patella.ini's)
 		return false;
+	patella::UseObjectWithoutPlace(Type, Data, UseMode);
+	return true;
+}
+} // namespace
+
+// Patella-Plus: the use itself, for the mods too. Type is one of Tibia.dat's.
+void patella::UseObjectWithoutPlace(int Type, int Data, int UseMode)
+{
 	if (!ObjectTypes().GetObjectFlag(Type, MULTIUSE)) {
 		Communication().SendUseObject(POSITION_NOT_ON_MAP, 0, 0, Type, Data, 0);
-		return true;
+		return;
 	}
 	if (UseMode == patella::HOTKEY_USE_TARGET && Creatures().GetAttackID() != 0) {
 		Communication().SendUseObjectOnCreature(POSITION_NOT_ON_MAP, 0, 0, Type, Data, Creatures().GetAttackID());
-		return true;
+		return;
 	}
 	if (UseMode == patella::HOTKEY_USE_YOURSELF) {
 		Communication().SendUseObjectOnCreature(POSITION_NOT_ON_MAP, 0, 0, Type, Data, PlayerState().GetID());
-		return true;
+		return;
 	}
 	TObject Obj;
 	Obj.Type = Type;
 	Obj.Data = Data;
 	Interaction().SetUseObject(Obj, 0, POSITION_NOT_ON_MAP, 0, 0); // index 0, as 8.00's
 	Interaction().AddMessage(MESSAGE_USE_WITH, 0, 0);
-	return true;
 }
-} // namespace

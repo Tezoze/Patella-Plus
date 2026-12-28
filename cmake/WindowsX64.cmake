@@ -62,6 +62,12 @@ file(GLOB patella_cpp_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/*.cpp
 list(SORT patella_cpp_sources CASE INSENSITIVE)
 file(GLOB patella_c_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/Extern/regexp/*.c")
 list(SORT patella_c_sources CASE INSENSITIVE)
+# The mods' sources; the glob above takes only src/*.cpp. They are the only code that includes a Luau header.
+file(GLOB patella_mods_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/mods/*.cpp")
+list(SORT patella_mods_sources CASE INSENSITIVE)
+# The pages of the mods' windows, the only code that includes an RmlUi header.
+file(GLOB patella_ui_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/ui/*.cpp")
+list(SORT patella_ui_sources CASE INSENSITIVE)
 set(patella_rc "${PROJECT_SOURCE_DIR}/src/res/Patella.rc")
 set_source_files_properties("${patella_rc}" PROPERTIES OBJECT_DEPENDS
 	"${PATELLA_RES_DIR}/resources.tsv;${PATELLA_BUILD_CONFIG_GENERATED}/ClientName.rc.h")
@@ -77,6 +83,8 @@ include("${PROJECT_SOURCE_DIR}/cmake/Vulkan.cmake")
 # SDL3 (cmake/Sdl3.cmake): the window and the event loop of src/SdlFrame.cpp. Patella.exe's Platform() has the SDL3
 # window's input (src/platform/Win32Platform.cpp) and its clipboard and desktop (src/platform/SdlPlatform.cpp).
 include("${PROJECT_SOURCE_DIR}/cmake/Sdl3.cmake")
+include("${PROJECT_SOURCE_DIR}/cmake/Luau.cmake")
+include("${PROJECT_SOURCE_DIR}/cmake/RmlUi.cmake")
 # The platform's Win32 implementations (src/platform: the clock, the files, the network; Patella.exe's Platform())
 # are compiled with them.
 # The engine's window system (src/vulkan/WindowSystem.h): SDL3's (SDL_Vulkan_CreateSurface).
@@ -92,6 +100,8 @@ set(patella_vulkan_client_sources "${PROJECT_SOURCE_DIR}/src/vulkan/SurfaceVulka
 	"${PROJECT_SOURCE_DIR}/src/platform/PortableSocket.cpp" "${PROJECT_SOURCE_DIR}/src/platform/NetworkWin32.cpp"
 	# Where the data files and Patella.ini are (settings::ChooseLocations' inputs from the process).
 	"${PROJECT_SOURCE_DIR}/src/platform/DataLocationWin32.cpp"
+	# 8.60's system information in its login packet (SendLogin).
+	"${PROJECT_SOURCE_DIR}/src/platform/SystemInformation.cpp" "${PROJECT_SOURCE_DIR}/src/platform/SystemInformationWin32.cpp"
 	# The process's entry, WinMain.
 	"${PROJECT_SOURCE_DIR}/src/platform/EntryWin32.cpp")
 
@@ -120,13 +130,14 @@ function(patella_client_compile_settings target)
 endfunction()
 
 function(patella_client target)
-	add_executable(${target} WIN32 ${patella_cpp_sources} ${patella_c_sources} "${patella_rc}"
-		${patella_vulkan_client_sources} ${ARGN})
+	add_executable(${target} WIN32 ${patella_cpp_sources} ${patella_c_sources} ${patella_mods_sources} ${patella_ui_sources}
+		"${patella_rc}" ${patella_vulkan_client_sources} ${ARGN})
 	# <ClientName>.exe (cmake/BuildConfig.cmake): Patella.exe unless a developer named it.
 	set_target_properties(${target} PROPERTIES OUTPUT_NAME "${PATELLA_CLIENT_NAME}")
 	patella_client_compile_settings(${target})
 	target_link_libraries(${target} PRIVATE
-		winmm kernel32 user32 gdi32 advapi32 shell32 comctl32 ws2_32 SDL3::SDL3-static)
+		winmm kernel32 user32 gdi32 advapi32 shell32 comctl32 ws2_32 SDL3::SDL3-static
+		Luau.Compiler Luau.VM RmlUi::Core)
 	target_link_options(${target} PRIVATE
 		/MANIFEST:NO /DEBUG
 		$<$<CONFIG:Release>:/INCREMENTAL:NO /OPT:REF /OPT:ICF>)

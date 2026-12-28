@@ -3,6 +3,7 @@
 // see GUI.h.
 
 #include "GUI.h"
+#include "ClientVersion.h"
 #include "Skins.h"
 #include "sysinc.h"
 #include "Help.h"
@@ -234,6 +235,20 @@ void DrawSkinClipped(int Surface, int x, int y, int width, int height, int skin,
 }
 
 // --- Skin properties ------------------------------------------------------
+
+// Patella-Plus, not in the original: the values of the inventory that depend on the client version, called after
+// InitSkinProperties, which sets 7.72's, and when the login dialog changes the version. 7.40's (Tibia.exe 7.40
+// FUN_00434500): the states are where 7.72 has the soul points, and without 7.72's row of states below the slots both
+// windows are 15 lower.
+void SetInventoryLayout(int Version)
+{
+	const bool Box = patella::HasStatesBox(Version);
+	SkinProperties().InventoryWindowHeight = Box ? 155 : 170;
+	SkinProperties().InventoryView.Height = Box ? 148 : 163;
+	SkinProperties().InventoryView.States = Box ? TRect(0, 124, 34, 21) : TRect(0, 147, 108, 13);
+	SkinProperties().SmallInventoryWindowHeight = Box ? 49 : 64;
+	SkinProperties().SmallInventoryStates = Box ? TRect(21, 24, 32, 21) : TRect(22, 48, 94, 13);
+}
 
 // Called by InitControl after TSkins::Init.
 void InitSkinProperties()
@@ -523,6 +538,11 @@ void InitSkinProperties()
 	SkinProperties().PlayerStates.SmallRow.height = 9;
 	SkinProperties().PlayerStates.NumberOfIcons = 9;
 	SkinProperties().PlayerStates.IconDistance = 10;
+	SkinProperties().PlayerStates.Box.x = 1; // Patella-Plus: 7.40's
+	SkinProperties().PlayerStates.Box.y = 1;
+	SkinProperties().PlayerStates.Box.width = 32;
+	SkinProperties().PlayerStates.Box.height = 19;
+	SkinProperties().PlayerStates.BoxIconDistance = 9;
 	SkinProperties().ObjectCountFont.FontNumber = FONT_BORDERED;
 	SkinProperties().ObjectCountFont.Color.R = 192;
 	SkinProperties().ObjectCountFont.Color.G = 192;
@@ -1366,6 +1386,19 @@ void InitSkinProperties()
 	SkinProperties().EditMarkDialogTypeButtons[12].y = 81;
 	SkinProperties().EditMarkDialogTypeButtons[13].x = 120;
 	SkinProperties().EditMarkDialogTypeButtons[13].y = 81;
+	// Patella-Plus: 8.60's buttons of the marks 14-19 (Tibia.exe 8.60 FUN_004b9ef0), shown in 8.60 only.
+	SkinProperties().EditMarkDialogTypeButtons[14].x = 140;
+	SkinProperties().EditMarkDialogTypeButtons[14].y = 61;
+	SkinProperties().EditMarkDialogTypeButtons[15].x = 140;
+	SkinProperties().EditMarkDialogTypeButtons[15].y = 81;
+	SkinProperties().EditMarkDialogTypeButtons[16].x = 160;
+	SkinProperties().EditMarkDialogTypeButtons[16].y = 61;
+	SkinProperties().EditMarkDialogTypeButtons[17].x = 160;
+	SkinProperties().EditMarkDialogTypeButtons[17].y = 81;
+	SkinProperties().EditMarkDialogTypeButtons[18].x = 180;
+	SkinProperties().EditMarkDialogTypeButtons[18].y = 61;
+	SkinProperties().EditMarkDialogTypeButtons[19].x = 180;
+	SkinProperties().EditMarkDialogTypeButtons[19].y = 81;
 	SkinProperties().OptionsDialog.Width = 250;
 	SkinProperties().OptionsDialog.Height = 202;
 	SkinProperties().OptionsDialog.GeneralButton.x = 0;
@@ -2188,6 +2221,12 @@ bool patella::TGUI::CheckHotkey(int Key)
 	const TCallback Callback = Hotkey->second;
 	Callback.Send();
 	return true;
+}
+
+// Patella-Plus, not in the original.
+bool patella::TGUI::HasHotkey(int Key) const
+{
+	return Hotkeys.contains(Key);
 }
 
 // NOLINTEND(cppcoreguidelines-owning-memory)

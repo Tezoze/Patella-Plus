@@ -1,0 +1,630 @@
+// ClientWindows.cpp: see ClientWindows.h. Here is also what the pages take from the client: its pictures and its clipboard.
+//
+// A page ends only when the host asks for it: a frame that the player closes, or that must make room, leaves its page behind
+// until the next TakeEvents. So nothing is ended while it draws or gets the mouse.
+
+#include "mods/ClientWindows.h"
+
+#include "Creatures.h"
+#include "DialogWindow.h"
+#include "GUI.h"
+#include "MainWindow.h"
+#include "MapWindow.h"
+#include "ModFrames.h"
+#include "Objects.h"
+#include "Preferences.h"
+#include "Skins.h"
+#include "Status.h"
+#include "Utils.h"
+#include "graphics.h"
+#include "mods/WindowPlaces.h"
+#include "sysinc.h"
+#include "types/Cp1252.h"
+#include "ui/Page.h"
+
+#include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL_surface.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <format>
+#include <iterator>
+#include <list>
+#include <map>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace patella::mods {
+
+namespace {
+
+constexpr double SavePlacesMs = 5000;
+constexpr int MaxContentHeight = 200; // of a window whose mod doesn't say how high it is
+constexpr int DialogWidth = 300;      // of a dialog's page, where its mod doesn't say it
+constexpr int PictureOfSkins = 4;
+
+// ---- The client's pictures ----
+
+struct TSurfaceEnd {
+	void operator()(SDL_Surface *Surface) const { SDL_DestroySurface(Surface); }
+};
+using TSurfacePointer = std::unique_ptr<SDL_Surface, TSurfaceEnd>;
+
+ui::TArea AreaOf(int Skin)
+{
+	const TSkin &Its = ::Skins()[Skin];
+	return {Its.x, Its.y, Its.width, Its.height};
+}
+
+// Nine parts of one picture, whose edges are Edge wide.
+ui::TSkinParts Cut(const ui::TArea &Its, int Edge)
+{
+	ui::TSkinParts Parts;
+	const std::array Lefts{Its.x, Its.x + Edge, Its.x + Its.Width - Edge}, Widths{Edge, Its.Width - 2 * Edge, Edge};
+	const std::array Tops{Its.y, Its.y + Edge, Its.y + Its.Height - Edge}, Heights{Edge, Its.Height - 2 * Edge, Edge};
+	for (std::size_t Row = 0; Row < 3; ++Row)
+		for (std::size_t Column = 0; Column < 3; ++Column) Parts.Areas[Row * 3 + Column] = {Lefts[Column], Tops[Row], Widths[Column], Heights[Row]};
+	return Parts;
+}
+
+ui::TSkinParts SkinFrame(int TopLeft, int Top, int TopRight, int Left, int Middle, int Right, int BottomLeft, int Bottom, int BottomRight)
+{
+	ui::TSkinParts Parts;
+	const std::array Its{TopLeft, Top, TopRight, Left, Middle, Right, BottomLeft, Bottom, BottomRight};
+	std::ranges::transform(Its, Parts.Areas.begin(), AreaOf); // SKIN_NONE is 0 wide
+	return Parts;
+}
+
+ui::TSkinParts Alone(int Skin) { return SkinFrame(SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_NONE, Skin, SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_NONE); }
+
+std::uint32_t OutfitColor(int Color)
+{
+	int R = 0, G = 0, B = 0;
+	GetOutfitColor((std::max)(Color, 0), &R, &G, &B);
+	return static_cast<std::uint32_t>(R & 255) << 16 | static_cast<std::uint32_t>(G & 255) << 8 | static_cast<std::uint32_t>(B & 255);
+}
+
+// As TGraphics::DrawObject.
+bool ReadItem(int Id, int Count, ui::TThing &Out)
+{
+	const TObjectTypes &Types = ::ObjectTypes();
+	if (Id <= CREATURE || !Types.IsObjectType(Id)) return false;
+	TObject Object{Id, std::clamp(Count, 0, 255), 0};
+	int PatternX = 1, PatternY = 1;
+	const bool IsPile = Types.GetObjectFlag(Id, CUMULATIVE);
+	if (IsPile) Types.GetCumulativePattern(Object, &PatternX, &PatternY);
+	if (Types.GetObjectFlag(Id, LIQUIDPOOL) || Types.GetObjectFlag(Id, LIQUIDCONTAINER)) Types.GetLiquidPattern(Object, &PatternX, &PatternY);
+	const int Phases = Types.GetObjectPhases(Id);
+	Out.ExactSize = Types.GetObjectExactSize(Id);
+	if (Phases <= 0 || Out.ExactSize <= 0) return false;
+	const int Phase = ::Interaction().GetActionNumber() / 5 % Phases + 1;
+	for (int Layer = 1; Layer <= Types.GetObjectLayers(Id); ++Layer)
+		for (int Column = 1; Column <= Types.GetObjectWidth(Id); ++Column)
+			for (int Row = 1; Row <= Types.GetObjectHeight(Id); ++Row)
+				if (const int Sprite = Types.GetObjectSpriteNumber(Id, Column, Row, Layer, PatternX, PatternY, 1, Phase); Sprite != 0) Out.Parts.push_back({Sprite, 0, Column, Row});
+	if (Object.Data > 1 && (IsPile || Types.GetObjectCharges(Id))) {
+		Out.Count = std::to_string(Object.Data);
+		Out.CountAtTop = !IsPile;
+	}
+	return true;
+}
+
+// As TGraphics::DrawOutfit.
+bool ReadOutfit(const ui::TOutfit &Outfit, ui::TThing &Out)
+{
+	const TObjectTypes &Types = ::ObjectTypes();
+	Out.ExactSize = Types.GetOutfitExactSize(Outfit.Type); // it throws where there is none
+	if (Outfit.Type <= 0 || Out.ExactSize <= 0) return false;
+	Out.Colors = {OutfitColor(Outfit.Head), OutfitColor(Outfit.Body), OutfitColor(Outfit.Legs), OutfitColor(Outfit.Feet)};
+	const bool HasMask = Types.GetOutfitLayers(Outfit.Type) == 2;
+	for (int Pattern = 1; Pattern <= Types.GetOutfitPatternHeight(Outfit.Type); ++Pattern) {
+		if (Pattern > 1 && (Outfit.Addons & (1 << (Pattern - 2))) == 0) continue;
+		for (int Column = 1; Column <= Types.GetOutfitWidth(Outfit.Type); ++Column)
+			for (int Row = 1; Row <= Types.GetOutfitHeight(Outfit.Type); ++Row) {
+				const auto Sprite = [&](int Layer) { return Types.GetOutfitSpriteNumber(Outfit.Type, Column, Row, Layer, DIRECTION_SOUTH, 1, Pattern); };
+				if (const int Its = Sprite(1); Its != 0) Out.Parts.push_back({Its, HasMask ? Sprite(2) : 0, Column, Row});
+			}
+	}
+	return true;
+}
+
+bool ReadPng(std::string_view Bytes, ui::TPixels &Out)
+{
+	const TSurfacePointer File(SDL_LoadPNG_IO(SDL_IOFromConstMem(Bytes.data(), Bytes.size()), true));
+	if (File == nullptr || File->w <= 0 || File->h <= 0 || File->w > ui::MaxPictureSize || File->h > ui::MaxPictureSize) return false;
+	const TSurfacePointer Its(SDL_ConvertSurface(File.get(), SDL_PIXELFORMAT_ARGB8888));
+	if (Its == nullptr || !SDL_PremultiplySurfaceAlpha(Its.get(), false)) return false;
+	Out.Width = Its->w;
+	Out.Height = Its->h;
+	const auto Width = static_cast<std::size_t>(Its->w);
+	Out.Colors.resize(Width * static_cast<std::size_t>(Its->h));
+	for (std::size_t Row = 0; Row < static_cast<std::size_t>(Its->h); ++Row)
+		std::memcpy(&Out.Colors[Row * Width], static_cast<const std::byte *>(Its->pixels) + Row * static_cast<std::size_t>(Its->pitch), Width * sizeof(std::uint32_t));
+	return true;
+}
+
+// The client's functions throw for what is not in its files.
+template <typename TJob> bool Try(TJob Job)
+{
+	try {
+		return Job();
+	} catch (...) {
+		return false;
+	}
+}
+
+class TClientPictures final : public ui::IPictures {
+public:
+	unsigned Generation() override { return ::Graphics().GetFileGeneration(); }
+	std::uint64_t Frame() override { return ::GUI().Frames; }
+	bool IsSmooth() override { return ::Preferences().GetAntialiasing(); }
+	bool Letters(ui::TPageFont Font, ui::TLetters &Out) override
+	{
+		return Try([&] {
+			constexpr std::array Numbers{FONT_SMOOTH, FONT_SHARP, FONT_BORDERED, FONT_SMALL}; // in TPageFont's order
+			static_assert(Numbers.size() == ui::PageFonts);
+			const TFontInfo &Its = ::Graphics().FontInfo(Numbers[static_cast<std::size_t>(Font)]);
+			Out.PerLine = Its.CharsPerLine;
+			Out.CellWidth = Its.CharWidth;
+			Out.CellHeight = Its.CharHeight;
+			Out.Widths = Its.Widths;
+			Out.Spacing = Its.Spacing;
+			Out.Height = Its.Height;
+			Out.LineHeight = Its.LineHeight;
+			return ::Graphics().ReadPicture(Its.PictureNumber, Out.Image.Colors, Out.Image.Width, Out.Image.Height);
+		});
+	}
+	bool Skins(ui::TPixels &Out) override
+	{
+		return Try([&] { return ::Graphics().ReadPicture(PictureOfSkins, Out.Colors, Out.Width, Out.Height); });
+	}
+	bool Skin(std::string_view Name, ui::TSkinParts &Out) override
+	{
+		return Try([&] {
+			using TParts = ui::TSkinParts;
+			if (Name == "window")
+				Out = SkinFrame(SKIN_DIALOG_CORNER_TOPLEFT, SKIN_DIALOG_EDGE_TOP, SKIN_DIALOG_CORNER_TOPRIGHT, SKIN_DIALOG_EDGE_LEFT, SKIN_DIALOG_BACKGROUND, SKIN_DIALOG_EDGE_RIGHT,
+					SKIN_DIALOG_CORNER_BOTTOMLEFT, SKIN_DIALOG_EDGE_BOTTOM, SKIN_DIALOG_CORNER_BOTTOMRIGHT);
+			else if (Name == "panel")
+				Out = SkinFrame(SKIN_PANEL_CORNER_TOPLEFT, SKIN_PANEL_EDGE_TOP, SKIN_PANEL_CORNER_TOPRIGHT, SKIN_PANEL_EDGE_LEFT, SKIN_PANEL_BACKGROUND, SKIN_PANEL_EDGE_RIGHT,
+					SKIN_PANEL_CORNER_BOTTOMLEFT, SKIN_PANEL_EDGE_BOTTOM, SKIN_PANEL_CORNER_BOTTOMRIGHT);
+			else if (Name == "background")
+				Out = Alone(SKIN_BACKGROUND);
+			else if (Name == "button" || Name == "button-down")
+				Out = Cut(AreaOf(Name == "button" ? SKIN_BUTTON_UP : SKIN_BUTTON_DOWN), 3);
+			else if (Name == "field") {
+				Out = SkinFrame(SKIN_NONE, SKIN_FRAME_EDGE_TOP, SKIN_NONE, SKIN_FRAME_EDGE_LEFT, SKIN_NONE, SKIN_FRAME_EDGE_RIGHT, SKIN_NONE, SKIN_FRAME_EDGE_BOTTOM, SKIN_NONE);
+				Out.Fill = 0xFF363636U;
+			} else if (Name == "check-on" || Name == "check-off")
+				Out = Alone(Name == "check-on" ? SKIN_CHECKBOX_CHECKED : SKIN_CHECKBOX_UNCHECKED);
+			else if (Name == "scroll-up" || Name == "scroll-down")
+				Out = Alone(Name == "scroll-up" ? SKIN_SCROLL_UP_BUTTON_UP : SKIN_SCROLL_DOWN_BUTTON_UP);
+			else if (Name == "scroll-back")
+				Out = Alone(SKIN_SCROLLBAR_TRACK);
+			else if (Name == "scroll-bar") {
+				Out.Areas[TParts::Top] = AreaOf(SKIN_SCROLLBAR_SLIDER_TOP);
+				Out.Areas[TParts::Middle] = AreaOf(SKIN_SCROLLBAR_SLIDER_MIDDLE);
+				Out.Areas[TParts::Bottom] = AreaOf(SKIN_SCROLLBAR_SLIDER_BOTTOM);
+			} else
+				return false;
+			return true;
+		});
+	}
+	bool Sprite(int Number, std::span<std::uint32_t, 1024> Out) override
+	{
+		return Try([&] { return ::Graphics().ReadSprite(Number, Out); });
+	}
+	bool Item(int Id, int Count, ui::TThing &Out) override
+	{
+		return Try([&] { return ReadItem(Id, Count, Out); });
+	}
+	bool Outfit(const ui::TOutfit &Outfit, ui::TThing &Out) override
+	{
+		return Try([&] { return ReadOutfit(Outfit, Out); });
+	}
+	// The player's own or one of the Battle window's.
+	bool Creature(std::uint32_t Id, ui::TThing &Out) override
+	{
+		return Try([&] {
+			const TCreature *Its = nullptr;
+			if (Id != 0 && Id == ::PlayerState().GetID()) {
+				Its = ::Creatures().GetCreature(Id);
+			} else {
+				std::vector<const TCreature *> Opponents;
+				::Creatures().ListOpponents(Opponents);
+				const auto Found = std::ranges::find(Opponents, Id, [](const TCreature *Creature) { return Creature->CreatureID; });
+				if (Found != Opponents.end()) Its = *Found;
+			}
+			if (Its == nullptr) return false;
+			const auto &Colors = Its->Colors;
+			return Its->OutfitType == 0 ? ReadItem(Colors[0], 1, Out) : ReadOutfit({Its->OutfitType, Colors[0], Colors[1], Colors[2], Colors[3], Its->Addons}, Out);
+		});
+	}
+	bool Png(std::string_view Bytes, ui::TPixels &Out) override
+	{
+		return Try([&] { return ReadPng(Bytes, Out); });
+	}
+	std::string ClipboardText() override
+	{
+		if (IsClipboardEmpty()) return {};
+		const char *Text = GetClipboardText();
+		return Text == nullptr ? std::string() : text::Cp1252ToUtf8(Text);
+	}
+	void SetClipboardText(std::string_view Text) override { ::Interaction().CheckClipboardText(text::Utf8ToCp1252(Text)); }
+};
+
+std::string PageText(char Letter) { return text::Cp1252ToUtf8({&Letter, 1}); }
+
+std::string ClientText(std::string_view Utf8)
+{
+	std::string Text = text::Utf8ToCp1252(Utf8);
+	std::ranges::replace_if(Text, [](char Letter) { const auto Code = static_cast<unsigned char>(Letter); return Code < 0x20 || Code == 0x7F; }, ' ');
+	return Text;
+}
+
+// ---- The windows ----
+
+class TClientWindows final : public IClientWindows, private IModFrameOwner {
+public:
+	TClientWindows(IModGame &ItsGame, std::filesystem::path ItsData) : Game(ItsGame), Data(std::move(ItsData)) {}
+
+	std::expected<std::optional<int>, std::string> Open(TWindowRequest Request, bool Force) override
+	{
+		try {
+			return OpenWindow(Request, Force);
+		} catch (const std::exception &Error) {
+			return std::unexpected(std::string(Error.what()));
+		} catch (...) {
+			return std::unexpected("the client can't show it");
+		}
+	}
+
+	void Close(int Number) override
+	{
+		if (const auto Window = Find(Number); Window != Windows.end()) Remove(Window);
+	}
+
+	void CloseAll(std::string_view ModId) override
+	{
+		NotePlaces();
+		for (auto Window = Windows.begin(); Window != Windows.end();) {
+			const auto Next = std::next(Window);
+			if (Window->ModId == ModId) Remove(Window);
+			Window = Next;
+		}
+		if (const auto Its = Mods.find(ModId); Its != Mods.end()) {
+			SavePlaces(Its->second);
+			Mods.erase(Its);
+		}
+	}
+
+	void Restyle(std::string_view ModId) override
+	{
+		try {
+			for (TWindow &Window : Windows) {
+				if (Window.ModId != ModId || !Window.IsOpen) continue;
+				for (const std::string &Message : Window.Page->Restyle()) Tell(Window.ModName, Message, true);
+			}
+		} catch (...) {
+			// No memory: they come with the next change.
+		}
+	}
+
+	std::vector<TWindowEvent> TakeEvents() override
+	{
+		std::vector<TWindowEvent> Events;
+		try {
+			for (auto Window = Windows.begin(); Window != Windows.end();) {
+				const auto Next = std::next(Window);
+				TakeEventsOf(*Window, Events);
+				if (!Window->IsOpen) Remove(Window);
+				Window = Next;
+			}
+			if (const double Now = Game.Milliseconds(); Now >= NextSave) {
+				NextSave = Now + SavePlacesMs;
+				NotePlaces();
+				for (auto &[Id, Mod] : Mods) SavePlaces(Mod);
+			}
+		} catch (...) {
+			// No memory: what is left comes with the next pass.
+		}
+		return Events;
+	}
+
+	std::map<std::string, double> TakeSpentMs() override
+	{
+		try {
+			for (TWindow &Window : Windows) SpentMs[Window.ModId] += Window.Page->TakeSpentMs();
+		} catch (...) {
+			return {};
+		}
+		return std::exchange(SpentMs, {});
+	}
+
+	void End() noexcept override
+	{
+		IsOver = true;
+		while (!Windows.empty()) Remove(Windows.begin());
+		ui::EndPages();
+	}
+
+	void Abandon() noexcept override
+	{
+		IsOver = true;
+		static_cast<void>(Left.release()); // NOLINT(bugprone-unused-return-value): all of it is left
+	}
+
+private:
+	struct TWindow {
+		int Number = 0;
+		std::string ModId, ModName, Name;
+		std::unique_ptr<ui::IPage> Page;
+		std::unique_ptr<TPageBody> Body;
+		TWindowRequest::TKind Kind = TWindowRequest::TKind::Window;
+		bool IsOpen = false;            // a dialog also while it waits for its turn
+		TSubWindow *Frame = nullptr;    // of an open window
+		TModOverlay *Overlay = nullptr; // an open one
+		bool ClosedByPlayer = false;
+		bool HasFailed = false;
+	};
+	struct TMod {
+		std::string Name;
+		TWindowPlaces Places;
+		std::string Problem;               // of the file, that was told
+		std::set<std::string> WithoutRoom; // that were told about
+	};
+	using TWindows = std::list<TWindow>;
+
+	IModGame &Game;
+	std::filesystem::path Data;
+	TClientPictures Pictures;
+	std::unique_ptr<TWindows> Left = std::make_unique<TWindows>();
+	TWindows &Windows = *Left;
+	std::map<std::string, TMod, std::less<>> Mods;
+	std::map<std::string, double> SpentMs;
+	int LastNumber = 0;
+	double NextSave = 0;
+	bool IsOver = false;
+
+	TWindows::iterator Find(int Number) { return std::ranges::find(Windows, Number, &TWindow::Number); }
+
+	void Tell(const std::string &ModName, std::string_view Text, bool IsError) { Game.Print(std::format("[{}] {}", ModName, Text), IsError); }
+
+	TMod &ModOf(const TWindowRequest &Request)
+	{
+		if (const auto Its = Mods.find(Request.ModId); Its != Mods.end()) return Its->second;
+		TMod &Mod = Mods.emplace(Request.ModId, TMod{Request.ModName, {Data, Request.ModId}, {}, {}}).first->second;
+		TellProblem(Mod, Mod.Places.Read());
+		return Mod;
+	}
+
+	void TellProblem(TMod &Mod, std::string Problem)
+	{
+		if (Problem == Mod.Problem) return;
+		Mod.Problem = std::move(Problem);
+		if (!Mod.Problem.empty()) Tell(Mod.Name, Mod.Problem, true);
+	}
+
+	void SavePlaces(TMod &Mod) noexcept
+	{
+		if (!Mod.Places.IsChanged()) return;
+		try {
+			TellProblem(Mod, Mod.Places.Save());
+		} catch (...) {
+			// No memory. They are still there for the next time.
+		}
+	}
+
+	void NotePlaces() noexcept
+	{
+		for (const TWindow &Window : Windows) {
+			const auto Mod = Mods.find(Window.ModId);
+			if (Window.Frame == nullptr || Mod == Mods.end()) continue;
+			try {
+				Mod->second.Places.Set(Window.Name, PlaceOf(Window));
+			} catch (...) {
+				// No memory. It is as it was before.
+			}
+		}
+	}
+
+	static TWindowPlace PlaceOf(const TWindow &Window)
+	{
+		TWindowPlace Place;
+		Place.Height = Window.Frame->GetBody()->Height;
+		Place.Minimized = Window.Frame->IsMinimized;
+		Place.Width = static_cast<const TModWindowBody *>(Window.Frame->GetBody())->FloatWidth;
+		Place.Floats = Window.Frame->Floats;
+		if (Place.Floats) {
+			Place.x = Window.Frame->OffsetX;
+			Place.y = Window.Frame->OffsetY;
+		}
+		return Place;
+	}
+
+	std::expected<std::optional<int>, std::string> OpenWindow(TWindowRequest &Request, bool Force)
+	{
+		if (IsOver || ::GUI().MainWindow == nullptr || ::GUI().MainWindow->DialogWindow == nullptr) return std::nullopt;
+		using TKind = TWindowRequest::TKind;
+		const bool HasPlace = Request.Kind == TKind::Window;
+		if (Request.Kind == TKind::Dialog && HasDialog()) return std::nullopt;
+		if (Request.Kind == TKind::Overlay && ::GUI().MainWindow->MapFrame == nullptr) return std::nullopt;
+		const TWindowPlace Place = HasPlace ? ModOf(Request).Places.Find(Request.Name).value_or(FirstPlace(Request)) : TWindowPlace();
+		if (!Place.Open && !Force) return std::nullopt;
+		if (!ui::StartPages(Pictures)) return std::unexpected("the client can't show windows of mods");
+		auto Page = ui::LoadPage(Request.Source, Request.ModName);
+		if (!Page) return std::unexpected(std::move(Page.error()));
+		static_cast<void>((*Page)->TakeSpentMs()); // the host has counted it, as a call of the mod
+
+		TWindow &Window = Windows.emplace_back();
+		const auto Its = std::prev(Windows.end());
+		try {
+			Window.Number = ++LastNumber;
+			Window.ModId = Request.ModId;
+			Window.ModName = Request.ModName;
+			Window.Name = Request.Name;
+			Window.Page = std::move(*Page);
+			Window.Body = std::make_unique<TPageBody>(*Window.Page, PageText);
+			Window.Kind = Request.Kind;
+			if (Request.Kind == TKind::Dialog) {
+				Ask(Window, Request);
+				return Window.Number;
+			}
+			if (Request.Kind == TKind::Overlay) {
+				Window.Overlay = new TModOverlay(*Window.Body, *this, Window.Number); // NOLINT(cppcoreguidelines-owning-memory): the map's
+				Window.IsOpen = true;
+				::GUI().MainWindow->MapFrame->MapWindow->Overlays->AddOverlay(Window.Overlay);
+				return Window.Number;
+			}
+			TMod &Mod = ModOf(Request);
+			const int Wanted = Place.Height > 0 ? Place.Height : Request.Height;
+			if (Place.Floats) {
+				Float(Window, Place, Wanted);
+			} else if (!Dock(Window, Place.Width, Wanted, Force)) {
+				if (Mod.WithoutRoom.insert(Request.Name).second)
+					Tell(Request.ModName, std::format("{}: no room in the side bar. Options, Mods, \"Show windows\" opens it.", Window.Page->Title()), false);
+				Remove(Its);
+				return std::nullopt;
+			}
+			Mod.WithoutRoom.erase(Request.Name);
+			if (Place.Minimized && !Force) Window.Frame->Minimize();
+			Mod.Places.Set(Request.Name, PlaceOf(Window));
+		} catch (...) {
+			Remove(Its);
+			throw;
+		}
+		return Window.Number;
+	}
+
+	// A box of the client's that is open or on its way comes first or after it; two of the mods' would fight for the place.
+	[[nodiscard]] bool HasDialog() const
+	{
+		return ::GUI().ModalWindow != nullptr || std::ranges::any_of(Windows, [](const TWindow &Window) { return Window.Kind == TWindowRequest::TKind::Dialog && Window.IsOpen; });
+	}
+
+	void Ask(TWindow &Window, const TWindowRequest &Request)
+	{
+		const int Width = Request.Width > 0 ? Request.Width : DialogWidth;
+		int PageHeight = Request.Height;
+		if (PageHeight <= 0) {
+			Window.Page->SetSize(Width, MaxContentHeight);
+			PageHeight = Window.Page->ContentHeight();
+		}
+		AskForModDialog({*Window.Body, *this, Window.Number, ClientText(Window.Page->Title()), ClientText(Window.ModName), Width, PageHeight});
+		Window.IsOpen = true;
+	}
+
+	TWindowPlace FirstPlace(const TWindowRequest &Request) const
+	{
+		TWindowPlace Place;
+		Place.Floats = Request.Floats;
+		Place.Width = Request.Width;
+		Place.x = Place.y = 40 + 20 * static_cast<int>(Windows.size() % 10); // not each on the one before
+		return Place;
+	}
+
+	// Without a wanted height as high as the content, which depends on the width.
+	static int PageHeightOf(TWindow &Window, int FrameWidth, int Wanted)
+	{
+		if (Wanted <= 0) {
+			const TRect &Body = ::SkinProperties().SubWindow.Body;
+			Window.Page->SetSize(FrameWidth + Body.width - Body.x, MaxContentHeight);
+			Wanted = (std::min)(Window.Page->ContentHeight(), MaxContentHeight);
+		}
+		return (std::max)(Wanted, MinModWindowHeight);
+	}
+
+	TSubWindow *MakeFrame(TWindow &Window, int FloatWidth, int PageHeight)
+	{
+		return CreateModWindow({*Window.Body, *this, Window.Number, ClientText(Window.Page->Title()), ClientText(Window.ModName), PageHeight, FloatWidth > 0 ? FloatWidth : ::SkinProperties().SideBarWidth});
+	}
+
+	void Float(TWindow &Window, const TWindowPlace &Place, int PageHeight)
+	{
+		const int Width = Place.Width > 0 ? Place.Width : ::SkinProperties().SideBarWidth;
+		PageHeight = PageHeightOf(Window, Width, PageHeight);
+		Window.Frame = MakeFrame(Window, Width, PageHeight);
+		Window.IsOpen = true;
+		::GUI().MainWindow->Floating->AddWindow(Window.Frame, Place.x, Place.y, PageHeight + TSubWindow::GetFrameHeight());
+	}
+
+	// Puts it into the side bar. Without Force only where nothing else must shrink.
+	bool Dock(TWindow &Window, int FloatWidth, int PageHeight, bool Force)
+	{
+		TDialogWindow &Column = *::GUI().MainWindow->DialogWindow;
+		const int Edges = TSubWindow::GetFrameHeight();
+		PageHeight = PageHeightOf(Window, ::SkinProperties().SideBarWidth, PageHeight);
+		if (const int Room = Column.GetFreeHeight() - Edges; !Force && Room < PageHeight) {
+			if (Room < MinModWindowHeight) return false;
+			PageHeight = Room;
+		}
+		TSubWindow *Frame = MakeFrame(Window, FloatWidth, PageHeight);
+		Window.Frame = Frame;
+		Window.IsOpen = true;
+		Column.Rearrange(16, Frame); // it may be closed at once, where the column is very low
+		return Window.IsOpen;
+	}
+
+	void TakeEventsOf(TWindow &Window, std::vector<TWindowEvent> &Events)
+	{
+		for (const std::string &Message : Window.Page->TakeMessages()) Tell(Window.ModName, Message, true);
+		if (Window.HasFailed) return;
+		for (ui::TPageAction &Action : Window.Page->TakeActions()) Events.push_back({Window.Number, TWindowEvent::TKind::Action, std::move(Action), {}});
+		if (!Window.Body->GetProblem().empty()) {
+			Events.push_back({Window.Number, TWindowEvent::TKind::Failed, {}, Window.Body->GetProblem()});
+			Window.HasFailed = true;
+		} else if (!Window.IsOpen) {
+			Events.push_back({Window.Number, TWindowEvent::TKind::Closed, {}, {}});
+			const auto Mod = Mods.find(Window.ModId);
+			if (Mod == Mods.end() || !Window.ClosedByPlayer) return;
+			TWindowPlace Place = Mod->second.Places.Find(Window.Name).value_or(TWindowPlace());
+			Place.Open = false;
+			Mod->second.Places.Set(Window.Name, Place);
+		}
+	}
+
+	// The page goes last: its frame draws it.
+	void Remove(TWindows::iterator Window) noexcept
+	{
+		Window->IsOpen = false;
+		if (TSubWindow *Frame = std::exchange(Window->Frame, nullptr)) CloseModWindow(Frame);
+		if (TModOverlay *Overlay = std::exchange(Window->Overlay, nullptr)) CloseModOverlay(Overlay);
+		if (Window->Kind == TWindowRequest::TKind::Dialog) CloseModDialog(Window->Number);
+		Window->Body.reset();
+		try {
+			if (Window->Page) SpentMs[Window->ModId] += Window->Page->TakeSpentMs();
+		} catch (...) {
+			// It isn't counted.
+		}
+		Windows.erase(Window);
+	}
+
+	// IModFrameOwner
+	void FrameClosed(int Number, bool ByPlayer) noexcept override
+	{
+		const auto Window = Find(Number);
+		if (Window == Windows.end() || !Window->IsOpen) return; // it is removed
+		Window->ClosedByPlayer = ByPlayer;
+		if (!ByPlayer) NotePlaces();
+		Window->IsOpen = false;
+		Window->Frame = nullptr;
+		Window->Overlay = nullptr;
+	}
+};
+
+} // namespace
+
+std::unique_ptr<IClientWindows> MakeClientWindows(IModGame &Game, std::filesystem::path Data)
+{
+	return std::make_unique<TClientWindows>(Game, std::move(Data));
+}
+
+} // namespace patella::mods

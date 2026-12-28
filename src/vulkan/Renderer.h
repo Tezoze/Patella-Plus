@@ -12,12 +12,14 @@
 
 #pragma once
 
+#include "platform/Surface.h" // TPageVertex, TEdgeRect
 #include "vulkan/DeviceChoice.h"
 #include "vulkan/Quads.h"
 
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -101,6 +103,16 @@ public:
 	void Upload(int Image, int x, int y, int Width, int Height, const uint32_t *Pixels, size_t Pitch);
 	// Every pixel of the rectangle that is exactly Key (alpha included) becomes Replacement.
 	void ReplaceColor(int Image, int x, int y, int Width, int Height, uint32_t Key, uint32_t Replacement);
+
+	// The mods' pages (Patella-Plus). An image that is made and freed again and again: -1 when all places are taken or the
+	// memory is, never an exception for want of either. Smooth: linear and clamped, otherwise nearest and wrapping.
+	int CreatePageImage(int Width, int Height, bool Smooth);
+	void FreePageImage(int Image);
+	[[nodiscard]] bool IsPageImage(int Image) const;
+	// Triangles into Target, moved by (x, y) and cut at Clip, blended as premultiplied
+	// colours.
+	void DrawPage(int Target, int Image, std::span<const TPageVertex> Vertices, std::span<const int> Indices, float x,
+		float y, platform::TEdgeRect Clip);
 
 	// Ends the frame: with a surface, the rectangle of Image is shown in the window (WindowWidth x
 	// WindowHeight; nothing is shown while that is 0, as for a minimised window); without one the

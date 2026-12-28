@@ -43,6 +43,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	SKILLS_WINDOW = 6,
 	BATTLE_WINDOW = 7,
 	BUDDYLIST_WINDOW = 9, // the VIP list
+	MOD_WINDOW = 11,      // Patella-Plus: every window of a mod (ModFrames.h; 10 is NpcTradeWindow.h's)
 };
 
 // A window in a TDialogWindow. Identifier: 1 and 2 the two inventory
@@ -64,6 +65,7 @@ public:
 	bool Dragging;
 	int DragX; // where the drag started (window coordinates)
 	int DragY;
+	bool Floats = false; // Patella-Plus: its parent is the floating layer (ModFrames.h), no column. Only a mod's window
 };
 
 // The content of a TSubWindow (ContentWindows.h's bodies derive from it; here, so that DialogWindow.cpp, which calls

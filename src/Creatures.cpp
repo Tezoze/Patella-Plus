@@ -5,6 +5,7 @@
 #include "Map.h"
 #include "Objects.h"
 #include "Preferences.h"
+#include "ClientVersion.h"
 #include "sysinc.h"
 #include "common.h"
 #include "platform/Platform.h"
@@ -145,6 +146,15 @@ void patella::TPlayerState::SetSoul(int Soul)
 void patella::TPlayerState::SetCapacity(int Capacity)
 {
 	PlayerCapacity = Capacity;
+	PlayerCapacityHundredths = Capacity * 100; // Patella-Plus
+}
+
+// Patella-Plus: 8.60 keeps the capacity in hundredths of an ounce and shows the whole ounces (Tibia.exe 8.60
+// FUN_004302e0 and FUN_004374e0: the value / 100).
+void patella::TPlayerState::SetCapacityHundredths(int Hundredths)
+{
+	PlayerCapacity = Hundredths / 100;
+	PlayerCapacityHundredths = Hundredths;
 }
 
 void patella::TPlayerState::SetState(int State)
@@ -212,6 +222,11 @@ int patella::TPlayerState::GetCapacity() const
 	return PlayerCapacity;
 }
 
+int patella::TPlayerState::GetCapacityHundredths() const
+{
+	return PlayerCapacityHundredths;
+}
+
 // The state bits in the order of the protocol's icons.
 bool patella::TPlayerState::IsPoisoned() const
 {
@@ -258,9 +273,57 @@ bool patella::TPlayerState::IsDrowning() const
 	return (PlayerState >> 8 & 1) != 0;
 }
 
+bool patella::TPlayerState::IsFreezing() const
+{
+	return (PlayerState >> 9 & 1) != 0;
+}
+
+bool patella::TPlayerState::IsDazzled() const
+{
+	return (PlayerState >> 10 & 1) != 0;
+}
+
+bool patella::TPlayerState::IsCursed() const
+{
+	return (PlayerState >> 11 & 1) != 0;
+}
+
+bool patella::TPlayerState::IsStrengthened() const
+{
+	return (PlayerState >> 12 & 1) != 0;
+}
+
+bool patella::TPlayerState::IsPZBlocked() const
+{
+	return (PlayerState >> 13 & 1) != 0;
+}
+
+bool patella::TPlayerState::IsInPZ() const
+{
+	return (PlayerState >> 14 & 1) != 0;
+}
+
 void patella::TPlayerState::SetStamina(int Minutes)
 {
 	PlayerStamina = Minutes;
+}
+
+// Patella-Plus, not in the original.
+void patella::TPlayerState::NoteStats()
+{
+	HasStats = true;
+}
+
+// Patella-Plus, not in the original.
+void patella::TPlayerState::NoteSkills()
+{
+	HasSkills = true;
+}
+
+// Patella-Plus, not in the original.
+bool patella::TPlayerState::HasStatsAndSkills() const
+{
+	return HasStats && HasSkills;
 }
 
 int patella::TPlayerState::GetStamina() const
@@ -591,6 +654,22 @@ bool patella::TPlayerState::IsStanding() const
 	return Player != nullptr && !Player->Moving;
 }
 
+// Patella-Plus, not in the original: whether this destination is set and waits for a step to be over: SetDestination gives 0
+// for it as it does for one that it refused.
+bool patella::TPlayerState::IsOnTheWayTo(int x, int y, int z) const
+{
+	return DestinationX != 0 && x == DestinationX && y == DestinationY && z == DestinationZ;
+}
+
+// Patella-Plus, not in the original: whether SetDestination ignores this field because its second comparison adds the step
+// that the server has not confirmed twice: the field one beyond that step's end.
+bool patella::TPlayerState::IsBeyondStep(int x, int y, int z) const
+{
+	int PlayerX, PlayerY, PlayerZ;
+	GetPosition(&PlayerX, &PlayerY, &PlayerZ);
+	return (PlayerStepDX != 0 || PlayerStepDY != 0) && x == PlayerX + PlayerStepDX && y == PlayerY + PlayerStepDY && z == PlayerZ;
+}
+
 void patella::TPlayerState::Stop()
 {
 	DestinationX = 0;
@@ -651,6 +730,8 @@ TCreature *patella::TCreatures::AddCreature(uint32 RemoveID, uint32 NewCreatureI
 	Creature->PARTYFlag = PARTY_NONE;
 	Creature->Addons = 0;
 	Creature->SkullTime = 0;
+	Creature->WarEmblem = 0;
+	Creature->Unpassable = true;
 	Creature->CreatureID = NewCreatureID;
 	return Creature;
 }
@@ -759,6 +840,14 @@ void patella::TCreatures::NotifySkull(int Flag)
 void patella::TPlayerState::SetExperience(int Experience, int Level, int Progress)
 {
 	PATELLA_ASSERT_VALUES(In(Progress,-1,100), Progress);
+	// Patella-Plus: 8.60 counts each gain for the experience per hour and starts it again after a loss (Tibia.exe 8.60
+	// FUN_0045ec30).
+	if (patella::HasExperienceBar(Preferences().GetClientVersion())) {
+		if (Experience < PlayerExperience)
+			ResetExperienceCounter();
+		else if (PlayerExperience != 0)
+			AddExperienceGain(Experience - PlayerExperience);
+	}
 	if (PlayerLevel != 0 && PlayerExperience == 0 && Experience > 0)
 		GUI.AddEventHelp(HINT_FIRST_EXPERIENCE_POINTS);
 	if (PlayerLevel != 0 && PlayerLevel < 2 && Level >= 2)
@@ -809,22 +898,80 @@ const char *patella::TPlayerState::GetSkillName(int SkillNumber)
 	}
 }
 
-// No check for a missing player creature.
-bool patella::TPlayerState::HasSkull() const
+// Patella-Plus: PK_NONE and PARTY_NONE without a player creature. There is none from packet 0x0a, which opens the game's
+// windows, until the map that holds it, which can come in a later packet with a redraw in between; the original had no
+// check here and crashed then.
+int patella::TPlayerState::GetSkull() const
 {
-	return Creatures.GetCreature(GetID())->PKFlag != PK_NONE;
+	const TCreature *Player = Creatures.GetCreature(GetID());
+	return Player != nullptr ? static_cast<int>(Player->PKFlag) : static_cast<int>(PK_NONE);
 }
 
-// Party flag 1, 3 or 4; ContextMenus.cpp offers "Leave Party" then.
+bool patella::TPlayerState::HasSkull() const
+{
+	return GetSkull() != PK_NONE;
+}
+
+// Party flag 1, 3 or 4; ContextMenus.cpp offers "Leave Party" then. Patella-Plus: in 8.60 also 5-10, its shared
+// experience shields (Tibia.exe 8.60 FUN_0045fc80).
 bool patella::TPlayerState::IsInParty() const
 {
-	const int Shield = Creatures.GetCreature(GetID())->PARTYFlag;
-	return Shield == PARTY_LEADER || Shield == PARTY_MEMBER || Shield == PARTY_INVITER;
+	const int Shield = GetPartyFlag();
+	return Shield == PARTY_LEADER || Shield == PARTY_MEMBER || Shield == PARTY_INVITER
+		|| (patella::HasCreatureMarks860(Preferences().GetClientVersion()) && In(Shield, 5, 10));
 }
 
 int patella::TPlayerState::GetPartyFlag() const
 {
-	return Creatures.GetCreature(GetID())->PARTYFlag;
+	const TCreature *Player = Creatures.GetCreature(GetID());
+	return Player != nullptr ? static_cast<int>(Player->PARTYFlag) : static_cast<int>(PARTY_NONE);
+}
+
+// Patella-Plus: 8.60's experience counter (Tibia.exe 8.60 FUN_0045d980): a gain goes into its minute's slot, which a
+// gain of another minute takes over.
+void patella::TPlayerState::AddExperienceGain(int Gain)
+{
+	const int Minute = static_cast<int>(patella::platform::Platform().Clock.WallSeconds() / 60);
+	const std::size_t Slot = static_cast<std::size_t>(Minute % 15);
+	if (ExperienceMinutes[Slot] == Minute) {
+		ExperienceGains[Slot] += Gain;
+	} else {
+		ExperienceMinutes[Slot] = Minute;
+		ExperienceGains[Slot] = Gain;
+	}
+}
+
+// Patella-Plus: the gains of the slots of the last 15 minutes and the current one, times 60 / 15 (Tibia.exe 8.60
+// FUN_0045d4a0, which FUN_0045da20 calls when the minute has changed; computed on each call here, the same value).
+int patella::TPlayerState::GetExperiencePerHour() const
+{
+	const int Minute = static_cast<int>(patella::platform::Platform().Clock.WallSeconds() / 60);
+	int Sum = 0;
+	for (std::size_t Slot = 0; Slot < ExperienceMinutes.size(); Slot++)
+		if (Minute <= ExperienceMinutes[Slot] + 15)
+			Sum += ExperienceGains[Slot];
+	return Sum * 60 / 15;
+}
+
+// Patella-Plus: Tibia.exe 8.60 FUN_0045d610 (the menu) and FUN_0045d480 (a loss of experience).
+void patella::TPlayerState::ResetExperienceCounter()
+{
+	ExperienceMinutes.fill(0);
+	ExperienceGains.fill(0);
+}
+
+// Patella-Plus: 8.60's party leader, who may switch the shared experience: shield 1, 4, 6, 8 or 10 (Tibia.exe 8.60
+// FUN_0045faf0). 7.72 and 8.00 have no shield above 4.
+bool patella::TPlayerState::IsPartyLeader() const
+{
+	const int Shield = GetPartyFlag();
+	return Shield == PARTY_INVITER || Shield == PARTY_LEADER || Shield == 6 || Shield == 8 || Shield == 10;
+}
+
+// Patella-Plus: 8.60's party with the shared experience on, active or not: shield 5-10 (Tibia.exe 8.60 FUN_0045fe30).
+bool patella::TPlayerState::IsSharingExperience() const
+{
+	return In(GetPartyFlag(), 5, 10);
 }
 
 // --- The battle list -------------------------------------------------------
@@ -880,6 +1027,19 @@ int patella::TCreatures::GetNumberOfOpponents()
 		}
 	}
 	return Number;
+}
+
+// Patella-Plus, not in the original: IsOpponent throws without the player's creature.
+void patella::TCreatures::ListOpponents(std::vector<const TCreature *> &Result)
+{
+	Result.clear();
+	const uint32 PlayerID = PlayerState.GetPlayerID();
+	if (PlayerID == 0 || GetCreature(PlayerID) == nullptr)
+		return;
+	for (TCreature &Creature : Creatures) {
+		if (IsOpponent(&Creature))
+			Result.push_back(&Creature);
+	}
 }
 
 // Number counts from 0 in list order.
@@ -1181,7 +1341,10 @@ void patella::TPlayerState::Reset()
 	PlayerMagicLevel = 0;
 	PlayerMagicLevelProgress = 0;
 	PlayerCapacity = 0;
+	PlayerCapacityHundredths = 0; // Patella-Plus
 	PlayerState = 0;
+	HasStats = false;  // Patella-Plus
+	HasSkills = false; // Patella-Plus
 	for (int i = 0; i < SKILLS; i++) {
 		PlayerSkillValue[i] = 0;
 		PlayerSkillProgress[i] = 0;

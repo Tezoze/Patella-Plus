@@ -27,6 +27,7 @@
 // The SPIR-V of src/vulkan/shaders, compiled by glslang in the build (cmake/Vulkan.cmake).
 #include "ColorKeyFrag.h"
 #include "FillFrag.h"
+#include "PageVert.h"
 #include "QuadFrag.h"
 #include "QuadVert.h"
 
@@ -41,9 +42,12 @@ namespace {
 constexpr VkFormat ImageFormat = VK_FORMAT_B8G8R8A8_UNORM;
 constexpr int FramesInFlight = 2;
 constexpr VkDeviceSize ChunkSize = VkDeviceSize{4} << 20;
-// The descriptor sets: three per image (the samplers below).
-constexpr uint32_t MaxImages = 64;
-constexpr uint32_t Samplers = 3; // nearest, linear (both wrapping, D3DTADDRESS_WRAP), nearest clamped (Edge copies)
+// The descriptor sets: four per image (the samplers below).
+constexpr uint32_t MaxImages = 256;
+constexpr uint32_t MaxPageImages = MaxImages - 32; // the rest is the engine's
+constexpr int MaxPageImageSize = 4096;             // every Vulkan device has it
+// Nearest, linear (both wrapping, D3DTADDRESS_WRAP), nearest clamped (Edge copies), linear clamped (the pages' smooth images).
+constexpr uint32_t Samplers = 4;
 
 void Check(VkResult Result, const char *What)
 {
@@ -65,8 +69,9 @@ struct TPushConstants {
 	int32_t OffsetX, OffsetY;         // the colour key pass: the rectangle's corner in the target
 	std::array<uint32_t, 4> Key;      // the colour key pass: the key, 0-255 (R, G, B, A)
 	std::array<float, 4> Replacement; // the colour key pass: the replacement (R, G, B, A)
+	float TranslationX, TranslationY; // the pages: added to every position
 };
-static_assert(sizeof(TPushConstants) == 48);
+static_assert(sizeof(TPushConstants) == 56);
 
 struct TBuffer {
 	VkBuffer Buffer = VK_NULL_HANDLE;
@@ -82,7 +87,15 @@ struct TImage {
 	VkImageView View = VK_NULL_HANDLE;
 	int Width = 0;
 	int Height = 0;
-	std::array<VkDescriptorSet, Samplers> Sets = {VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
+	std::array<VkDescriptorSet, Samplers> Sets{};
+	bool Page = false;   // a page's (CreatePageImage)
+	bool Smooth = false; // which sampler a page's image uses
+};
+
+// A page's image that is freed when no submitted frame can use it any more.
+struct TRetired {
+	int Image;
+	int Frames; // still to begin
 };
 
 struct TFrame {
@@ -91,6 +104,8 @@ struct TFrame {
 	VkFence Fence = VK_NULL_HANDLE;
 	VkSemaphore Acquired = VK_NULL_HANDLE;
 	std::vector<TBuffer> Vertices;
+	std::vector<TBuffer> PageVertices;
+	std::vector<TBuffer> PageIndices;
 	std::vector<TBuffer> Staging;
 };
 
@@ -301,12 +316,16 @@ struct TRenderer::TState {
 	VkPipeline Textured = VK_NULL_HANDLE;
 	VkPipeline Fill = VK_NULL_HANDLE;
 	VkPipeline ColorKey = VK_NULL_HANDLE;
-	std::array<VkSampler, Samplers> SamplerObjects = {VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
+	VkPipeline Page = VK_NULL_HANDLE;
+	std::array<VkSampler, Samplers> SamplerObjects{};
 	VkDescriptorPool DescriptorPool = VK_NULL_HANDLE;
 
 	std::vector<TImage> Images;
-	int KeyScratch = -1; // ReplaceColor's copy of the rectangle
-	int Feedback = -1;   // a copy of a target that a draw into it samples
+	std::vector<TRetired> Retired; // the pages' freed images
+	std::vector<int> FreePlaces;   // places of Images without an image; their descriptor sets are kept
+	uint32_t PageImages = 0;       // the retired ones included
+	int KeyScratch = -1;           // ReplaceColor's copy of the rectangle
+	int Feedback = -1;             // a copy of a target that a draw into it samples
 
 	std::array<TFrame, FramesInFlight> Frames;
 	int FrameIndex = 0;
@@ -492,10 +511,10 @@ struct TRenderer::TState {
 		Check(vkWaitForFences(Device.device, 1, &F.Fence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
 		Check(vkResetFences(Device.device, 1, &F.Fence), "vkResetFences");
 		Check(vkResetCommandPool(Device.device, F.Pool, 0), "vkResetCommandPool");
-		for (TBuffer &Chunk : F.Vertices)
-			Chunk.Used = 0;
-		for (TBuffer &Chunk : F.Staging)
-			Chunk.Used = 0;
+		for (std::vector<TBuffer> *Chunks : {&F.Vertices, &F.PageVertices, &F.PageIndices, &F.Staging}) {
+			for (TBuffer &Chunk : *Chunks)
+				Chunk.Used = 0;
+		}
 		VkCommandBufferBeginInfo Begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
 		Begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 		Check(vkBeginCommandBuffer(F.Commands, &Begin), "vkBeginCommandBuffer");
@@ -542,6 +561,24 @@ struct TRenderer::TState {
 	{
 		FrameIndex = (FrameIndex + 1) % FramesInFlight;
 		BeginFrame();
+		// The frame that could still use them has the same index as this one, and its fence was waited for.
+		for (TRetired &Entry : Retired)
+			Entry.Frames--;
+		FreeRetired();
+	}
+
+	// Frees the retired images whose frames are over.
+	void FreeRetired()
+	{
+		std::erase_if(Retired, [this](const TRetired &Entry) {
+			if (Entry.Frames > 0)
+				return false;
+			TImage &Image = Images[static_cast<size_t>(Entry.Image)];
+			FreeImage(Image);
+			FreePlaces.push_back(Entry.Image);
+			PageImages--;
+			return true;
+		});
 	}
 
 	// --- images ---
@@ -619,7 +656,8 @@ struct TRenderer::TState {
 		if (Images.size() >= MaxImages)
 			throw TVulkanError("too many images");
 		TImage Image;
-		const std::array<VkDescriptorSetLayout, Samplers> Layouts = {SetLayout, SetLayout, SetLayout};
+		std::array<VkDescriptorSetLayout, Samplers> Layouts{};
+		Layouts.fill(SetLayout);
 		VkDescriptorSetAllocateInfo Info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
 		Info.descriptorPool = DescriptorPool;
 		Info.descriptorSetCount = Samplers;
@@ -628,6 +666,51 @@ struct TRenderer::TState {
 		Images.push_back(Image);
 		MakeImage(Images.back(), Width, Height);
 		return static_cast<int>(Images.size() - 1);
+	}
+
+	// -1: no room.
+	int NewPageImage(int Width, int Height, bool Smooth)
+	{
+		if (Width <= 0 || Height <= 0 || Width > MaxPageImageSize || Height > MaxPageImageSize)
+			return -1;
+		if (PageImages >= MaxPageImages) {
+			if (Retired.empty())
+				return -1;
+			SubmitAndWait();
+			Check(vkDeviceWaitIdle(Device.device), "vkDeviceWaitIdle");
+			for (TRetired &Entry : Retired)
+				Entry.Frames = 0;
+			FreeRetired();
+		}
+		int Id = -1;
+		if (FreePlaces.empty()) {
+			TImage Image;
+			std::array<VkDescriptorSetLayout, Samplers> Layouts{};
+			Layouts.fill(SetLayout);
+			VkDescriptorSetAllocateInfo Info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+			Info.descriptorPool = DescriptorPool;
+			Info.descriptorSetCount = Samplers;
+			Info.pSetLayouts = Layouts.data();
+			if (vkAllocateDescriptorSets(Device.device, &Info, Image.Sets.data()) != VK_SUCCESS)
+				return -1;
+			Images.push_back(Image);
+			Id = static_cast<int>(Images.size() - 1);
+		} else {
+			Id = FreePlaces.back();
+			FreePlaces.pop_back();
+		}
+		TImage &Image = Images[static_cast<size_t>(Id)];
+		try {
+			MakeImage(Image, Width, Height);
+		} catch (const TVulkanError &) {
+			FreeImage(Image);
+			FreePlaces.push_back(Id);
+			return -1;
+		}
+		Image.Page = true;
+		Image.Smooth = Smooth;
+		PageImages++;
+		return Id;
 	}
 
 	void Resize(int Id, int Width, int Height)
@@ -654,7 +737,7 @@ struct TRenderer::TState {
 		return Result;
 	}
 
-	VkPipeline Pipeline(VkShaderModule Vertex, VkShaderModule Fragment, bool Blend) const
+	VkPipeline Pipeline(VkShaderModule Vertex, VkShaderModule Fragment, bool Blend, bool ForPages = false) const
 	{
 		std::array<VkPipelineShaderStageCreateInfo, 2> Stages{}; // NOLINT(bugprone-invalid-enum-default-initialization): each stage is set below
 		Stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -665,7 +748,13 @@ struct TRenderer::TState {
 		Stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
 		Stages[1].module = Fragment;
 		Stages[1].pName = "main";
-		const VkVertexInputBindingDescription Binding{0, sizeof(TVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+		const VkVertexInputBindingDescription Binding{0, ForPages ? static_cast<uint32_t>(sizeof(TPageVertex)) : static_cast<uint32_t>(sizeof(TVertex)),
+			VK_VERTEX_INPUT_RATE_VERTEX};
+		const std::array<VkVertexInputAttributeDescription, 3> PageAttributes = {{
+			{0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(TPageVertex, x)},
+			{1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(TPageVertex, u)},
+			{2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(TPageVertex, r)},
+		}};
 		const std::array<VkVertexInputAttributeDescription, 3> Attributes = {{
 			{0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(TVertex, x)},
 			{1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(TVertex, u)},
@@ -675,7 +764,7 @@ struct TRenderer::TState {
 		Input.vertexBindingDescriptionCount = 1;
 		Input.pVertexBindingDescriptions = &Binding;
 		Input.vertexAttributeDescriptionCount = 3;
-		Input.pVertexAttributeDescriptions = Attributes.data();
+		Input.pVertexAttributeDescriptions = ForPages ? PageAttributes.data() : Attributes.data();
 		VkPipelineInputAssemblyStateCreateInfo Assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
 		Assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 		VkPipelineViewportStateCreateInfo Viewport{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
@@ -689,13 +778,13 @@ struct TRenderer::TState {
 		VkPipelineMultisampleStateCreateInfo Multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO}; // NOLINT(bugprone-invalid-enum-default-initialization): rasterizationSamples is set on the next line
 		Multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 		// surfaceDX9.cpp: D3DRS_SRCBLEND D3DBLEND_SRCALPHA, D3DRS_DESTBLEND D3DBLEND_INVSRCALPHA, for
-		// alpha too (no separate alpha blend).
+		// alpha too (no separate alpha blend). The pages' colours are multiplied by their alpha already.
 		VkPipelineColorBlendAttachmentState Attachment{};
 		Attachment.blendEnable = Blend ? VK_TRUE : VK_FALSE;
-		Attachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+		Attachment.srcColorBlendFactor = ForPages ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_SRC_ALPHA;
 		Attachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
 		Attachment.colorBlendOp = VK_BLEND_OP_ADD;
-		Attachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+		Attachment.srcAlphaBlendFactor = Attachment.srcColorBlendFactor;
 		Attachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
 		Attachment.alphaBlendOp = VK_BLEND_OP_ADD;
 		Attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT
@@ -752,13 +841,13 @@ struct TRenderer::TState {
 		PoolInfo.pPoolSizes = &PoolSize;
 		Check(vkCreateDescriptorPool(Device.device, &PoolInfo, nullptr, &DescriptorPool), "vkCreateDescriptorPool");
 
-		// Direct3D 9's samplers: no mipmaps, D3DTADDRESS_WRAP; the third clamps (Edge copies).
+		// Direct3D 9's samplers: no mipmaps, D3DTADDRESS_WRAP; the third clamps (Edge copies), and so does the pages' fourth.
 		for (uint32_t i = 0; i < Samplers; i++) {
 			VkSamplerCreateInfo Info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-			Info.magFilter = i == 1 ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+			Info.magFilter = i == 1 || i == 3 ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
 			Info.minFilter = Info.magFilter;
 			Info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-			const VkSamplerAddressMode Mode = i == 2 ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT;
+			const VkSamplerAddressMode Mode = i >= 2 ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT;
 			Info.addressModeU = Mode;
 			Info.addressModeV = Mode;
 			Info.addressModeW = Mode;
@@ -770,11 +859,14 @@ struct TRenderer::TState {
 		VkShaderModule Quad = Module(QuadFragSpirv, sizeof(QuadFragSpirv));
 		VkShaderModule FillFragment = Module(FillFragSpirv, sizeof(FillFragSpirv));
 		VkShaderModule Key = Module(ColorKeyFragSpirv, sizeof(ColorKeyFragSpirv));
+		VkShaderModule PageVertex = Module(PageVertSpirv, sizeof(PageVertSpirv));
 		Textured = Pipeline(Vertex, Quad, true);
+		Page = Pipeline(PageVertex, Quad, true, true);
 		Fill = Pipeline(Vertex, FillFragment, false);
 		ColorKey = Pipeline(Vertex, Key, false);
 		vkDestroyShaderModule(Device.device, Vertex, nullptr);
 		vkDestroyShaderModule(Device.device, Quad, nullptr);
+		vkDestroyShaderModule(Device.device, PageVertex, nullptr);
 		vkDestroyShaderModule(Device.device, FillFragment, nullptr);
 		vkDestroyShaderModule(Device.device, Key, nullptr);
 	}
@@ -956,13 +1048,15 @@ struct TRenderer::TState {
 			for (TImage &Image : Images)
 				FreeImage(Image);
 			Images.clear();
+			Retired.clear();
+			FreePlaces.clear();
+			PageImages = 0;
 			for (TFrame &F : Frames) {
-				for (TBuffer &Chunk : F.Vertices)
-					DestroyBuffer(Chunk);
-				for (TBuffer &Chunk : F.Staging)
-					DestroyBuffer(Chunk);
-				F.Vertices.clear();
-				F.Staging.clear();
+				for (std::vector<TBuffer> *Chunks : {&F.Vertices, &F.PageVertices, &F.PageIndices, &F.Staging}) {
+					for (TBuffer &Chunk : *Chunks)
+						DestroyBuffer(Chunk);
+					Chunks->clear();
+				}
 				if (F.Acquired != VK_NULL_HANDLE)
 					vkDestroySemaphore(Device.device, F.Acquired, nullptr);
 				if (F.Fence != VK_NULL_HANDLE)
@@ -976,7 +1070,7 @@ struct TRenderer::TState {
 				vkb::destroy_swapchain(Swapchain);
 			Swapchain = vkb::Swapchain{};
 			SwapchainImages.clear();
-			for (VkPipeline *P : {&Textured, &Fill, &ColorKey}) {
+			for (VkPipeline *P : {&Textured, &Fill, &ColorKey, &Page}) {
 				if (*P != VK_NULL_HANDLE)
 					vkDestroyPipeline(Device.device, *P, nullptr);
 				*P = VK_NULL_HANDLE;
@@ -1193,6 +1287,63 @@ void TRenderer::ReplaceColor(int Image, int x, int y, int Width, int Height, uin
 	S.BindSet(S.Images[static_cast<size_t>(S.KeyScratch)].Sets[0]);
 	std::array<TVertex, 6> Vertices = FillVertices(x, y, x + Width, y + Height, 0);
 	S.DrawVertices(Vertices.data(), Vertices.size());
+}
+
+int TRenderer::CreatePageImage(int Width, int Height, bool Smooth)
+{
+	return State->NewPageImage(Width, Height, Smooth);
+}
+
+bool TRenderer::IsPageImage(int Image) const
+{
+	const TState &S = *State;
+	return Image >= 0 && static_cast<size_t>(Image) < S.Images.size() && S.Images[static_cast<size_t>(Image)].Page;
+}
+
+// The frames in flight and this one may still draw it.
+void TRenderer::FreePageImage(int Image)
+{
+	if (!IsPageImage(Image))
+		return;
+	State->Images[static_cast<size_t>(Image)].Page = false;
+	State->Retired.push_back({Image, FramesInFlight});
+}
+
+void TRenderer::DrawPage(int Target, int Image, std::span<const TPageVertex> Vertices, std::span<const int> Indices,
+	float x, float y, platform::TEdgeRect Clip)
+{
+	TState &S = *State;
+	const TImage &To = S.Images[static_cast<size_t>(Target)];
+	const int Left = std::max(Clip.left, 0);
+	const int Top = std::max(Clip.top, 0);
+	const int Right = std::min(Clip.right, To.Width);
+	const int Bottom = std::min(Clip.bottom, To.Height);
+	if (Left >= Right || Top >= Bottom || Vertices.empty() || Indices.empty())
+		return;
+	VkDeviceSize VertexOffset = 0, IndexOffset = 0;
+	const TBuffer &VertexBuffer = S.Allocate(S.Frame().PageVertices, Vertices.size_bytes(), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VertexOffset);
+	std::memcpy(VertexBuffer.Mapped + VertexOffset, Vertices.data(), Vertices.size_bytes());
+	Check(vmaFlushAllocation(S.Allocator, VertexBuffer.Allocation, VertexOffset, Vertices.size_bytes()), "vmaFlushAllocation");
+	const TBuffer &IndexBuffer = S.Allocate(S.Frame().PageIndices, Indices.size_bytes(), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, IndexOffset);
+	std::memcpy(IndexBuffer.Mapped + IndexOffset, Indices.data(), Indices.size_bytes());
+	Check(vmaFlushAllocation(S.Allocator, IndexBuffer.Allocation, IndexOffset, Indices.size_bytes()), "vmaFlushAllocation");
+
+	S.BeginPass(Target);
+	TPushConstants Constants = S.Constants(Target);
+	Constants.TranslationX = x;
+	Constants.TranslationY = y;
+	S.Bind(S.Page, Constants);
+	const TImage &From = S.Images[static_cast<size_t>(Image)];
+	S.BindSet(From.Sets[From.Smooth ? 3 : 0]);
+	vkCmdBindVertexBuffers(S.Commands(), 0, 1, &VertexBuffer.Buffer, &VertexOffset);
+	S.BoundVertices = VK_NULL_HANDLE; // the engine's own binding has no offset
+	vkCmdBindIndexBuffer(S.Commands(), IndexBuffer.Buffer, IndexOffset, VK_INDEX_TYPE_UINT32);
+	const VkRect2D Scissor{{Left, Top}, {ToUint(Right - Left), ToUint(Bottom - Top)}};
+	vkCmdSetScissor(S.Commands(), 0, 1, &Scissor);
+	vkCmdDrawIndexed(S.Commands(), static_cast<uint32_t>(Indices.size()), 1, 0, 0, 0);
+	// Everything else draws on the whole target.
+	const VkRect2D Whole{{0, 0}, {ToUint(To.Width), ToUint(To.Height)}};
+	vkCmdSetScissor(S.Commands(), 0, 1, &Whole);
 }
 
 bool TRenderer::Present(int Image, int x, int y, int Width, int Height, uint32_t WindowWidth, uint32_t WindowHeight,

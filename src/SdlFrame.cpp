@@ -469,6 +469,11 @@ platform::TKeyEvent DescribeKey(const SDL_KeyboardEvent &Key)
 	const SDL_Keycode Letter = SDL_GetKeyFromScancode(Key.scancode, SDL_KMOD_NONE, true);
 	if (Letter >= SDLK_A && Letter <= SDLK_Z)
 		Event.Letter = static_cast<char>('a' + (Letter - SDLK_A));
+	if (Key.scancode >= SDL_SCANCODE_1 && Key.scancode <= SDL_SCANCODE_9)
+		Event.Digit = static_cast<char>('1' + (Key.scancode - SDL_SCANCODE_1));
+	else if (Key.scancode == SDL_SCANCODE_0)
+		Event.Digit = '0';
+	Event.Repeat = Key.repeat;
 	Event.NumLock = (Key.mod & SDL_KMOD_NUM) != 0;
 	Event.Shift = (Key.mod & SDL_KMOD_SHIFT) != 0;
 	Event.Control = (Key.mod & SDL_KMOD_CTRL) != 0;
@@ -476,6 +481,11 @@ platform::TKeyEvent DescribeKey(const SDL_KeyboardEvent &Key)
 	return Event;
 }
 #endif
+
+bool IsModifier(platform::TKey Key) // Patella-Plus
+{
+	return Key == platform::TKey::Shift || Key == platform::TKey::Control || Key == platform::TKey::Alt;
+}
 
 // CMainFrame::OnChar: a character of the client's code page.
 void OnChar(unsigned int Char)
@@ -500,12 +510,16 @@ constexpr bool KeysMakeCharacters = true;
 void KeyDown(const platform::TKeyEvent &Key)
 {
 	const platform::TKeyAction Action = Keys.Down(Key);
+	// Patella-Plus
+	GUI().NoteKey(Key.Repeat, IsModifier(Key.Key), Key.Letter != 0);
 	if (Action.Kind == platform::TKeyAction::TKind::Close) {
 		OnClose();
 		return;
 	}
 	if (Action.Kind == platform::TKeyAction::TKind::Press)
 		GUI().KeyPress(Action.Code);
+	else if (Key.Digit != 0 && (Keys.Flags() & (KEY_CONTROL | KEY_ALT)) == KEY_CONTROL)
+		GUI().PressDigit(Keys.Flags() | Key.Digit); // Patella-Plus: its character, where there is one, is dropped (TKeyFlags::Character)
 	if (KeysMakeCharacters) {
 		const int Char = platform::KeyCharacter(Key);
 		if (Char >= 0)
@@ -519,6 +533,7 @@ void KeyDown(const platform::TKeyEvent &Key)
 void KeyUp(const platform::TKeyEvent &Key)
 {
 	Keys.Up(Key);
+	GUI().NoteKey(false, true, false); // Patella-Plus: a character that comes without a key down (an IME's) is no repeat
 	const int Code = platform::TranslateKey(Key, 0);
 	if (Code > 0)
 		GUI().KeyRelease(Code);
@@ -528,10 +543,23 @@ void KeyUp(const platform::TKeyEvent &Key)
 
 #if !defined(_WIN32)
 // SDL_EVENT_KEY_DOWN and SDL_EVENT_KEY_UP, where SDL's key events are the keys' source (not on Windows: OnKeyMessage).
-// SDL's repeats are the platform's repeated presses.
+// SDL's repeats are the platform's repeated presses. Patella-Plus: when the window loses the focus, SDL lets go of every key
+// by itself (such an event has no raw code), and when it gets the focus back, SDL takes the next repeat of a key that is
+// still held for a new press.
+SDL_Scancode LastKey = SDL_SCANCODE_UNKNOWN; // the last that went down, no modifier
+SDL_Scancode LostKey = SDL_SCANCODE_UNKNOWN; // held when the focus went
+
 void OnKey(const SDL_KeyboardEvent &Event)
 {
-	const platform::TKeyEvent Key = DescribeKey(Event);
+	platform::TKeyEvent Key = DescribeKey(Event);
+	if (Event.down && !IsModifier(Key.Key)) {
+		if (Event.scancode == LostKey)
+			Key.Repeat = true;
+		LostKey = SDL_SCANCODE_UNKNOWN;
+		LastKey = Event.scancode;
+	} else if (!Event.down && Event.raw == 0 && Event.scancode == LastKey) {
+		LostKey = LastKey;
+	}
 	if (Event.down)
 		KeyDown(Key);
 	else
@@ -551,7 +579,9 @@ platform::TKeyEvent KeyOfMessage(WPARAM VirtualKey, LPARAM LParam)
 {
 	using platform::TKey;
 	const bool Extended = ((static_cast<std::uint32_t>(LParam) >> 24) & 1U) != 0;
-	platform::TKeyEvent Key; // NumLock off: the keypad's keys come here only as the navigation keys Windows made them
+	platform::TKeyEvent Key;
+	Key.Repeat = ((static_cast<std::uint32_t>(LParam) >> 30) & 1U) != 0; // Patella-Plus: the key was down before
+	// NumLock off: the keypad's keys come here only as the navigation keys Windows made them
 	switch (VirtualKey) {
 	case VK_SHIFT: Key.Key = TKey::Shift; break;
 	case VK_CONTROL: Key.Key = TKey::Control; break;
@@ -570,6 +600,9 @@ platform::TKeyEvent KeyOfMessage(WPARAM VirtualKey, LPARAM LParam)
 	default:
 		if (VirtualKey >= VK_F1 && VirtualKey <= VK_F12)
 			Key.Key = static_cast<TKey>(static_cast<int>(TKey::F1) + static_cast<int>(VirtualKey - VK_F1));
+		// Patella-Plus: the digit keys' digits.
+		if (VirtualKey >= '0' && VirtualKey <= '9')
+			Key.Digit = static_cast<char>(VirtualKey);
 		// Patella-Plus: the letter keys' letters, for KeyUp (their characters still come as WM_CHAR).
 		if (VirtualKey >= 'A' && VirtualKey <= 'Z')
 			Key.Letter = static_cast<char>('a' + (VirtualKey - 'A'));

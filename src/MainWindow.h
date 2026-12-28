@@ -23,6 +23,9 @@ class TDialogWindow;  // DialogWindow.h
 class TConsoleWindow; // ConsoleWindow.h
 class TStartWindow;
 class TSplitter;
+namespace patella {
+class TFloatingLayer; // ModFrames.h
+}
 
 // TRADE_WINDOW is DialogWindow.h's (ContentWindows.cpp does not include this header).
 
@@ -34,12 +37,14 @@ public:
 	void SetSize(int Width, int Height) override;
 	void KeyPress(int Key) override;
 	void HandleEvent(int Event) override;
+	void MouseHover(int x, int y) override; // Patella-Plus
 	void ChangeMode(bool InGame);
 	void ResizeConsole(int ConsoleHeight) const;
 	[[nodiscard]] int GetConsoleWindowHeight() const;
 	void Walk(int dx, int dy, bool Diagonal);
 	[[nodiscard]] int WasdKey(int Key) const;
-	void KeyRelease(int Key); // Patella-Plus: the held walking keys (below)
+	void KeyRelease(int Key);                 // Patella-Plus: the held walking keys (below)
+	[[nodiscard]] bool IsHeld(int Key) const; // with or without flags
 	void ReleaseKeys();
 	void WalkHeldKey(int Flags);
 	void OpenContainer(int Container) const;
@@ -59,6 +64,7 @@ public:
 	TConsoleWindow *Console;
 	TSplitter *Splitter;
 	TStartWindow *StartWindow;
+	patella::TFloatingLayer *Floating{}; // Patella-Plus: the mods' windows outside the column, over all the others
 	bool InGame;
 
 protected:

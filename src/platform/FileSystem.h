@@ -173,6 +173,17 @@ public:
 		return Where.CaseInsensitive ? FindNoCase(Folder, Relative) : Folder / Relative;
 	}
 
+	// Patella-Plus: the folder that Patella.ini is in, for the folders beside it.
+	[[nodiscard]] std::filesystem::path SettingsFolder() const
+	{
+		if (!Where.Settings.empty())
+			return Where.Settings;
+		if (!Where.Data.empty())
+			return Where.Data;
+		std::error_code Error;
+		return std::filesystem::current_path(Error); // empty where it fails: the working folder too
+	}
+
 private:
 	TFileLocations Where;
 	std::filesystem::path GameData; // Patella-Plus: SetGameDataFolder's; empty: the data folder
@@ -198,11 +209,11 @@ private:
 			return std::nullopt;
 		}
 	}
-	// Tibia.dat, Tibia.spr or Tibia.pic (BuildConfig.h's names), the files of a client version.
+	// Tibia.dat, Tibia.spr, Tibia.pic or Objects.tbl (BuildConfig.h's names), the files of a client version.
 	[[nodiscard]] static bool IsGameDataName(std::string_view Name)
 	{
 		return SameNameNoCase<char>(Name, patella::buildconfig::DataFileName) || SameNameNoCase<char>(Name, patella::buildconfig::SpriteFileName)
-			|| SameNameNoCase<char>(Name, patella::buildconfig::PictureFileName);
+			|| SameNameNoCase<char>(Name, patella::buildconfig::PictureFileName) || SameNameNoCase<char>(Name, patella::buildconfig::ObjectTableFileName);
 	}
 };
 

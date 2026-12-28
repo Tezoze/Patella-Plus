@@ -8,8 +8,8 @@
 // TranslateKey, TKeyFlags and TWheel are used there; KeyCharacter and TClickCounter are for Linux, where SDL's events
 // (scan codes, printable UTF-8 text, click counts) are the only source:
 //
-//	TKeyEvent       a key: which of the keys the client tells apart (TKey), its letter in the active layout, the
-//	                platform's NumLock, Shift, Control and Alt state at the key
+//	TKeyEvent       a key: which of the keys the client tells apart (TKey), its letter in the active layout, its digit,
+//	                whether it is held, the platform's NumLock, Shift, Control and Alt state at the key
 //	TranslateKey    CMainFrame::TranslateKey: the client's key code of a key, or 0
 //	KeyCharacter    the character Windows' TranslateMessage makes of a key that the text input does not deliver: the
 //	                control characters (Return 13, Escape 27, Tab 9, Back 8; with Control the letters 1-26, Return 10,
@@ -117,6 +117,10 @@ struct TKeyEvent {
 	// The key's letter in the active layout, 'a'-'z' (Windows' virtual keys A-Z, which are Latin letters in every
 	// layout), or 0.
 	char Letter = 0;
+	// Patella-Plus, for the mods alone: the digit '0'-'9' of the key in the row above the letters, or 0; whether the
+	// key was down already (the system repeats a held key).
+	char Digit = 0;
+	bool Repeat = false;
 	// The platform's state at the key (Windows' keyboard state, which TranslateMessage reads).
 	bool NumLock = false;
 	bool Shift = false;

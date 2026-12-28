@@ -13,9 +13,11 @@
 #include "ConsoleWindow.h"
 #include "Creatures.h"
 #include "DialogElements.h"
+#include "Dialogs.h"
 #include "Help.h"
 #include "Inventory.h"
 #include "Map.h"
+#include "NpcTradeWindow.h"
 #include "Objects.h"
 #include "Preferences.h"
 #include "ClientVersion.h"
@@ -36,6 +38,18 @@
 // owners (the window tree owns its children, the message queue its blocks, the lists their entries) and its varargs
 // (TMultiStateButton's constructor, _snprintf).
 // NOLINTBEGIN(cppcoreguidelines-owning-memory,cppcoreguidelines-pro-type-vararg)
+
+namespace {
+// Patella-Plus: a party shield as the party menus read it. 8.60's shields 5-10 are a member's (odd) or a leader's
+// (even) with the shared experience on (Tibia.exe 8.60 FUN_00452bb0: its cases 3, 5, 7, 9 and 4, 6, 8, 10); 7.72 and
+// 8.00 have no shield above 4 and keep theirs.
+int PartyRole(int Shield)
+{
+	if (patella::HasCreatureMarks860(Preferences().GetClientVersion()) && In(Shield, 5, 10))
+		return Shield % 2 != 0 ? PARTY_MEMBER : PARTY_LEADER;
+	return Shield;
+}
+} // namespace
 
 // The skill window forgets the menu.
 TSkillContextMenu::~TSkillContextMenu()
@@ -415,8 +429,13 @@ TObjectContextMenu::TObjectContextMenu(int x, int y, int ParentWidth, int Parent
 	if (CreatureID != 0) {
 		if (CreatureID == PlayerState().GetID()) {
 			AddEntry(EVENT_MENU_SET_OUTFIT, "Set Outfit", nullptr);
-			if (PlayerState().IsInParty() && !PlayerState().IsInFight())
+			if (PlayerState().IsInParty() && !PlayerState().IsInFight()) {
+				// Patella-Plus: 8.60's leader switches the shared experience (Tibia.exe 8.60 FUN_00452bb0, event 0x2728).
+				if (patella::HasSharedExperience(Preferences().GetClientVersion()) && PlayerState().IsPartyLeader())
+					AddEntry(EVENT_MENU_SHARED_EXPERIENCE,
+						PlayerState().IsSharingExperience() ? "Disable Shared Experience" : "Enable Shared Experience", nullptr);
 				AddEntry(EVENT_MENU_LEAVE_PARTY, "Leave Party", nullptr);
+			}
 		} else {
 			if (CreatureID == Creatures().GetAttackID())
 				AddEntry(EVENT_MENU_STOP_ATTACK, "Stop Attack", ClassicControl ? nullptr : "(Alt)");
@@ -438,7 +457,7 @@ TObjectContextMenu::TObjectContextMenu(int x, int y, int ParentWidth, int Parent
 					AddEntry(EVENT_MENU_ADD_VIP, "Add to VIP list", nullptr);
 				Text.Format("{} {}", Talk().IsIgnored(TALK_NONE, Creature->Name, -1) ? "Unignore" : "Ignore", Creature->Name);
 				AddEntry(EVENT_MENU_IGNORE, Text, nullptr);
-				switch (PlayerState().GetPartyFlag()) {
+				switch (PartyRole(PlayerState().GetPartyFlag())) {
 				case PARTY_NONE:
 				case PARTY_INVITEE:
 					if (Creature->PARTYFlag == PARTY_INVITER) {
@@ -461,7 +480,7 @@ TObjectContextMenu::TObjectContextMenu(int x, int y, int ParentWidth, int Parent
 					if (Creature->PARTYFlag == PARTY_INVITEE) {
 						Text.Format("Revoke {}'s Invitation", Creature->Name);
 						AddEntry(EVENT_MENU_REVOKE_PARTY_INVITE, Text, nullptr);
-					} else if (Creature->PARTYFlag == PARTY_MEMBER) {
+					} else if (PartyRole(Creature->PARTYFlag) == PARTY_MEMBER) {
 						Text.Format("Pass Leadership to {}", Creature->Name);
 						AddEntry(EVENT_MENU_PASS_PARTY_LEADER, Text, nullptr);
 					} else {
@@ -474,13 +493,26 @@ TObjectContextMenu::TObjectContextMenu(int x, int y, int ParentWidth, int Parent
 				}
 			}
 		}
-		Separator = true;
-		AddEntry(EVENT_MENU_COPY, "Copy Name", nullptr);
-		if (Creatures().IsPlayer(CreatureID) && CreatureID != PlayerState().GetID()
-			&& Session().CheckAnyRight()) {
+		if (patella::HasReportOffence(Preferences().GetClientVersion())) {
+			// Patella-Plus: 8.60 offers "Report Offence" on another player, before "Rule Violation" and "Copy Name"
+			// (Tibia.exe 8.60 FUN_00452bb0).
+			if (Creatures().IsPlayer(CreatureID) && CreatureID != PlayerState().GetID()) {
+				Separator = true;
+				AddEntry(EVENT_MENU_REPORT_OFFENCE, "Report Offence", nullptr);
+				if (Session().CheckAnyRight())
+					AddEntry(EVENT_MENU_RULE_VIOLATION, "Rule Violation", nullptr);
+			}
 			Separator = true;
-			AddEntry(EVENT_MENU_RULE_VIOLATION, "Rule Violation", nullptr);
+			AddEntry(EVENT_MENU_COPY, "Copy Name", nullptr);
+		} else {
 			Separator = true;
+			AddEntry(EVENT_MENU_COPY, "Copy Name", nullptr);
+			if (Creatures().IsPlayer(CreatureID) && CreatureID != PlayerState().GetID()
+				&& Session().CheckAnyRight()) {
+				Separator = true;
+				AddEntry(EVENT_MENU_RULE_VIOLATION, "Rule Violation", nullptr);
+				Separator = true;
+			}
 		}
 	}
 	Show(x, y, ParentWidth, ParentHeight);
@@ -603,6 +635,15 @@ void TObjectContextMenu::HandleEvent(int Event)
 	case EVENT_MENU_LEAVE_PARTY:
 		Communication().SendLeaveParty();
 		break;
+	case EVENT_MENU_SHARED_EXPERIENCE: // Patella-Plus: 8.60's, the state the menu showed switched
+		Communication().SendSharedExperience(!PlayerState().IsSharingExperience());
+		break;
+	case EVENT_MENU_REPORT_OFFENCE: { // Patella-Plus: 8.60's, a bot may be reported (Tibia.exe 8.60 FUN_00452bb0)
+		const TCreature *Creature = Creatures().GetCreature(CreatureID);
+		if (Creature != nullptr)
+			OpenReportOffence(Creature->Name, true, nullptr);
+		break;
+	}
 	case EVENT_MENU_RULE_VIOLATION: {
 		// The rule violation dialog gets a copy of the name (Control.cpp
 		// deletes it).
@@ -647,7 +688,7 @@ TCreatureContextMenu::TCreatureContextMenu(uint32 CreatureID, int x, int y, int 
 		Text.Format("{} {}", Talk().IsIgnored(TALK_NONE, Creature->Name, -1) ? "Unignore" : "Ignore",
 			Creature->Name);
 		AddEntry(EVENT_MENU_IGNORE, Text, nullptr);
-		switch (PlayerState().GetPartyFlag()) {
+		switch (PartyRole(PlayerState().GetPartyFlag())) {
 		case PARTY_NONE:
 		case PARTY_INVITEE:
 			if (Creature->PARTYFlag == PARTY_INVITER) {
@@ -670,7 +711,7 @@ TCreatureContextMenu::TCreatureContextMenu(uint32 CreatureID, int x, int y, int 
 			if (Creature->PARTYFlag == PARTY_INVITEE) {
 				Text.Format("Revoke {}'s Invitation", Creature->Name);
 				AddEntry(EVENT_MENU_REVOKE_PARTY_INVITE, Text, nullptr);
-			} else if (Creature->PARTYFlag == PARTY_MEMBER) {
+			} else if (PartyRole(Creature->PARTYFlag) == PARTY_MEMBER) {
 				Text.Format("Pass Leadership to {}", Creature->Name);
 				AddEntry(EVENT_MENU_PASS_PARTY_LEADER, Text, nullptr);
 			} else {
@@ -683,11 +724,24 @@ TCreatureContextMenu::TCreatureContextMenu(uint32 CreatureID, int x, int y, int 
 		}
 		Separator = true;
 	}
-	AddEntry(EVENT_MENU_COPY, "Copy Name", nullptr);
-	if (Creature != nullptr && Creatures().IsPlayer(this->CreatureID) && Session().CheckAnyRight()) {
-		Separator = true;
-		AddEntry(EVENT_MENU_RULE_VIOLATION, "Rule Violation", nullptr);
-		Separator = true;
+	if (patella::HasReportOffence(Preferences().GetClientVersion())) {
+		// Patella-Plus: 8.60 offers "Report Offence" on another player, before "Rule Violation" and "Copy Name"
+		// (Tibia.exe 8.60 FUN_004534b0).
+		if (Creature != nullptr && Creatures().IsPlayer(this->CreatureID) && this->CreatureID != PlayerState().GetID()) {
+			Separator = true;
+			AddEntry(EVENT_MENU_REPORT_OFFENCE, "Report Offence", nullptr);
+			if (Session().CheckAnyRight())
+				AddEntry(EVENT_MENU_RULE_VIOLATION, "Rule Violation", nullptr);
+			Separator = true;
+		}
+		AddEntry(EVENT_MENU_COPY, "Copy Name", nullptr);
+	} else {
+		AddEntry(EVENT_MENU_COPY, "Copy Name", nullptr);
+		if (Creature != nullptr && Creatures().IsPlayer(this->CreatureID) && Session().CheckAnyRight()) {
+			Separator = true;
+			AddEntry(EVENT_MENU_RULE_VIOLATION, "Rule Violation", nullptr);
+			Separator = true;
+		}
 	}
 	Show(x, y, ParentWidth, ParentHeight);
 }
@@ -769,6 +823,12 @@ void TCreatureContextMenu::HandleEvent(int Event)
 			Communication().SendPassPartyLeadership(Creature->CreatureID);
 		break;
 	}
+	case EVENT_MENU_REPORT_OFFENCE: { // Patella-Plus: 8.60's, a bot may be reported (Tibia.exe 8.60 FUN_004534b0)
+		const TCreature *Creature = Creatures().GetCreature(CreatureID);
+		if (Creature != nullptr)
+			OpenReportOffence(Creature->Name, true, nullptr);
+		break;
+	}
 	case EVENT_MENU_RULE_VIOLATION: {
 		TCreature *Creature = Creatures().GetCreature(CreatureID);
 		if (Creature != nullptr && Session().CheckAnyRight()) {
@@ -816,7 +876,15 @@ TBuddyContextMenu::TBuddyContextMenu(uint32 _CharacterID, int x, int y, int Pare
 		AddEntry(EVENT_MENU_HIDE_OFFLINE, Preferences().GetBuddyHideOffline() ? "Show offline VIPs" : "Hide offline VIPs",
 			nullptr);
 	Separator = true;
-	if (Position != -1) {
+	if (Position != -1 && patella::HasReportOffence(Preferences().GetClientVersion())) {
+		// Patella-Plus: 8.60 offers "Report Offence" on the VIP, before "Rule Violation" and "Copy Name" (Tibia.exe
+		// 8.60 FUN_00453921).
+		AddEntry(EVENT_MENU_REPORT_OFFENCE, "Report Offence", nullptr);
+		if (Session().CheckAnyRight())
+			AddEntry(EVENT_MENU_RULE_VIOLATION, "Rule Violation", nullptr);
+		Separator = true;
+		AddEntry(EVENT_MENU_COPY_NAME, "Copy Name", nullptr);
+	} else if (Position != -1) {
 		AddEntry(EVENT_MENU_COPY_NAME, "Copy Name", nullptr);
 		if (Session().CheckAnyRight()) {
 			Separator = true;
@@ -830,6 +898,12 @@ TBuddyContextMenu::TBuddyContextMenu(uint32 _CharacterID, int x, int y, int Pare
 void TBuddyContextMenu::HandleEvent(int Event)
 {
 	switch (Event) {
+	case EVENT_MENU_REPORT_OFFENCE: { // Patella-Plus: 8.60's, no bot report (Tibia.exe 8.60 FUN_004539f0)
+		const int Position = Creatures().GetBuddyPosition(CharacterID);
+		if (Position != -1)
+			OpenReportOffence(Creatures().GetBuddyListName(Position), false, nullptr);
+		break;
+	}
 	case EVENT_MENU_RULE_VIOLATION: {
 		const int Position = Creatures().GetBuddyPosition(CharacterID);
 		if (Position != -1 && Session().CheckAnyRight()) {
@@ -925,6 +999,25 @@ TTextContextMenu::TTextContextMenu(TTextWindow *_TextWindow, int _LineNumber, in
 			Separator = true;
 		}
 	}
+	if (patella::HasReportOffence(Preferences().GetClientVersion())) {
+		// Patella-Plus: 8.60's order, "Report Offence" for a line with a speaker before "Rule Violation" and
+		// "Copy Name" (Tibia.exe 8.60 FUN_00453d60).
+		AddEntry(EVENT_MENU_SELECT_ALL, "Select all", nullptr);
+		if (TextWindow->HasSelection())
+			AddEntry(EVENT_MENU_COPY, "Copy", nullptr);
+		if (Line != nullptr)
+			AddEntry(EVENT_MENU_COPY_MESSAGE, "Copy Message", nullptr);
+		if (HasSpeaker) {
+			Separator = true;
+			AddEntry(EVENT_MENU_REPORT_OFFENCE, "Report Offence", nullptr);
+			if (Session().CheckAnyRight())
+				AddEntry(EVENT_MENU_RULE_VIOLATION, "Rule Violation", nullptr);
+			Separator = true;
+			AddEntry(EVENT_MENU_COPY_NAME, "Copy Name", nullptr);
+		}
+		Show(x, y, ParentWidth, ParentHeight);
+		return;
+	}
 	if (TextWindow->HasSelection())
 		AddEntry(EVENT_MENU_COPY, "Copy", nullptr);
 	if (HasSpeaker)
@@ -997,6 +1090,12 @@ void TTextContextMenu::HandleEvent(int Event)
 	}
 	case EVENT_MENU_SELECT_ALL:
 		TextWindow->SelectAll();
+		break;
+	case EVENT_MENU_REPORT_OFFENCE: // Patella-Plus: 8.60's, the statement if the line is one, else the speaker
+		if (Line != nullptr && Line->StatementID != 0)
+			OpenReportOffence(nullptr, false, Line);
+		else if (Speaker != nullptr)
+			OpenReportOffence(Speaker, false, nullptr);
 		break;
 	case EVENT_MENU_RULE_VIOLATION:
 		if (Session().CheckAnyRight()) {
@@ -1246,6 +1345,14 @@ TSkillContextMenu::TSkillContextMenu(TSkillsWindowBody *_SkillsWindow, int x, in
 	// Patella-Plus: the bars a developer fixed (BuildConfig.h) have no entries, and "all" is left out when every bar is
 	// fixed (the client keeps the fixed bars as they are either way).
 	using namespace patella::buildconfig;
+	if constexpr (!IsForced(OptionExperienceBar)) {
+		// Patella-Plus: 8.60's experience bar and its counter of the experience per hour (Tibia.exe 8.60 FUN_00455240).
+		if (patella::HasExperienceBar(Preferences().GetClientVersion())) {
+			AddEntry(EVENT_MENU_RESET_EXPERIENCE, "Reset Experience Counter", nullptr);
+			AddEntry(EVENT_MENU_EXPERIENCE_BAR, Preferences().GetExperienceBar() ? "Hide Experience" : "Show Experience",
+				nullptr);
+		}
+	}
 	if constexpr (!IsForced(OptionLevelBar))
 		AddEntry(EVENT_MENU_LEVEL_BAR, Preferences().GetLevelBar() ? "Hide Level" : "Show Level", nullptr);
 	if constexpr (!IsForced(OptionMagLevelBar))
@@ -1263,7 +1370,7 @@ TSkillContextMenu::TSkillContextMenu(TSkillsWindowBody *_SkillsWindow, int x, in
 		AddEntry(EVENT_MENU_FISHING_BAR, Preferences().GetSkillBar(6) ? "Hide Fishing" : "Show Fishing", nullptr);
 	}
 	if constexpr (!IsForced(OptionStaminaBar)) {
-		if (Preferences().GetClientVersion() == patella::CLIENT_VERSION_800) // Patella-Plus: 8.00's stamina
+		if (patella::HasStamina(Preferences().GetClientVersion())) // Patella-Plus: 8.00's stamina
 			AddEntry(EVENT_MENU_STAMINA_BAR, Preferences().GetStaminaBar() ? "Hide Stamina" : "Show Stamina", nullptr);
 	}
 	if constexpr (!IsForced(OptionLevelBar) || !IsForced(OptionMagLevelBar) || !IsForced(OptionSkillBars)) {
@@ -1296,7 +1403,14 @@ void TSkillContextMenu::HandleEvent(int Event)
 	case EVENT_MENU_STAMINA_BAR:
 		Preferences().SetStaminaBar(!Preferences().GetStaminaBar());
 		break;
+	case EVENT_MENU_RESET_EXPERIENCE: // Patella-Plus: 8.60's
+		PlayerState().ResetExperienceCounter();
+		break;
+	case EVENT_MENU_EXPERIENCE_BAR: // Patella-Plus: 8.60's
+		Preferences().SetExperienceBar(!Preferences().GetExperienceBar());
+		break;
 	case EVENT_MENU_SHOW_ALL_BARS:
+		Preferences().SetExperienceBar(true); // Patella-Plus: 8.60's
 		Preferences().SetStaminaBar(true);
 		Preferences().SetLevelBar(true);
 		Preferences().SetMagLevelBar(true);
@@ -1304,6 +1418,7 @@ void TSkillContextMenu::HandleEvent(int Event)
 			Preferences().SetSkillBar(i, true);
 		break;
 	case EVENT_MENU_HIDE_ALL_BARS:
+		Preferences().SetExperienceBar(false); // Patella-Plus: 8.60's
 		Preferences().SetStaminaBar(false);
 		Preferences().SetLevelBar(false);
 		Preferences().SetMagLevelBar(false);
@@ -1316,4 +1431,83 @@ void TSkillContextMenu::HandleEvent(int Event)
 	if (SkillsWindow != nullptr)
 		ArrangeSkillsWindow(SkillsWindow);
 }
+
+// --- TNpcTradeContextMenu ------------------------------------------------------
+
+// Patella-Plus: 8.60's (FUN_004556e0), the toggles after a separator.
+TNpcTradeContextMenu::TNpcTradeContextMenu(bool Buy, int x, int y, int ParentWidth, int ParentHeight)
+{
+	using namespace patella::buildconfig;
+	if (Buy) {
+		if constexpr (!IsForced(OptionSortOrderBuy)) {
+			const int Order = Preferences().GetSortOrderBuy();
+			if (Order != 0)
+				AddEntry(EVENT_MENU_BUY_SORT_BY_NAME, "Sort by name", nullptr);
+			if (Order != 1)
+				AddEntry(EVENT_MENU_BUY_SORT_BY_PRICE, "Sort by price", nullptr);
+			if (Order != 2)
+				AddEntry(EVENT_MENU_BUY_SORT_BY_WEIGHT, "Sort by weight", nullptr);
+		}
+		Separator = true;
+		if constexpr (!IsForced(OptionBuyWithBackpacks))
+			AddEntry(EVENT_MENU_BUY_WITH_BACKPACKS,
+				Preferences().GetBuyWithBackpacks() ? "Buy no backpacks" : "Buy with backpacks", nullptr);
+		if constexpr (!IsForced(OptionIgnoreCapacity))
+			AddEntry(EVENT_MENU_IGNORE_CAPACITY,
+				Preferences().GetIgnoreCapacity() ? "Consider capacity" : "Ignore capacity", nullptr);
+	} else {
+		if constexpr (!IsForced(OptionSortOrderSell)) {
+			const int Order = Preferences().GetSortOrderSell();
+			if (Order != 0)
+				AddEntry(EVENT_MENU_SELL_SORT_BY_NAME, "Sort by name", nullptr);
+			if (Order != 1)
+				AddEntry(EVENT_MENU_SELL_SORT_BY_PRICE, "Sort by price", nullptr);
+			if (Order != 2)
+				AddEntry(EVENT_MENU_SELL_SORT_BY_AMOUNT, "Sort by amount", nullptr);
+		}
+		Separator = true;
+		if constexpr (!IsForced(OptionSellEquipped))
+			AddEntry(EVENT_MENU_SELL_EQUIPPED, Preferences().GetSellEquipped() ? "Ignore equipped" : "Sell equipped",
+				nullptr);
+	}
+	Show(x, y, ParentWidth, ParentHeight);
+}
+
+// Patella-Plus: 8.60's FUN_00451440, then message 0x3c (the list again).
+void TNpcTradeContextMenu::HandleEvent(int Event)
+{
+	switch (Event) {
+	case EVENT_MENU_BUY_SORT_BY_NAME:
+		Preferences().SetSortOrderBuy(0);
+		break;
+	case EVENT_MENU_BUY_SORT_BY_PRICE:
+		Preferences().SetSortOrderBuy(1);
+		break;
+	case EVENT_MENU_BUY_SORT_BY_WEIGHT:
+		Preferences().SetSortOrderBuy(2);
+		break;
+	case EVENT_MENU_BUY_WITH_BACKPACKS:
+		Preferences().SetBuyWithBackpacks(!Preferences().GetBuyWithBackpacks());
+		break;
+	case EVENT_MENU_IGNORE_CAPACITY:
+		Preferences().SetIgnoreCapacity(!Preferences().GetIgnoreCapacity());
+		break;
+	case EVENT_MENU_SELL_SORT_BY_NAME:
+		Preferences().SetSortOrderSell(0);
+		break;
+	case EVENT_MENU_SELL_SORT_BY_PRICE:
+		Preferences().SetSortOrderSell(1);
+		break;
+	case EVENT_MENU_SELL_SORT_BY_AMOUNT:
+		Preferences().SetSortOrderSell(2);
+		break;
+	case EVENT_MENU_SELL_EQUIPPED:
+		Preferences().SetSellEquipped(!Preferences().GetSellEquipped());
+		break;
+	default:
+		TERROR1("unknown event", Event);
+	}
+	RefreshNpcTradeWindow();
+}
+
 // NOLINTEND(cppcoreguidelines-owning-memory,cppcoreguidelines-pro-type-vararg)

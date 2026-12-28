@@ -6,6 +6,9 @@
 // Wire format, from SendCommand and PrepareNextPacket:
 //   unencrypted: [u16 length][payload]
 //   encrypted:   [u16 total][XTEA([u16 length][payload][random padding to 8])]
+// Patella-Plus: 8.60's (HasChecksum), an Adler-32 checksum of what follows it after the size:
+//   unencrypted: [u16 4 + length][u32 Adler-32][payload]
+//   encrypted:   [u16 4 + total][u32 Adler-32 of the ciphertext][XTEA([u16 length][payload][random padding to 8])]
 
 #include "Network.h"
 #include "BuildConfig.h"
@@ -23,6 +26,29 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+
+namespace {
+
+// Patella-Plus: 8.60's Adler-32 (Tibia.exe 8.60 FUN_0055a1d0): modulo 65521, a from 1, b from 0, in blocks of 5552
+// bytes, b << 16 | a.
+uint32 Adler32(const uint8 *Data, int Length)
+{
+	uint32 a = 1;
+	uint32 b = 0;
+	while (Length > 0) {
+		const int Block = Length < 5552 ? Length : 5552;
+		Length -= Block;
+		for (int i = 0; i < Block; i++) {
+			a += *Data++;
+			b += a;
+		}
+		a %= 65521;
+		b %= 65521;
+	}
+	return b << 16 | a;
+}
+
+} // namespace
 
 // The data is TNetwork's (Network.h). The socket is the platform's (ISocket, platform/Socket.h), and its events come to
 // TNetwork's OnConnect, OnReceive and OnClose.
@@ -180,13 +206,16 @@ int patella::TNetwork::GetServerErrorCode()
 	return Server->ErrorCode;
 }
 
-// Reserves the 4 header bytes that SendCommand fills in.
+// Reserves the 4 header bytes that SendCommand fills in (Patella-Plus: 8 in 8.60, Tibia.exe 8.60 FUN_004f8290: the
+// size, the checksum and the length).
 void patella::TNetwork::BeginCommand(int CommandType)
 {
 	PATELLA_ASSERT_VALUES(In(CommandType,0,255), CommandType);
 	patella::log::Debug("send 0x{:02x}", CommandType); // Patella-Plus: the desync trace
 	SendBuffer.Position = 0;
 	SendBuffer.PutWord(0);
+	if (HasChecksum(Preferences.GetClientVersion()))
+		SendBuffer.PutQuad(0);
 	SendBuffer.PutWord(0);
 	SendBuffer.PutByte((uint8)CommandType);
 }
@@ -224,6 +253,10 @@ void patella::TNetwork::SendCommand(bool Encrypt)
 {
 	if (Socket == nullptr)
 		return;
+	if (HasChecksum(Preferences.GetClientVersion())) {
+		SendCommand860(Encrypt);
+		return;
+	}
 	const int Size = SendBuffer.Position - 4;
 	if (!Encrypt) {
 		SendBuffer.Position = 0;
@@ -247,6 +280,39 @@ void patella::TNetwork::SendCommand(bool Encrypt)
 		TERROR("Symmetric encryption failed with unknown exception");
 	}
 	Sockets.Send(Socket, SendData.data(), Length + 2);
+}
+
+// Patella-Plus: 8.60's SendCommand (Tibia.exe 8.60 FUN_004f8e40). Unencrypted (the two logins) the size, the checksum
+// of the payload and the payload, without the length; encrypted the length, the payload and rand()'s padding to a
+// multiple of 8 are encrypted from offset 6, and the checksum is the ciphertext's.
+void patella::TNetwork::SendCommand860(bool Encrypt)
+{
+	const int End = SendBuffer.Position;
+	if (!Encrypt) {
+		SendBuffer.Position = 2;
+		SendBuffer.PutWord((uint16)(End - 4));
+		SendBuffer.PutQuad(Adler32(&SendData[8], End - 8));
+		Sockets.Send(Socket, &SendData[2], End - 2);
+		return;
+	}
+	const int Size = End - 8;
+	int Length = End - 6;
+	while (Length % 8 != 0) {
+		SendBuffer.PutByte((uint8)(rand() % 256));
+		Length++;
+	}
+	SendBuffer.Position = 6;
+	SendBuffer.PutWord((uint16)Size);
+	try {
+		for (int i = 6; i < Length + 6; i += 8)
+			SymmetricKey.EncryptBlock(TXTEA::TBlock(&SendData[i], 8));
+	} catch (...) {
+		TERROR("Symmetric encryption failed with unknown exception");
+	}
+	SendBuffer.Position = 0;
+	SendBuffer.PutWord((uint16)(Length + 4));
+	SendBuffer.PutQuad(Adler32(&SendData[6], Length));
+	Sockets.Send(Socket, SendData.data(), Length + 6);
 }
 
 // Drops the packet already read, then decrypts the next complete packet in place
@@ -282,6 +348,11 @@ void patella::TNetwork::PrepareNextPacket()
 		ReceiveBuffer.Position = 0;
 		const int PacketSize = ReceiveBuffer.GetWord();
 		const int FrameEnd = PacketSize + 2;
+		if (HasChecksum(Preferences.GetClientVersion())) {
+			if (PrepareFrame860(PacketSize))
+				return;
+			continue;
+		}
 		if (PacketSize % 8 != 0) {
 			patella::log::Warn("server frame dropped: its size {} is no multiple of 8", PacketSize);
 			DropFrame(FrameEnd);
@@ -311,6 +382,59 @@ void patella::TNetwork::PrepareNextPacket()
 		ReceiveBuffer.SetSize(Size);
 		return;
 	}
+}
+
+// Patella-Plus: PrepareNextPacket's frame in 8.60 (Tibia.exe 8.60 FUN_004f9270), after its size: true when ReceiveBuffer
+// points at the packet's payload, false when the frame is dropped or its packet is empty (the next frame is prepared
+// in its place). The size counts the checksum: it holds at least one block after it (12), and what follows the
+// checksum is whole blocks. The checksum is the Adler-32 of the bytes after it, still encrypted. The game server's
+// first frame, its challenge (0x1f), comes before the game login and so unencrypted: in the state that waits for it
+// (CONNECTION_GAME_LOGIN_SENT, Tibia.exe 8.60's state 6) nothing is decrypted. The payload is copied to PacketHeader.
+//
+// The deliberate differences of PrepareNextPacket's comment hold here too, 4 bytes further on: a size below 12 or
+// not 4 more than a multiple of 8, and a checksum that is not correct (Tibia.exe threw "packet size is too small even
+// for one encrypted block", "packet size does not fit to symmetric encryption", "checksum is not correct"), drop the
+// frame; so does a length that runs past it.
+bool patella::TNetwork::PrepareFrame860(int PacketSize)
+{
+	const int FrameEnd = PacketSize + 2;
+	if (PacketSize < 12 || (PacketSize - 4) % 8 != 0) {
+		patella::log::Warn("server frame dropped: its size {} is below 12 or not 4 more than a multiple of 8", PacketSize);
+		DropFrame(FrameEnd);
+		return false;
+	}
+	ReceiveBuffer.Size = 8;
+	const uint32 Checksum = ReceiveBuffer.GetQuad();
+	if (Checksum != Adler32(&ReceiveData[6], PacketSize - 4)) {
+		patella::log::Warn("server frame dropped: its checksum is not correct (size {})", PacketSize);
+		DropFrame(FrameEnd);
+		return false;
+	}
+	if (!HasLoginChallenge(Preferences.GetClientVersion())
+		|| Session.GetConnectionState() != CONNECTION_GAME_LOGIN_SENT) {
+		try {
+			for (int i = 6; i < PacketSize + 2; i += 8)
+				SymmetricKey.DecryptBlock(TXTEA::TBlock(&ReceiveData[i], 8));
+		} catch (...) {
+			TERROR("Symmetric decryption failed with unknown exception");
+		}
+	}
+	const int Length = ReceiveBuffer.GetWord();
+	const int Size = Length + 8;
+	memset(PacketHeader.data(), 0, sizeof(PacketHeader));
+	ReceiveRead = FrameEnd;
+	const int Header = Length < 16 ? Length : 16;
+	memcpy(PacketHeader.data(), &ReceiveData[8], Header < FrameEnd - 8 ? Header : FrameEnd - 8);
+	if (Size > FrameEnd) {
+		patella::log::Warn("server frame dropped: its length {} runs past its size {}", Length, PacketSize);
+		DropFrame(FrameEnd);
+		return false;
+	}
+	// An empty packet (inner length 0) has no command.
+	if (Size == 8)
+		return false;
+	ReceiveBuffer.SetSize(Size);
+	return true;
 }
 
 // Not the original's: the frame up to FrameEnd is dropped (the next PrepareNextPacket moves the data after it down) and
@@ -574,7 +698,7 @@ void patella::TNetwork::GetErrorMessage(patella::TSpan<char, ERROR_MESSAGE_SIZE>
 	Message[0] = 0;
 	// Every caller passes new char[1024] (ERROR_MESSAGE_SIZE); the longest message has about 300 characters.
 	TStringBuffer Out(Message, MessageBuffer.size());
-	if (Preferences.GetClientVersion() == CLIENT_VERSION_800) {
+	if (UsesInterface800(Preferences.GetClientVersion())) {
 		GetErrorMessage800(Out, ErrorCode, ErrorType);
 		return;
 	}
