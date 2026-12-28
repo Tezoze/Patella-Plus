@@ -115,6 +115,9 @@ inline constexpr std::optional<bool> OptionTextualEffects = optional; // (true)
 inline constexpr std::optional<bool> OptionDragFullStacks = optional; // (false) Patella-Plus
 // Patella-Plus: a held walking key walks on as soon as a step is over; off, only the keyboard's repeat walks on.
 inline constexpr std::optional<bool> OptionHeldKeyWalking = optional; // (true)
+// Patella-Plus: the player can pull the client's own windows (bags, Battle, Skills, ...) out of their column, so that they float
+// over the map; off, they stay in it as in the original. Mods' windows can float in either case.
+inline constexpr std::optional<bool> OptionFloatingWindows = optional; // (true)
 // Advanced Graphics.
 inline constexpr std::optional<bool> OptionLightEffects = optional;        // (true) off: the original's dithered darkness
 inline constexpr std::optional<int> OptionNoStretching = optional;         // (chosen at the first start) 1 don't stretch the map, 0 stretch it
@@ -168,6 +171,11 @@ inline constexpr std::optional<int> OptionClientVersion = optional; // (772)
 // Mods page. Forced false, the client has no mods and no such page. true is the same as optional: the player can always
 // leave every mod off, and there is no key for it in Patella.ini.
 inline constexpr std::optional<bool> OptionMods = optional;
+// The client's own modules, which make its windows (Patella-Plus), in the folder modules beside Patella.ini, where the
+// player may change them and add more. Forced false, the client runs the copies in its executable and never touches the
+// folder; so does --own-modules on the command line, for once. true is the same as optional: there is no key for it in
+// Patella.ini.
+inline constexpr std::optional<bool> OptionModules = optional;
 // The Mods page's "Developer mode" (Patella-Plus), for people who write mods: a mod starts again by itself when one of its
 // files changes.
 inline constexpr std::optional<bool> OptionModDeveloper = optional; // (false)

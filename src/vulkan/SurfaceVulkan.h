@@ -18,6 +18,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 #include "common.h"
@@ -81,6 +82,7 @@ public:
 	void DrawPage(std::span<const TPageVertex> Vertices, std::span<const int> Indices, float x, float y, int PageImage,
 		patella::platform::TEdgeRect Clip) override;
 	unsigned PageImageGeneration() override;
+	void SetPartClip(std::optional<patella::platform::TEdgeRect> Clip) override;
 
 	// The device's name ("" without one; DeviceSettings.h GetDeviceName).
 	[[nodiscard]] const char *DeviceName() const;

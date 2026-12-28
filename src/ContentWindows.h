@@ -1,7 +1,7 @@
 // ContentWindows.h: the windows of the side bar and of the dialog column.
 //
-// MainWindow.cpp fills two TDialogWindow columns (DialogWindow.h) with these
-// windows. The side panel holds the side-bar windows, TContentWindows with
+// MainWindow.cpp makes them, and the modules' screen (ScreenWindow.h,
+// Patella-Plus) says where they are. The side panel holds the side-bar windows, TContentWindows with
 // fixed contents: the inventory (identifier 1, a plain TContentWindow with a
 // TInventoryView and a TCombatControls, made by CreateInventoryWindow), the
 // small inventory (2, TSmallInventoryWindow), the automap (3,
@@ -9,10 +9,10 @@
 // bars (4, TStatusWindow) and the buttons that open the skill, battle and
 // VIP windows (5, TButtonsWindow). The dialog column holds TSubWindows with a
 // body (TSubWindowBody): the containers (0x40 plus the container number), the
-// skills (6), the battle list (7), the trade (8, TRADE_WINDOW) and the VIP
-// list (9). The Create* functions build those windows with their buttons,
-// icon and title and size them before MainWindow.cpp hands them to
-// Rearrange(16).
+// battle list (7), the trade (8, TRADE_WINDOW) and the VIP list (9). The
+// Create* functions build those windows before MainWindow.cpp opens them as
+// parts of the modules' screen (mods/ClientScreen.h). The skills (6) are a
+// module's.
 
 #pragma once
 
@@ -24,21 +24,17 @@
 #include "types/FixedString.h"
 #include <memory>
 
-class TSkillContextMenu; // ContextMenus.h
-
 // --- The side-bar windows -------------------------------------------------------
 
 // Identifier 5: the buttons that open and close the skill, battle and VIP
-// windows of the dialog column (_CheckObject, whose windows they show as
-// pressed) and "Logout". Their events go to the main window (14 skills, 15
+// windows (pressed while the window is open) and "Logout". Their events go to the main window (14 skills, 15
 // battle, 22 VIP, 507 logout).
 class TButtonsWindow : public TContentWindow {
 public:
-	TButtonsWindow(TDialogWindow *_CheckObject, TWindow *Receiver);
+	TButtonsWindow(TWindow *Receiver);
 	void Draw(int Surface, int x, int y) override;
 	bool HelpMouseMove(int x, int y) override;
 
-	TDialogWindow *CheckObject;
 	TTextToggleButton *SkillsButton;
 	TTextToggleButton *BattleButton;
 	TTextToggleButton *BuddyButton;
@@ -245,35 +241,6 @@ protected:
 	void OnClose() override; // SendCloseContainer
 };
 
-// The player's skills, one per line (Lines, 15), with a progress bar for
-// those whose bar is switched on.
-class TSkillsWindowBody : public TSubWindowBody {
-public:
-	TSkillsWindowBody();
-	~TSkillsWindowBody() override;
-	void Draw(int Surface, int x, int y) override;
-	bool MouseWheel(int x, int y, int Code) override;
-	bool HelpMouseMove(int x, int y) override;
-	void MouseHover(int x, int y) override;
-	bool RightButtonUp(int x, int y, int Flags) override;
-	void SetSize(int Width, int Height) override;
-	void Arrange() override;
-	int GetMinimumHeight() override;
-	int GetInitialHeight() override;
-	int GetMaximumHeight() override;
-	int GetContentHeight() override;
-	bool GetLine(int NumberOfLine, char *Text, int &Value, int &Progress) const;
-	static int NumberOfLines();            // Patella-Plus: 16 with 8.00's stamina, 14 in 7.40
-	static constexpr int STAMINA_LINE = 7; // Patella-Plus: 8.00's
-	static constexpr int SOUL_LINE = 5;    // Patella-Plus: 7.40 has none
-	static bool IsStaminaLine(int NumberOfLine);
-	static TRGBColor BarColor(int NumberOfLine, int Progress);
-
-	TSkillContextMenu *ContextMenu; // while the skill menu (ContextMenus.cpp) is open
-	TScrollBar *ScrollBar;
-	int Lines; // 15, 16 with 8.00's stamina, 14 in 7.40 (NumberOfLines)
-};
-
 // The battle list: the opponents (Creatures.cpp) with outfit, name, health
 // bar and marks.
 class TBattleWindowBody final : public TSubWindowBody {
@@ -358,8 +325,7 @@ public:
 	~TTradeWindowBody() override;
 	void Draw(int Surface, int x, int y) override
 	{
-		if (!Minimized)
-			TWindow::Draw(Surface, x, y);
+		TWindow::Draw(Surface, x, y);
 	}
 	int GetContentHeight() override;
 	void SetSize(int Width, int Height) override;
@@ -416,7 +382,6 @@ public:
 TContentWindow *CreateInventoryWindow(TWindow *Receiver);
 TContentWindow *CreateSmallInventoryWindow(TWindow *Receiver);
 TSubWindow *CreateContainerWindow(int Container);
-TSubWindow *CreateSkillsWindow();
 TSubWindow *CreateBattleWindow();
 TSubWindow *CreateTradeWindow();
 TSubWindow *CreateBuddylistWindow();

@@ -22,6 +22,12 @@ struct TModInfo {
 
 	bool HasClosedWindows = false; // that ShowWindows opens
 
+	// One of the client's own modules, or one of the player's beside them: Id is "@game_skills".
+	bool IsModule = false;
+	bool CanRestore = false; // the player changed or removed it, and the client has its own
+	bool IsNeeded = false;   // the screen needs it: the page doesn't switch it off
+	std::string Remark;      // of a module, a few words for the list: "client's", "changed by you", "error"
+
 	bool operator==(const TModInfo &) const = default;
 };
 
@@ -35,6 +41,7 @@ public:
 	IMods &operator=(const IMods &) = delete;
 
 	virtual void Update() = 0;                                                                      // the mods' point, once per pass of the main loop
+	virtual void Settle() = 0;                                                                      // the modules hear what the client has opened, changed and closed, and the screen is laid out: before each hit test and picture
 	virtual void Stop() = 0;                                                                        // the game is left
 	virtual void Close() noexcept = 0;                                                              // after Stop: the client ends, and its surfaces go next
 	virtual void Abandon() noexcept = 0;                                                            // a fatal error: no mod code runs again
@@ -46,6 +53,7 @@ public:
 	virtual void SetOn(const std::string &Id, bool On) = 0;                                         // On also agrees to the permissions that List showed last, and starts it again after errors
 	virtual void Reload(const std::string &Id) = 0;                                                 // starts it afresh from its files, if it is on
 	virtual void ShowWindows(const std::string &Id) = 0;                                            // opens those of its windows that are closed
+	virtual void Restore(const std::string &Id) = 0;                                                // a module: the client's own again; the player's is put aside
 };
 
 } // namespace patella::mods

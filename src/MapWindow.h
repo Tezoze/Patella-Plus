@@ -150,6 +150,7 @@ public:
 	void SetSize(int Width, int Height) override;
 	int GetMinimumWidth() override;
 	int GetMinimumHeight() override;
+	[[nodiscard]] static int GetMaximumHeight(); // Patella-Plus
 	void Arrange() override;
 
 	TMapWindow *MapWindow;

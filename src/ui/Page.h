@@ -86,6 +86,7 @@ struct TLetters {
 
 struct TArea {
 	int x = 0, y = 0, Width = 0, Height = 0;
+	bool operator==(const TArea &) const = default;
 };
 
 // A frame of the client: places in its picture of skins. Corners are drawn once, edges and the middle repeated.
@@ -215,8 +216,11 @@ public:
 	virtual bool MouseMove(int x, int y) = 0;
 	virtual bool LeftButtonDown(int x, int y) = 0; // sends the place as a move first
 	virtual bool LeftButtonUp(int x, int y) = 0;
+	virtual bool RightButtonUp(int x, int y) = 0;             // data-event-rightclick
 	virtual bool MouseWheel(int x, int y, int Direction) = 0; // above 0: down
 	virtual void MouseLeave() = 0;                            // also ends a held button, without a click
+	// The nearest tooltip="..." around that place, at most 255 characters; empty: none.
+	[[nodiscard]] virtual std::string TooltipAt(int x, int y) = 0;
 
 	[[nodiscard]] virtual bool HasTextFocus() const = 0;
 	virtual void KeyPress(TPageKey Key, bool Shift, bool Control) = 0;
@@ -232,6 +236,12 @@ public:
 [[nodiscard]] bool StartPages(IPictures &Pictures);
 // After the last page.
 void EndPages() noexcept;
+
+inline constexpr std::string_view BaseStyleFile = "corelib/style.rcss";
+// The style sheet that comes before a page's own, which may change all of it; none before the first call. Pages and screens have it
+// from their making or their next Restyle on. It has the limits of a page's own styles. Not empty: what is wrong, and all stays as
+// it was. Without memory, too, but that is no fault of the text: std::bad_alloc.
+[[nodiscard]] std::string SetBaseStyle(std::string_view Text);
 
 [[nodiscard]] std::expected<std::unique_ptr<IPage>, std::string> LoadPage(const TPageSource &Source, std::string_view ModName);
 

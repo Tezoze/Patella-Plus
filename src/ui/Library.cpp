@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <cstddef>
 #include <format>
 #include <string>
@@ -99,10 +100,52 @@ bool SkinsExist(std::string_view Value)
 	constexpr std::string_view Call = "skin(";
 	for (std::size_t Pos = Value.find(Call); Pos != std::string_view::npos; Pos = Value.find(Call, Pos + 1)) {
 		if (Pos > 0 && IsNameLetter(Value[Pos - 1])) continue; // the end of another name
-		const std::string Name = Rml::StringUtilities::StripWhitespace(Rml::String(Value.substr(Pos + Call.size(), Value.find(')', Pos) - Pos - Call.size())));
+		std::string Name = Rml::StringUtilities::StripWhitespace(Rml::String(Value.substr(Pos + Call.size(), Value.find(')', Pos) - Pos - Call.size())));
+		Name.resize((std::min)(Name.find(' '), Name.size())); // behind it, where the pattern begins
 		if (!Name.starts_with("var(") && !HasSkin(Name)) return false;
 	}
 	return true;
+}
+
+constexpr std::string_view OwnStylesOnly = "only a page's own styles can say this";
+
+// What the base style's decorator may not have, else empty. A picture is found from the file of its page, and what a variable
+// stands for is known only in a page, which would then fail for it: so it is skins alone.
+std::string_view RefusedInBase(std::string_view Decorator)
+{
+	if (Decorator.contains("var(")) return "var() in a decorator";
+	int Depth = 0;
+	for (std::size_t Pos = 0; Pos < Decorator.size(); ++Pos) {
+		if (Decorator[Pos] == ')') --Depth;
+		if (Decorator[Pos] != '(' || Depth++ > 0) continue;
+		const std::string_view Before = Decorator.substr(0, Pos);
+		if (!Before.ends_with("skin") || (Pos > 4 && IsNameLetter(Before[Pos - 5]))) return "a picture";
+	}
+	return {};
+}
+
+std::string WithoutComments(std::string_view Style)
+{
+	std::string Result;
+	while (true) {
+		const std::size_t Start = Style.find("/*");
+		Result += Style.substr(0, Start);
+		const std::size_t End = Start == std::string_view::npos ? Start : Style.find("*/", Start + 2);
+		if (End == std::string_view::npos) return Result;
+		Style.remove_prefix(End + 2);
+	}
+}
+
+// The rule that gives pictures names, else empty.
+std::string_view PictureRule(std::string_view Style)
+{
+	for (std::size_t Pos = Style.find('@'); Pos != std::string_view::npos; Pos = Style.find('@', Pos + 1)) {
+		const std::size_t Start = Style.find_first_not_of(" \t\r\n", Pos + 1);
+		if (Start == std::string_view::npos) break;
+		for (const std::string_view Name : {"@spritesheet", "@decorator"})
+			if (Style.substr(Start).starts_with(Name.substr(1))) return Name;
+	}
+	return {};
 }
 
 constexpr std::array<std::string_view, 9> RefusedProperties{"box-shadow", "filter", "backdrop-filter", "mask-image", "transform", "transform-origin", "perspective", "perspective-origin", "font-effect"};
@@ -145,11 +188,16 @@ std::string CutText(std::string Text)
 	return Text;
 }
 
+std::string TPageCount::TooManyElements() const
+{
+	return IsScreen ? std::format("the screen may have at most {},{:03} elements", MaxScreenElements / 1000, MaxScreenElements % 1000) : std::format("a page may have at most {} elements, its texts included", MaxElements);
+}
+
 bool MayDraw(std::size_t Corners)
 {
 	const TPageCount *Page = Running.Page();
 	if (Page == nullptr || static_cast<std::size_t>(Page->Corners) + Corners <= MaxCorners) return true;
-	Tell(std::format("a page may show at most {} letters and boxes at the same time", MaxCorners / 4));
+	Tell(std::format("{} may show at most {} letters and boxes at the same time", Page->IsScreen ? "the screen" : "a page", MaxCorners / 4));
 	return false;
 }
 
@@ -210,6 +258,9 @@ double TDeadline::SpentMs() const
 	return std::chrono::duration<double, std::milli>(TClock::now() - Start).count();
 }
 
+TPause::TPause() : Before(std::exchange(Running.Deadline, nullptr)) {}
+TPause::~TPause() { Running.Deadline = Before; }
+
 TOwnStyles::TOwnStyles() { ++Running.OwnStyles; }
 TOwnStyles::~TOwnStyles() { --Running.OwnStyles; }
 
@@ -223,7 +274,13 @@ bool PatellaOutOfTime();
 bool PatellaAllows(const String &Property, const String &Value);
 bool PatellaMayCreate(const Element *Parent, const String &Tag);
 bool PatellaMayRead(const String &Style);
+String PatellaFileOf(const Element *Element, const String &Document);
 String PatellaCut(String Text);
+int PatellaScrollStep(const Element *Bar);
+int PatellaScrollPage(const Element *Bar);
+int PatellaSliderLength(const Element *Bar, float Track, float Least);
+int PatellaSliderTop(const Element *Bar, float Track, float Length, float Position);
+int PatellaDragged(const Element *Bar, float Track, float Length, float Top);
 
 // Reads the clock at each 16th question.
 bool PatellaOutOfTime() { return patella::ui::Running.OutOfTime(); }
@@ -233,7 +290,19 @@ bool PatellaAllows(const String &Property, const String &Value)
 {
 	using namespace patella::ui;
 	if (Running.OwnStyles > 0) return true;
-	if (Property == "font-size" || Property == "font") {
+	const TPageCount *const Page = Running.Page();
+	const bool IsBase = Page != nullptr && Page->IsBase;
+	if (IsBase) {
+		std::string_view Refused;
+		if (Property == "pointer-events") Refused = Property; // the mouse goes through the overlays of the mods because of it
+		if (Property == "fill-image") Refused = "a picture";
+		if (Property == "decorator") Refused = RefusedInBase(Value);
+		if (!Refused.empty()) {
+			Tell(std::format("{}: {}", Refused, OwnStylesOnly));
+			return false;
+		}
+	}
+	if ((Property == "font-size" && !IsBase) || Property == "font") {
 		Tell(std::format("{}: {}", Property, NoSizes));
 		return false;
 	}
@@ -265,8 +334,8 @@ bool PatellaMayCreate(const Element *Parent, const String &Tag)
 	if (Page == nullptr) return true;
 	if (Running.OutOfTime()) return false;
 	// The context's own elements and the document are more than the page named.
-	if (Page->Elements > MaxElements) {
-		Tell(std::format("a page may have at most {} elements, its texts included", MaxElements));
+	if (Page->Elements > Page->MostElements()) {
+		Tell(Page->TooManyElements());
 		return false;
 	}
 	if (Tag == "script" || Tag == "template" || Tag == "handle") {
@@ -303,6 +372,12 @@ bool PatellaMayRead(const String &Style)
 		Tell("@font-face: a page has the client's four fonts");
 		return false;
 	}
+	if (Page->IsBase) {
+		if (const std::string_view Rule = PictureRule(WithoutComments(Style)); !Rule.empty()) {
+			Tell(std::format("{}: {}", Rule, OwnStylesOnly));
+			return false;
+		}
+	}
 	int Rules = 0, Selectors = 1, Brackets = 0;
 	for (std::size_t Pos = 0; Pos < Style.size(); ++Pos) {
 		switch (Style[Pos]) {
@@ -327,14 +402,82 @@ bool PatellaMayRead(const String &Style)
 		}
 	}
 	Page->Rules += Rules;
-	if (Page->Rules > MaxRules) {
-		Tell(std::format("a page may have at most {} style rules", MaxRules));
+	if (Page->Rules > Page->MostRules()) {
+		Tell(std::format("{} may have at most {} style rules", Page->IsScreen ? "the screen" : "a page", Page->MostRules()));
 		return false;
 	}
 	return true;
 }
 
+// The file that names the picture of an element. On the modules' screen each file's elements are around its own data model, which
+// has the file's name; a mod's page is one file, and its model has none.
+String PatellaFileOf(const Element *Element, const String &Document)
+{
+	for (; Element != nullptr; Element = Element->GetParentNode())
+		if (const Variant *Model = Element->GetAttribute("data-model"); Model != nullptr && Model->GetType() == Variant::STRING) {
+			String File = Model->Get<String>();
+			return File.contains('/') ? File : Document;
+		}
+	return Document;
+}
+
 // A text that is put together while the page is shown.
 String PatellaCut(String Text) { return patella::ui::CutText(std::move(Text)); }
+
+// ---- The scroll bar of an element with the attribute scroll-step ----
+
+// The numbers of the client's own TScrollBar and TScrollBarRange (DialogElements.cpp). scroll-step is how far an arrow and the
+// wheel move. scroll-margin is what of the element's height the client doesn't count as seen: the space above and below its lines.
+namespace {
+
+int Whole(float Value) { return static_cast<int>(std::lround(Value)); }
+
+// How far the element can be scrolled.
+int MostOf(const Element *Bar)
+{
+	Element *const Scrolled = Bar->GetParentNode();
+	return Scrolled == nullptr ? 0 : (std::max)(Whole(Scrolled->GetScrollHeight() - Scrolled->GetClientHeight()), 0);
+}
+
+int VisibleOf(const Element *Bar)
+{
+	Element *const Scrolled = Bar->GetParentNode();
+	return Scrolled == nullptr ? 0 : (std::max)(Whole(Scrolled->GetClientHeight()) - Scrolled->GetAttribute<int>("scroll-margin", 0), 0);
+}
+
+} // namespace
+
+// Bar: the <scrollbarvertical> itself. 0: the element has RmlUi's own scroll bar.
+int PatellaScrollStep(const Element *Bar)
+{
+	const Element *const Scrolled = Bar->GetParentNode();
+	return Scrolled == nullptr ? 0 : (std::max)(Scrolled->GetAttribute<int>("scroll-step", 0), 0);
+}
+
+// A press beside the slider: what is seen now, but one pixel.
+int PatellaScrollPage(const Element *Bar) { return (std::max)(VisibleOf(Bar) - 1, 0); }
+
+// 0 where there is nothing to scroll: then the client shows none.
+int PatellaSliderLength(const Element *Bar, float Track, float Least)
+{
+	const int Most = MostOf(Bar), Visible = VisibleOf(Bar);
+	if (Most == 0) return 0;
+	const double Share = static_cast<double>(Visible) / static_cast<double>(Most + Visible);
+	return (std::max)(static_cast<int>(Whole(Track) * Share), Whole(Least));
+}
+
+// Position: of what is seen, from 0 to 1.
+int PatellaSliderTop(const Element *Bar, float Track, float Length, float Position)
+{
+	const int Most = MostOf(Bar);
+	return Most == 0 ? 0 : Whole(Position * static_cast<float>(Most)) * (Whole(Track) - Whole(Length)) / Most;
+}
+
+// The mouse has pulled the slider to Top in the track: how far down that is.
+int PatellaDragged(const Element *Bar, float Track, float Length, float Top)
+{
+	const int Most = MostOf(Bar);
+	return std::clamp(Whole(Top) * (Most + 1) / (std::max)(Whole(Track) - Whole(Length) + 1, 1), 0, Most);
+}
 
 } // namespace Rml

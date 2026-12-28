@@ -1,7 +1,7 @@
 #include "mods/Storage.h"
 
 #include "mods/Json.h"
-#include "mods/Package.h"
+#include "mods/PlayerFiles.h"
 
 #include <lua.h>
 #include <lualib.h>
@@ -13,10 +13,8 @@
 #include <cmath>
 #include <expected>
 #include <format>
-#include <fstream>
 #include <new>
 #include <optional>
-#include <random>
 #include <system_error>
 #include <utility>
 #include <variant>
@@ -35,7 +33,6 @@ constexpr std::size_t MaxQuoted = 60;
 constexpr int MaxTables = 100000;
 // A file that is still being written is never as old.
 constexpr std::chrono::hours OldTemporary{1};
-constexpr std::size_t TemporaryDigits = 16; // and ".tmp"
 constexpr int MaxBroken = 9;
 
 std::size_t EntrySize(std::string_view Key, std::string_view Value)
@@ -303,40 +300,6 @@ std::string Escaped(std::string_view Name)
 	return Result;
 }
 
-// Up to one byte more than a file may have; nothing when it can't be read.
-std::optional<std::string> ReadText(const fs::path &Path)
-{
-	std::ifstream File(Path, std::ios::binary);
-	if (!File) return std::nullopt;
-	std::string Text(MaxStoredBytes + 1, '\0');
-	File.read(Text.data(), static_cast<std::streamsize>(Text.size()));
-	if (File.bad()) return std::nullopt;
-	Text.resize(static_cast<std::size_t>(File.gcount()));
-	return Text;
-}
-
-// Short, as the file's own name may be nearly as long as names can be, and new each time: another client may be saving the
-// same file.
-std::string TemporaryName()
-{
-	std::random_device Random;
-	return std::format("{:08x}{:08x}.tmp", Random(), Random());
-}
-
-bool IsTemporaryName(const fs::path &Name)
-{
-	const std::u8string Digits = Name.stem().u8string();
-	return Name.extension() == ".tmp" && Digits.size() == TemporaryDigits && Digits.find_first_not_of(u8"0123456789abcdef") == std::u8string::npos;
-}
-
-bool WriteText(const fs::path &Path, std::string_view Text)
-{
-	std::ofstream File(Path, std::ios::binary | std::ios::trunc);
-	File.write(Text.data(), static_cast<std::streamsize>(Text.size()));
-	File.close(); // only now has everything been written, or not
-	return !File.fail();
-}
-
 } // namespace
 
 std::string CharacterValuesFile(std::string_view World, std::string_view Character)
@@ -347,18 +310,6 @@ std::string CharacterValuesFile(std::string_view World, std::string_view Charact
 TStoredValues::TStoredValues(const fs::path &Data, std::string_view Id, std::string InFileName)
 	: Folder(Data / Id), FileName(std::move(InFileName)), ShownFolder(std::format("mod-data/{}", Id)), Size(EmptySize)
 {
-}
-
-// Not empty: the mod's folder is something else.
-std::string TStoredValues::FolderProblem() const
-{
-	std::error_code Error;
-	const fs::file_status Status = fs::symlink_status(Folder, Error);
-	if (Status.type() == fs::file_type::not_found) return {};
-	if (Error) return ShownFolder + " can't be read";
-	if (IsLink(Folder, Status)) return ShownFolder + " is a link, not a folder";
-	if (!fs::is_directory(Status)) return ShownFolder + " is not a folder";
-	return {};
 }
 
 // What clients left that were killed while they saved.
@@ -376,41 +327,58 @@ void TStoredValues::RemoveOldTemporaries() const
 
 std::string TStoredValues::Read()
 {
+	Look();
+	return PutAside();
+}
+
+void TStoredValues::Look()
+{
 	const std::string Shown = std::format("{}/{}", ShownFolder, FileName);
 	Values.clear();
 	Size = EmptySize;
-	Changed = false;
-	ReadProblem = FolderProblem();
-	if (!ReadProblem.empty()) return {};
-	RemoveOldTemporaries();
+	Changed = Damaged = false;
+	ReadProblem = NotAFolder(Folder, ShownFolder);
+	if (!ReadProblem.empty()) return;
 
 	const fs::path File = Path();
 	std::error_code Error;
 	const fs::file_status Status = fs::symlink_status(File, Error);
-	if (Status.type() == fs::file_type::not_found) return {};
+	if (Status.type() == fs::file_type::not_found) return;
 	ReadProblem = Shown + " can't be read"; // until it is
-	if (Error) return {};
+	if (Error) return;
 	if (!fs::is_regular_file(Status)) {
 		ReadProblem = Shown + " is not a file";
-		return {};
+		return;
 	}
-	const std::optional<std::string> Text = ReadText(File);
-	if (!Text) return {};
-	if (TakeOver(*Text)) {
-		ReadProblem.clear();
-		return {};
+	const std::optional<std::string> Text = ReadTextFile(File, MaxStoredBytes);
+	if (!Text) return;
+	Damaged = !TakeOver(*Text);
+	if (Damaged) {
+		Values.clear();
+		Size = EmptySize;
 	}
-	Values.clear();
-	Size = EmptySize;
+	ReadProblem.clear();
+}
+
+std::string TStoredValues::PutAside()
+{
+	if (NotAFolder(Folder, ShownFolder).empty()) RemoveOldTemporaries();
+	if (!Damaged) return {};
+	const std::string Shown = std::format("{}/{}", ShownFolder, FileName);
+	const fs::path File = Path();
+	std::error_code Error;
 	// Beside those of earlier times, which may hold more. After so many only the last is given up.
 	std::string End = ".broken";
 	for (int Number = 2; Number <= MaxBroken && fs::symlink_status(fs::path(File).concat(End), Error).type() != fs::file_type::not_found; ++Number) End = std::format(".broken{}", Number);
 	fs::rename(File, fs::path(File).concat(End), Error);
 	if (Error) {
 		ReadProblem = std::format("{} is damaged, and can't be renamed to {}{}", Shown, FileName, End);
+		Values.clear(); // what was kept since Look must not be written over it
+		Size = EmptySize;
+		Changed = false;
 		return {};
 	}
-	ReadProblem.clear();
+	Damaged = false;
 	return std::format("the values it kept were damaged, and it starts without them; what is left of them is in {}{}", Shown, End);
 }
 
@@ -507,7 +475,7 @@ bool TStoredValues::Keep(std::string_view Name, const TJson &Value)
 
 std::string TStoredValues::Save()
 {
-	if (std::string Wrong = FolderProblem(); !Wrong.empty()) return Wrong;
+	if (std::string Wrong = NotAFolder(Folder, ShownFolder); !Wrong.empty()) return Wrong;
 	std::error_code Error;
 	fs::create_directories(Folder, Error); // what is wrong shows when the file is written
 
@@ -519,17 +487,7 @@ std::string TStoredValues::Save()
 	}
 	Text += '}';
 
-	// Written beside the file and then put in its place at once: whenever the client ends, one whole file is there.
-	const fs::path Temporary = Folder / TemporaryName();
-	bool IsDone = WriteText(Temporary, Text);
-	if (IsDone) {
-		fs::rename(Temporary, Path(), Error);
-		IsDone = !Error;
-	}
-	if (!IsDone) {
-		fs::remove(Temporary, Error);
-		return std::format("{}/{} can't be written", ShownFolder, FileName);
-	}
+	if (!PutTextFile(Path(), Text)) return std::format("{}/{} can't be written", ShownFolder, FileName);
 	Changed = false;
 	return {};
 }

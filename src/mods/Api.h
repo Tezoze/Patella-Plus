@@ -5,6 +5,7 @@
 
 #include "mods/ModGame.h"
 #include "mods/ModWindows.h"
+#include "ui/Screen.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -23,7 +24,10 @@ struct lua_State;
 namespace patella::mods {
 
 class TMachine;
+class TSetParts;
 struct TCallContext;
+struct TPartPlace;
+struct TPartView;
 
 enum class TKind { Value,
 	Event,
@@ -53,6 +57,11 @@ enum class TType {
 	Actions, // of a window: functions by name
 	Options, // Words are their names
 	Window,
+	Element,     // of the modules' screen
+	Part,        // what the client draws in it
+	Place,       // of a part; given, any of its fields may be missing
+	OpenHandler, // of client.claim
+	MenuEntries, // of ui.menu
 	Nothing,
 };
 
@@ -76,6 +85,8 @@ struct TApiEntry {
 	const char *Help;                                       // one line
 	int (*Function)(TCallContext &);                        // null for events
 	std::string (*Problem)(const TCallContext &) = nullptr; // checks what the types can't say; empty: all is well
+	bool AnyTime = false;                                   // works outside the game, too, as every event can be connected there
+	bool ModulesOnly = false;                               // an error in a mod
 };
 
 [[nodiscard]] std::span<const TApiEntry> ApiTable();
@@ -88,6 +99,17 @@ struct TWindowWish {
 	bool Floats = false;
 	std::shared_ptr<ui::TPageData> Data;              // may be null
 	std::vector<std::pair<std::string, int>> Actions; // references, as of handlers
+	lua_State *Caller = nullptr;                      // whose file asks: it is a name in that one's folder
+};
+
+// What ui.load asks for.
+struct TLoadWish {
+	std::string File;
+	ui::TNode Parent = 0; // 0: the screen itself
+	std::shared_ptr<ui::TPageData> Data;
+	std::vector<std::pair<std::string, int>> Actions;
+	lua_State *Caller = nullptr;
+	bool IsCallers = false; // the file is one of the module that called the caller's
 };
 
 // An empty text: none. IsNoMistake: such as a dialog of another mod that is open; it is no error of the mod.
@@ -96,11 +118,17 @@ struct TWindowRefusal {
 	bool IsNoMistake = false;
 };
 
-// What the functions need of the mod that calls them. The host has one for each machine, which must not outlive it. The
-// texts it answers with say what is wrong; the function's name is put in front.
+inline constexpr std::string_view NoPress = "only in answer to a key press or a click";
+
+// What the functions need of the mod or module that calls them. The host has one for each, which the machine must not outlive.
+// The texts it answers with say what is wrong; the function's name is put in front.
 class TModContext {
 public:
 	TModContext(IModGame &InGame, std::string InModName) : Game(InGame), ModName(std::move(InModName)) {}
+	// The machine's functions find their context through a pointer: one to this for what belongs to one mod or module alone.
+	[[nodiscard]] TModContext *const *Place() const { return &Itself; }
+	// The one whose handler runs now: another module's function may be at work in it. Its press is the one that counts.
+	virtual TModContext &Running() { return *this; }
 	virtual ~TModContext() = default;
 	TModContext(const TModContext &) = delete;
 	TModContext &operator=(const TModContext &) = delete;
@@ -114,6 +142,9 @@ public:
 
 	virtual bool MayAct() = 0;           // the mod has the permission "act"
 	virtual std::string TakePress() = 0; // uses up the press; not empty: there is none
+	// For windows with a server's side: all that are closed in answer to one press are one action together.
+	virtual std::string TakePressToClose() { return TakePress(); }
+	virtual bool HasPress() { return false; } // also one that is used up
 
 	// A handler is a reference (lua_ref) for TMachine::Call. The number names the connection for Disconnect and is never
 	// used again. With a number the reference is the host's, who lets go of it; with a text it isn't.
@@ -130,11 +161,36 @@ public:
 	virtual bool IsWindowOpen(int Window) = 0;
 	// The handler is called when the player closes the window. As Connect.
 	virtual std::expected<int, std::string> ConnectClose(int Window, int Handler) = 0;
+	// While there is a press: a menu of texts and what to call for each; an empty text is a line. Without a refusal the references
+	// are the host's.
+	virtual TWindowRefusal OpenMenu(const std::vector<std::pair<std::string, int>> & /*Entries*/) { return {"no menus here"}; }
 
 	// Pushes the value kept under Name, or nil.
 	virtual void PushStored(lua_State *L, std::string_view Name, bool Shared) = 0;
 	// Keeps the value at Index; nil removes it. Not empty: why it can't be kept.
 	virtual std::string Store(lua_State *L, int Index, std::string_view Name, bool Shared) = 0;
+
+	// A line of print or chat.print.
+	virtual void Show(std::string_view Line, bool InChat);
+
+	// Of the client's own modules; a mod can't call what needs these.
+	virtual bool IsModule() const { return false; }
+	virtual std::string PlainId() const { return {}; } // "game_skills"
+	virtual bool IsInside() const { return true; }     // the game; a mod always is
+	virtual ui::IScreen *Screen() { return nullptr; }
+	virtual TSetParts *Parts() { return nullptr; }
+	// With a number the references are the host's.
+	virtual std::expected<ui::TNode, std::string> LoadFile(TLoadWish) { return std::unexpected(std::string()); }
+	virtual std::string RemoveNode(ui::TNode) { return {}; }
+	virtual std::string SetNodeText(ui::TNode, const std::string & /*Text*/) { return {}; }
+	// As Connect.
+	virtual std::expected<int, std::string> ConnectNode(ui::TNode, std::string_view /*Kind*/, int /*Handler*/) { return std::unexpected(std::string()); }
+	// Pushes what the module's main.luau returned. Not empty: why not, and nothing is pushed.
+	virtual std::string PushModule(lua_State *, std::string_view /*Id*/) { return {}; }
+
+	// Calls the function at 1 with the value at 2 as the module in whose file it stands; its result is at 1. Not empty: an error for
+	// the caller.
+	virtual std::string CallOther(lua_State *) { return {}; }
 
 	IModGame &Game;
 	const std::string ModName;
@@ -145,13 +201,18 @@ public:
 	const std::shared_ptr<std::size_t> ValueBytes = std::make_shared<std::size_t>(0);
 
 private:
+	TModContext *const Itself = this;
 	std::optional<TPlayerView> KnownPlayer;
 	std::optional<std::vector<TCreatureView>> KnownCreatures;
 	std::optional<std::vector<TContainerView>> KnownContainers;
 };
 
-// One guarded function for each entry, and print; between the machine's making and its Seal.
-void RegisterApi(TMachine &Machine, TModContext &Context);
+// One guarded function for each entry, and print; between the machine's making and its Seal. For several modules in one machine:
+// Running is where the context of the one whose code runs stands at each call.
+void RegisterApi(TMachine &Machine, TModContext *const *Running);
+inline void RegisterApi(TMachine &Machine, TModContext &Context) { RegisterApi(Machine, Context.Place()); }
+[[nodiscard]] inline void *ContextPointer(TModContext *const *Place) { return const_cast<void *>(static_cast<const void *>(Place)); } // as an upvalue
+[[nodiscard]] TModContext &ContextOf(lua_State *L);                                                                                   // of the first upvalue
 
 // Each pushes one read-only table, for the arguments of events.
 void PushView(lua_State *L, const TPosition &View);
@@ -160,6 +221,8 @@ void PushView(lua_State *L, const TSkill &View);
 void PushView(lua_State *L, const TCreatureView &View);
 void PushView(lua_State *L, const TContainerView &View);
 void PushView(lua_State *L, const TMessageView &View);
+void PushView(lua_State *L, const TPartView &View);
+void PushView(lua_State *L, const TPartPlace &View);
 
 [[nodiscard]] std::string TypeFile();      // patella.d.luau
 [[nodiscard]] std::string ReferenceJson(); // for the written reference

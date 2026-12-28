@@ -24,7 +24,9 @@ inline constexpr const char *TalkWords = "say whisper yell private channel npc m
 inline constexpr const char *SayWords = "say whisper yell private channel npc"; // the talk that a player can send
 inline constexpr const char *TextWords = "admin event eventStatus status info statusOnly red blue";
 inline constexpr const char *DirectionWords = "north east south west";
-inline constexpr const char *FeatureWords = "soul stamina itemHotkeys quests npcTrade addons";
+inline constexpr const char *FeatureWords = "soul stamina itemHotkeys quests npcTrade addons experienceBar";
+// Of the client's own modules: the player's options that they show and set.
+inline constexpr const char *OptionWords = "experienceBar levelBar magicLevelBar staminaBar fistBar clubBar swordBar axeBar distanceBar shieldingBar fishingBar floatingWindows";
 
 // The word at Index, counted from 0; empty behind the last.
 [[nodiscard]] constexpr std::string_view Word(std::string_view Words, std::size_t Index)
@@ -149,6 +151,12 @@ public:
 	virtual std::string UseItem(int ItemId, std::string_view On) = 0; // On: "", "self", "target"
 	virtual std::string Crosshair(int ItemId) = 0;
 	virtual double Milliseconds() = 0;
+	// For the client's own modules.
+	virtual bool Option(std::string_view Name) = 0;         // of OptionWords
+	virtual bool IsOptionForced(std::string_view Name) = 0; // by who built the client: SetOption does nothing
+	virtual void SetOption(std::string_view Name, bool Value) = 0;
+	virtual int ExperiencePerHour() = 0; // 0: not known yet
+	virtual void ResetExperiencePerHour() = 0;
 
 	// Called inside a catch block: the text of the exception being handled when it is of the client's own kinds, which are
 	// no std::exception and whose types the mods' code doesn't know. Nothing for every other: it is passed on.

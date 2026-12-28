@@ -1684,6 +1684,12 @@ int TMapFrame::GetMinimumHeight()
 	return MapWindow->GetMinimumHeight() + SkinProperties().MapFrameBorder * 2;
 }
 
+// Patella-Plus: however wide the frame is, more would only be background.
+int TMapFrame::GetMaximumHeight()
+{
+	return Preferences().GetNoStretching() ? 352 + 2 * SkinProperties().MapFrameBorder : INT_MAX;
+}
+
 // The border (skins 8-11) and skin 7 tiled over the rest, its pattern
 // aligned to the frame.
 void TMapFrame::Arrange()

@@ -38,7 +38,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 
 	// The mouse cursors: Control.cpp draws the skin of the mouse cursor's number (Status.cpp's GetMouseCursor).
 	SKIN_CURSOR_DEFAULT = 1,
-	SKIN_CURSOR_RESIZE = 2,   // over a TResizer and the main window's splitter
+	SKIN_CURSOR_RESIZE = 2,   // where a height can be changed
 	SKIN_CURSOR_USE_WITH = 4, // ACTIONSTATE_USE_WITH and ACTIONSTATE_TRADE_WITH
 	SKIN_CURSOR_DRAGGING = 5, // ACTIONSTATE_DRAGGING
 	SKIN_CURSOR_HELP = 6,     // ACTIONSTATE_HELP
@@ -66,7 +66,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	SKIN_ICON_BUTTON_UP = 24, // TIconButton, under a buddy's icon or a mark
 	SKIN_ICON_BUTTON_DOWN = 25,
 
-	// TBorder's own frame: the side bar's, and of the free space below the side bar's windows (TDialogWindow).
+	// TBorder's own frame: the side bar's, and of the free space below the side bar's windows.
 	SKIN_BORDER_CORNER_TOPLEFT = 26,
 	SKIN_BORDER_CORNER_TOPRIGHT = 27,
 	SKIN_BORDER_CORNER_BOTTOMLEFT = 28,
@@ -76,7 +76,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	SKIN_BORDER_EDGE_TOP = 32,
 	SKIN_BORDER_EDGE_BOTTOM = 33,
 
-	SKIN_RESIZER = 42, // TResizer, when it is visible
+	SKIN_RESIZER = 42, // where a height can be changed
 
 	// TDialog's frame; the top edge is the bar a dialog is dragged by.
 	SKIN_DIALOG_CORNER_TOPLEFT = 43,
@@ -414,20 +414,10 @@ struct TStartWindowProperties {
 	TGUIPoint AccessAccountButton; // "Access Account"
 };
 
-// The frame of a sub window (TSubWindow,
-// DialogWindow.cpp).
+// The frame of a sub window, which the modules draw.
 struct TSubWindowProperties {
-	TRect Icon; // the icon's area (TSubWindow::SetIcon)
-	TGUIPoint CloseButton;
-	TGUIPoint MinimizeButton;
-	TGUIPoint UpButton;
-	TRect Title; // the title's area (TSubWindow::SetTitle, DialogWindow.cpp)
-	TFont TitleFont;
-	int MinimizedHeight;     // the height of a minimized window (TSubWindow::SetSize)
-	TRect Body;              // the body's area, also passed to FitToChild
-	TRect Resizer1;          // the area of the first resizer (TSubWindow::SetSize)
-	TRect Resizer2;          // the area of the second resizer
-	TRGBColor IconHighlight; // the highlight colour of a container's icon (TObjectIcon)
+	TRect Icon; // the icon's area
+	TRect Body; // the body's area: x, y from the upper left corner, width, height from the lower right one
 };
 
 // The inventory's view (TInventoryView,
@@ -762,7 +752,7 @@ struct TSkinProperties {
 	int MenuTextMargin;                // the space around a menu entry's text
 	TStartWindowProperties StartWindow;
 	int StartWindowBorder;      // the border of the start window's frame
-	int SplitterHeight;         // the height of MainWindow.cpp's splitter
+	int SplitterHeight;         // the height of the bar between the map and the console
 	int MapFrameBorder;         // the border of the map's frame (TMapFrame, MapWindow.cpp)
 	TRect MapHintButton;        // the area of the map window's hint button (TMapWindow::Arrange)
 	int HelpBubbleMinimumWidth; // the help bubble's minimum width and height (ContextMenus.cpp)
@@ -775,8 +765,7 @@ struct TSkinProperties {
 	int HelpBubbleMargin;      // its distance to the help area and the window edges
 	int FormattedMessageWidth; // the text's size in a formatted message dialog (CreateFormattedMessageDialog, Dialogs.cpp)
 	int FormattedMessageHeight;
-	int SideBarWidth;                  // the width of the side bar (MainWindow.cpp)
-	TRGBColor DraggedWindowPlaceColor; // the place of the sub window being dragged (TDialogWindow::Draw)
+	int SideBarWidth; // the width of the side bar (MainWindow.cpp)
 	TSubWindowProperties SubWindow;
 	int AutomapWindowHeight;
 	TRect AutomapFrame; // the area whose edges the automap's frame follows (TAutomapWindow::Arrange, ContentWindows.cpp)
@@ -809,11 +798,6 @@ struct TSkinProperties {
 	int ContainerColumnWidth;
 	int ContainerRowHeight;
 	int ContainerMinimumHeight;
-	TFont SkillsFont;
-	int SkillsHorizontalMargin;
-	int SkillsVerticalMargin;
-	TRGBColor SkillsFirstBarsColor; // the bars of the first seven skill lines (ContentWindows.cpp)
-	TRGBColor SkillsOtherBarsColor; // the bars of the skills
 	TBattleWindowProperties BattleWindow;
 	TTradeWindowProperties TradeWindow;
 	TBuddylistWindowProperties BuddylistWindow;

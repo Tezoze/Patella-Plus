@@ -8,7 +8,9 @@
 #include "GUI.h"
 #include "ui/Page.h"
 
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace patella {
 
@@ -22,15 +24,19 @@ public:
 	~TPageBody();
 
 	void Draw(int x, int y, int Width, int Height);
+	void NoteMouse(); // before a picture: nobody tells a component that the mouse has left it
 
 	// As TComponent's, with places inside the component; each says whether the page takes the mouse there.
 	bool MouseMove(int x, int y);
 	bool LeftButtonDown(int x, int y);
 	bool LeftButtonUp(int x, int y);
+	bool RightButtonUp(int x, int y) { return Page.RightButtonUp(x, y); }
 	bool MouseWheel(int x, int y, int Direction);
 	void StopMouse(); // the mouse is elsewhere; a button that is held does nothing
-	void Leave();     // its frame goes: nothing of it has the mouse or the keyboard any more
+	void SetPlace(TComponent *Its) { Place = Its; }
+	void Leave(); // its frame goes: nothing of it has the mouse or the keyboard any more
 
+	[[nodiscard]] TComponent *GetPlace() const { return Place; }            // a mod's: the component that shows it, or nullptr
 	[[nodiscard]] bool IsHeld() const { return Held; }                      // the left button went down on it
 	[[nodiscard]] const std::string &GetProblem() const { return Problem; } // not empty: why the page must go
 
@@ -41,17 +47,21 @@ public:
 private:
 	ui::IPage &Page;
 	TToUtf8 ToUtf8;
+	TComponent *Place = nullptr;
 	std::string Problem;
 	bool Held = false;
 	bool IsUnderMouse = false;
 	int MouseX = 0, MouseY = 0; // of the window, when IsUnderMouse was set
 };
 
+[[nodiscard]] ui::IPainter &PagePainter(); // draws with the surface that there is
+
 // The text field of a page that has the keyboard. Only a click on one gives it, and any other click ends it.
 [[nodiscard]] bool HasPageText();
 bool PressPageKey(int Key, bool IsRepeat); // true: the key was the field's
 void EndPageText();
-void BeginClick(); // around a press of the left button
+void EndPageTextIn(const TComponent &Its); // where the page is in it
+void BeginClick();                         // around a press of the left button
 void EndClick();
 
 // Who made a frame: told when it is closed, whoever closes it. Nothing may be closed during the call.
@@ -70,16 +80,13 @@ struct TModFrameInfo {
 	TPageBody &Page;
 	IModFrameOwner &Owner;
 	int Window; // the owner's number
-	std::string Title, ModName;
-	int Height;     // of the page
-	int FloatWidth; // of the window, when it floats
+	int Height; // of the page
 };
 
-// The side bar's window with a page.
+// The part that shows a mod's page; its frame is the modules'.
 class TModWindowBody final : public TSubWindowBody {
 public:
 	explicit TModWindowBody(TModFrameInfo Info);
-	~TModWindowBody() override;
 	void Draw(int Surface, int x, int y) override;
 	bool MouseMove(int x, int y) override;
 	bool LeftButtonDown(int x, int y, int Flags) override;
@@ -89,14 +96,12 @@ public:
 	bool MouseWheel(int x, int y, int Direction) override;
 	void ReleaseCapture(TComponent *Component) override;
 	void StopDragging() override;
-	void HandleEvent(int Event) override; // the close button's
+	void HandleEvent(int Event) override; // EVENT_WINDOW_CLOSE: the player closed it
 	int GetMinimumHeight() override;
 	int GetInitialHeight() override { return Its.Height; }
 	int GetContentHeight() override { return Its.Height; }
 
 	TSubWindow *Frame = nullptr;
-	std::string Tooltip; // of the title and the icon
-	int FloatWidth;      // of the frame: its last one, or its first
 
 protected:
 	void OnClose() override;
@@ -108,42 +113,12 @@ private:
 
 inline constexpr int MinModWindowHeight = 40; // of the page
 TSubWindow *CreateModWindow(TModFrameInfo Info);
-// Takes a mod's window away; a button held on it does nothing any more.
 void CloseModWindow(TSubWindow *Window);
-
-// The windows of the mods that are outside the column, over the whole main window: each is asked for the mouse, and where none
-// is, what is below gets it. The first child is the uppermost.
-class TFloatingLayer final : public TWindow {
-public:
-	void AddWindow(TSubWindow *Window, int x, int y, int Height);
-	void MoveWindow(TComponent *Window, int x, int y); // inside the layer
-	[[nodiscard]] TComponent *WindowAt(int x, int y) const;
-
-	void RemoveChild(TComponent *Child) override;
-	void SetSize(int NewWidth, int NewHeight) override;
-	void Draw(int Surface, int x, int y) override;
-	bool MouseMove(int x, int y) override;
-	bool LeftButtonDown(int x, int y, int Flags) override;
-	bool LeftButtonUp(int x, int y, int Flags) override;
-	bool LeftButtonDoubleClick(int x, int y, int Flags) override;
-	bool RightButtonUp(int x, int y, int Flags) override;
-	bool MouseWheel(int x, int y, int Direction) override;
-	void MouseHover(int x, int y) override;
-	bool HelpMouseMove(int x, int y) override;
-	void StopDragging() override;
-	TComponent *GetCapture() override { return Resized != nullptr ? Resized : Capture; }
-
-private:
-	TComponent *Resized = nullptr; // its lower right corner is held; this layer has the main window's capture then
-	int GripX = 0, GripY = 0;      // from that corner to the mouse
-
-	[[nodiscard]] TComponent *AskedAt(int x, int y) const { return Capture != nullptr ? Capture : WindowAt(x, y); }
-};
 
 // A page over the map, as large as it. What the page doesn't take goes to the map.
 class TModOverlay final : public TElement {
 public:
-	TModOverlay(TPageBody &ItsPage, IModFrameOwner &ItsOwner, int Number) : Page(ItsPage), Owner(ItsOwner), Window(Number) {}
+	TModOverlay(TPageBody &ItsPage, IModFrameOwner &ItsOwner, int Number) : Page(ItsPage), Owner(ItsOwner), Window(Number) { Page.SetPlace(this); }
 	void Draw([[maybe_unused]] int Surface, int x, int y) override { Page.Draw(x, y, Width, Height); }
 	bool MouseMove(int x, int y) override { return Page.MouseMove(x, y); }
 	bool LeftButtonDown(int x, int y, int Flags) override;
@@ -186,10 +161,16 @@ void LimitModDialog();                              // the main window has anoth
 void CloseModDialog(int Window);                    // asked for or open; not from its own functions
 [[nodiscard]] bool IsModDialog(const TWindow *Window);
 
-// For DialogWindow.cpp, which has the dragging of all its windows. x and y are the mouse's, inside the window.
-bool DragModWindow(TSubWindow *Window, int x, int y); // false: it stays in the column, which moves it
-void DropModWindow(TSubWindow *Window, int x, int y); // a floating one; over the column it goes back there if it has room
-void LimitFloatingWindow(const TSubWindow &Window, int &Width, int &Height);
-void PlaceModWindowParts(TSubWindow &Window); // those at its right edge
+// A module's menu, opened as the dialog is (MESSAGE_MOD_MENU): one at a time. An empty entry is a line, and shown only between two
+// others. Whoever asked for it asks for its end, too: nothing here knows them.
+struct TModMenuEnd {
+	int Menu;   // the asker's number
+	int Choice; // the entry's place, from 0; -1: none
+};
+void AskForModMenu(int Menu, std::vector<std::string> Entries);
+[[nodiscard]] TWindow *CreateModMenu(int Menu, int x, int y, int ParentWidth, int ParentHeight); // for Control.cpp; nullptr: it was closed meanwhile
+[[nodiscard]] bool HasModMenu();                                                                 // asked for or open
+[[nodiscard]] std::optional<TModMenuEnd> TakeModMenuEnd();
+void CloseModMenu(int Menu); // asked for or open; it has no end then
 
 } // namespace patella

@@ -902,10 +902,12 @@ void TSurfaceVulkan::CreateSurfaces()
 		PresentWindows.Retire();
 		throw TProgramError{PROGRAM_ERROR::SURFACE};
 	}
-	// A new device draws into the back buffer and has no texture; the numbers above stay as they were
-	// (surfaceDX9.cpp's statics outlive the device).
+	// A new device draws into the back buffer and has no texture. Patella-Plus: the numbers above are forgotten with the old
+	// device's (surfaceDX9.cpp's statics outlive it): the map is drawn first now, and would keep sprites without a texture.
 	DeviceTarget = Image[SCREEN_SURFACE];
 	DeviceTexture = -1;
+	CurrentTargetNumber = -1;
+	CurrentTexture = -1;
 	Filter = TFilter::Linear;
 	Unavailable = false;
 	Ready = true;
@@ -1038,6 +1040,18 @@ void TSurfaceVulkan::DrawPage(std::span<const TPageVertex> PageVertices, std::sp
 		Renderer->DrawPage(Image[SCREEN_SURFACE], Place, PageVertices, Indices, x, y, Clip);
 	} catch (const TVulkanError &Error) {
 		patella::log::Warn("a mod's window: {}", Error.what());
+	}
+}
+
+void TSurfaceVulkan::SetPartClip(std::optional<patella::platform::TEdgeRect> Clip)
+{
+	if (Renderer == nullptr || Image[SCREEN_SURFACE] < 0)
+		return;
+	try {
+		FlushVertices(); // what was drawn before has another clip
+		Renderer->SetClip(Image[SCREEN_SURFACE], Clip);
+	} catch (const TVulkanError &Error) {
+		patella::log::Warn("a part of the screen: {}", Error.what());
 	}
 }
 

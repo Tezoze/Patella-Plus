@@ -5,9 +5,12 @@
 // their range or outside the game, so everything is checked before they are called. An action may end the connection and with
 // it the game (a send that fails calls LeaveGame): the send is always the last thing it does.
 
+#include "BuildConfig.h"
 #include "ClientVersion.h"
 #include "Communication.h"
 #include "ConsoleWindow.h"
+#include "ContentWindows.h"
+#include "ContextMenus.h"
 #include "Creatures.h"
 #include "GUI.h"
 #include "Inventory.h"
@@ -21,10 +24,12 @@
 #include "Talk.h"
 #include "Utils.h"
 #include "common.h"
+#include "mods/ClientScreen.h"
 #include "mods/ClientWindows.h"
 #include "mods/Host.h"
 #include "mods/ModGame.h"
 #include "mods/Mods.h"
+#include "mods/OwnModules.h"
 #include "platform/KeyInput.h"
 #include "platform/Process.h"
 #include "sysinc.h"
@@ -214,6 +219,44 @@ int ItemData(int ItemId)
 	return Place ? Place->Object.Data : 0;
 }
 
+// ---- The options for the modules ----
+
+struct TOption {
+	std::string_view Name;
+	bool IsForced;
+	bool (*Get)();
+	void (*Set)(bool Value);
+};
+
+template <int Skill>
+constexpr TOption SkillOption(std::string_view Name)
+{
+	return {Name, buildconfig::IsForced(buildconfig::OptionSkillBars), [] { return ::Preferences().GetSkillBar(Skill); }, [](bool Value) { ::Preferences().SetSkillBar(Skill, Value); }};
+}
+
+constexpr TOption Options[] = {
+	{"experienceBar", buildconfig::IsForced(buildconfig::OptionExperienceBar), [] { return ::Preferences().GetExperienceBar(); }, [](bool Value) { ::Preferences().SetExperienceBar(Value); }},
+	{"levelBar", buildconfig::IsForced(buildconfig::OptionLevelBar), [] { return ::Preferences().GetLevelBar(); }, [](bool Value) { ::Preferences().SetLevelBar(Value); }},
+	{"magicLevelBar", buildconfig::IsForced(buildconfig::OptionMagLevelBar), [] { return ::Preferences().GetMagLevelBar(); }, [](bool Value) { ::Preferences().SetMagLevelBar(Value); }},
+	{"staminaBar", buildconfig::IsForced(buildconfig::OptionStaminaBar), [] { return ::Preferences().GetStaminaBar(); }, [](bool Value) { ::Preferences().SetStaminaBar(Value); }},
+	SkillOption<0>("fistBar"),
+	SkillOption<1>("clubBar"),
+	SkillOption<2>("swordBar"),
+	SkillOption<3>("axeBar"),
+	SkillOption<4>("distanceBar"),
+	SkillOption<5>("shieldingBar"),
+	SkillOption<6>("fishingBar"),
+	{"floatingWindows", buildconfig::IsForced(buildconfig::OptionFloatingWindows), [] { return ::Preferences().GetFloatingWindows(); }, [](bool Value) { ::Preferences().SetFloatingWindows(Value); }},
+};
+static_assert(std::size(Options) == WordCount(OptionWords));
+static_assert(std::ranges::all_of(Options, [](const TOption &Its) { return WordIndex(OptionWords, Its.Name) == static_cast<std::size_t>(&Its - Options); }));
+
+const TOption *FindOption(std::string_view Name)
+{
+	const TOption *const Found = std::ranges::find(Options, Name, &TOption::Name);
+	return Found == std::end(Options) ? nullptr : Found;
+}
+
 class TClientGame final : public IModGame {
 public:
 	// Before each pass: what is asked for once in each game.
@@ -243,7 +286,8 @@ public:
 		if (Feature == "itemHotkeys") return HasObjectHotkeys(Client);
 		if (Feature == "quests") return HasQuestLog(Client);
 		if (Feature == "npcTrade") return HasNpcTrade(Client);
-		return Feature == "addons" && HasAddons(Client);
+		if (Feature == "addons") return HasAddons(Client);
+		return Feature == "experienceBar" && HasExperienceBar(Client);
 	}
 
 	TPlayerView Player() override
@@ -525,6 +569,31 @@ public:
 		return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 	}
 
+	bool Option(std::string_view Name) override
+	{
+		const TOption *const Its = FindOption(Name);
+		return Its != nullptr && Its->Get();
+	}
+
+	bool IsOptionForced(std::string_view Name) override
+	{
+		const TOption *const Its = FindOption(Name);
+		return Its != nullptr && Its->IsForced;
+	}
+
+	void SetOption(std::string_view Name, bool Value) override
+	{
+		const TOption *const Its = FindOption(Name);
+		if (Its == nullptr || Its->IsForced) return;
+		Its->Set(Value);
+	}
+
+	int ExperiencePerHour() override { return IsInGame() ? ::PlayerState().GetExperiencePerHour() : 0; }
+	void ResetExperiencePerHour() override
+	{
+		if (IsInGame()) ::PlayerState().ResetExperienceCounter();
+	}
+
 	std::optional<std::string> CaughtException() override
 	{
 		try {
@@ -604,6 +673,8 @@ private:
 
 class TClientSettings final : public THostSettings {
 public:
+	explicit TClientSettings(TClientGame &InGame) : Game(InGame) {}
+
 	bool Allowed() override { return ::Preferences().GetModsAllowed(); }
 	bool Developer() override { return ::Preferences().GetModDeveloper(); }
 	std::vector<std::string> Mods() override { return ::Preferences().GetMods(); }
@@ -611,7 +682,24 @@ public:
 	void SetMods(const std::vector<std::string> &Entries) override
 	{
 		if (!::Preferences().SetMods(Entries)) throw std::runtime_error("Patella.ini can't hold this list of mods");
-		::Preferences().SavePreferences(::Talk());
+		Save();
+	}
+
+	bool OwnModulesOnly() override { return !::Preferences().GetModulesInFolder() || platform::HasArgument("--own-modules"); }
+	std::vector<std::string> ModulesOff() override { return ::Preferences().GetModulesOff(); }
+
+	void SetModulesOff(const std::vector<std::string> &Ids) override
+	{
+		if (!::Preferences().SetModulesOff(Ids)) throw std::runtime_error("Patella.ini can't hold this list of modules");
+		Save();
+	}
+
+private:
+	TClientGame &Game;
+
+	void Save()
+	{
+		if (!::Preferences().SavePreferences(::Talk())) Game.Print("[Mods] Patella.ini can't be read or written: your choice holds until the client ends", true);
 	}
 };
 
@@ -649,8 +737,7 @@ bool RunOnDeepStack(void (*Job)(void *), void *Data)
 
 // ---- The one IMods ----
 
-// The host is made where it is first needed, so that a client whose developer forbade mods has nothing of it, and never by the
-// functions that only pass something on.
+// The host is made where it is first needed, never by the functions that only pass something on.
 class TClientMods final : public IMods {
 public:
 	void Update() override
@@ -663,6 +750,11 @@ public:
 			return; // no memory: the next pass tries again
 		}
 		Used->Update();
+		ShowScreen();
+	}
+	void Settle() override
+	{
+		if (Host) Host->Settle();
 	}
 	void Stop() override
 	{
@@ -671,12 +763,14 @@ public:
 	void Close() noexcept override
 	{
 		IsOver = true;
+		if (Host) Host->Close(); // the modules' screen goes before the library that draws it
 		if (Windows) Windows->End();
 	}
 	void Abandon() noexcept override
 	{
 		IsOver = true;
 		if (Host) Host->Abandon();
+		static_cast<void>(Host.release()); // NOLINT(bugprone-unused-return-value): as the windows, all of it is left
 		if (Windows) Windows->Abandon();
 	}
 	bool TakeKey(int Code, bool Repeat) override { return Host && Host->TakeKey(Code, Repeat); }
@@ -710,10 +804,14 @@ public:
 	{
 		if (Host) Host->ShowWindows(Id);
 	}
+	void Restore(const std::string &Id) override
+	{
+		if (THost *Used = MakeHost()) Used->Restore(Id);
+	}
 
 private:
 	TClientGame Game;
-	TClientSettings Settings;
+	TClientSettings Settings{Game};
 	std::unique_ptr<IClientWindows> Windows;
 	std::unique_ptr<THost> Host;
 	bool IsOver = false;
@@ -722,10 +820,10 @@ private:
 	{
 		if (Host || IsOver) return Host.get();
 		try {
-			if (!Settings.Allowed()) return nullptr;
 			const std::filesystem::path Folder = platform::SystemFileSystem().SettingsFolder();
 			Windows = MakeClientWindows(Game, Folder / "mod-data");
-			Host = std::make_unique<THost>(Game, *Windows, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data"}, Settings);
+			TModuleParts Parts{OwnFiles(), [this] { return Windows->MakeScreen(); }, [this](std::string_view Text) { return Windows->SetBaseStyle(Text); }, &ClientParts()};
+			Host = std::make_unique<THost>(Game, *Windows, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data", Folder / "modules"}, Settings, std::move(Parts));
 		} catch (...) {
 			return nullptr; // no memory: the next pass tries again
 		}

@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -113,6 +114,8 @@ public:
 	// colours.
 	void DrawPage(int Target, int Image, std::span<const TPageVertex> Vertices, std::span<const int> Indices, float x,
 		float y, platform::TEdgeRect Clip);
+	// Everything that is drawn into Target from now on is cut at Clip, DrawPage's triangles as well; none: at nothing.
+	void SetClip(int Target, std::optional<platform::TEdgeRect> Clip);
 
 	// Ends the frame: with a surface, the rectangle of Image is shown in the window (WindowWidth x
 	// WindowHeight; nothing is shown while that is 0, as for a minimised window); without one the

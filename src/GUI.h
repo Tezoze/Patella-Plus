@@ -379,7 +379,6 @@ public:
 
 	// Data; public where another file reads it (named).
 	TFixedString<100> AutomapMouseOverText{}; // ContentWindows.cpp: a mark's text (TAutomapWindow::MouseHover)
-	TFixedString<256> SkillMouseOverText{};   // ContentWindows.cpp: "You have %d percent to go"
 
 private:
 	// Control.cpp's.

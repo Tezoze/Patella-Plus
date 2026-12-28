@@ -1,0 +1,91 @@
+// Screen.h: the screen of the modules: one page as large as the main window, put together from the files of all modules, in which
+// the client draws the parts that are still its own (<part name="console"/>, <map/>). As IPage: no RmlUi in it, UTF-8, one thread,
+// and no exception leaves a function.
+//
+// What is asked for while IParts is called (it must not be, but a part's body may open or close something) is done when the picture
+// or the update has ended: such a call answers that all is well, Load and Create with the number that the element will have, and
+// a problem comes with TakeMessages. The screen itself may be destroyed then, too: the picture is drawn to its end.
+
+#pragma once
+
+#include "ui/Page.h"
+
+#include <cstdint>
+#include <expected>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace patella::ui {
+
+using TNode = std::uint32_t; // an element; 0: none. A number is never used again
+
+// What the client draws inside the screen. Called while the list is repeated and after a layout; must not call back into the
+// screen. What it throws ends there.
+class IParts {
+public:
+	IParts() = default;
+	IParts(const IParts &) = delete;
+	IParts &operator=(const IParts &) = delete;
+	virtual ~IParts() = default;
+
+	virtual void Place(std::string_view Name, std::optional<TArea> Area) = 0; // after each change; none: not shown
+	// Area: as in Place, but in the client's window. Clip: what of it is seen; Surface.h's SetPartClip cuts at it.
+	virtual void Draw(std::string_view Name, TArea Area, patella::platform::TEdgeRect Clip) = 0;
+};
+
+struct TNodeEvent {
+	TNode Node = 0;   // the one that listens; of an action that a file names: the number that Load gave for the file
+	std::string Kind; // one of Screen.cpp's Kinds
+	int MouseX = 0, MouseY = 0;
+	TPageAction Action; // Name is empty unless data-event-... named one. Of a change that is listened to: the new value as argument
+};
+
+// Of an element with the attribute "help": what the client's help explains there, such as "skills", and where the element is.
+struct THelpArea {
+	std::string Name;
+	TArea Area;
+};
+
+class IScreen : public IPage {
+public:
+	// Everything is placed anew at the next Update, and nothing more goes to the old ones.
+	virtual void SetParts(IParts &Parts) = 0;
+
+	// The body's children of Source's file go to the end of Parent (0: the screen itself), its styles after those there are. The
+	// number is that of the first element. It stands for the whole file where that has more than one: Find looks into all of
+	// them, and Remove takes them all.
+	virtual std::expected<TNode, std::string> Load(const TPageSource &Source, TNode Parent) = 0;
+	virtual std::expected<TNode, std::string> Create(std::string_view Tag, TNode Parent) = 0;
+	virtual std::string Remove(TNode Node) = 0;                         // these answer with the problem, or nothing
+	virtual std::string SetText(TNode Node, std::string_view Text) = 0; // text only, never RML
+	virtual std::string SetClass(TNode Node, std::string_view Class, bool On) = 0;
+	virtual std::string SetStyle(TNode Node, std::string_view Name, std::string_view Value) = 0; // empty: taken away
+	virtual std::string SetAttribute(TNode Node, std::string_view Name, std::string_view Value) = 0;
+	virtual std::string Listen(TNode Node, std::string_view Kind) = 0;
+	virtual std::string ToFront(TNode Node) = 0;                             // by z-index; it stays where it is in the tree
+	[[nodiscard]] virtual TNode Find(TNode Inside, std::string_view Id) = 0; // Inside 0: anywhere
+	[[nodiscard]] virtual bool IsThere(TNode Node) = 0;
+	[[nodiscard]] virtual bool HasMap() const = 0; // a <map/>, shown or not
+
+	// As the last layout, which Update makes, has it.
+	[[nodiscard]] virtual std::optional<TArea> Box(TNode Node) = 0; // on the screen; none: not shown
+	[[nodiscard]] virtual std::string PartAt(int x, int y) = 0;     // empty: an element of the modules, or nothing
+	// The same for the right button and the wheel, which an element with the attribute "grip" leaves to what is below it.
+	[[nodiscard]] virtual std::string PartBelowGrip(int x, int y) = 0;
+	[[nodiscard]] virtual std::optional<THelpArea> HelpAt(int x, int y) = 0; // of the nearest that has it; below a grip, too
+	[[nodiscard]] virtual std::string Cursor() = 0;                          // the style of the element that had the last MouseMove: "ns-resize"
+
+	// The left button was pressed there on a part, which has the mouse now. The page only hears of it: the event "partpress" goes to
+	// the part's element and those around it, and is no press.
+	virtual void PartPressed(int x, int y) = 0;
+
+	virtual std::vector<TNodeEvent> TakeNodeEvents() = 0; // in order. The actions, too: TakeActions has none
+};
+
+// After StartPages. Parts lives as long as the screen, or until SetParts; and until a Draw or an Update of it that runs has ended.
+[[nodiscard]] std::expected<std::unique_ptr<IScreen>, std::string> MakeScreen(IParts &Parts);
+
+} // namespace patella::ui

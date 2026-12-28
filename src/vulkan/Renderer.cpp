@@ -24,9 +24,14 @@
 #include <utility>
 #include <vector>
 
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
 // The SPIR-V of src/vulkan/shaders, compiled by glslang in the build (cmake/Vulkan.cmake).
 #include "ColorKeyFrag.h"
 #include "FillFrag.h"
+#include "PageFrag.h"
 #include "PageVert.h"
 #include "QuadFrag.h"
 #include "QuadVert.h"
@@ -298,6 +303,18 @@ bool LoaderAvailable()
 	return volkInitialize() == VK_SUCCESS;
 }
 
+// The CPU driver takes and frees blocks as large as the picture for each picture. Where they happen to lie at the end of the
+// heap, glibc gives them back to the system each time and gets every page of them anew: up to a fifth of the pictures a second.
+// 32 MiB is glibc's own limit for a block of the heap, and what it gives back is twice that when it chooses for itself. Both are
+// needed: with the first alone the blocks don't come from the heap, with the second alone it still gives them back.
+static void KeepHeap()
+{
+#if defined(__GLIBC__)
+	mallopt(M_TRIM_THRESHOLD, 64 << 20);
+	mallopt(M_MMAP_THRESHOLD, 32 << 20);
+#endif
+}
+
 struct TRenderer::TState {
 	vkb::Instance Instance;
 	vkb::Device Device;
@@ -425,6 +442,23 @@ struct TRenderer::TState {
 		vkCmdPipelineBarrier2(Commands(), &Dependency);
 	}
 
+	int ClipTarget = -1; // the image that is cut at PartClip; -1: none
+	platform::TEdgeRect PartClip{};
+
+	// Where Target may be drawn into.
+	[[nodiscard]] VkRect2D ScissorOf(int Target) const
+	{
+		const TImage &Image = Images[static_cast<size_t>(Target)];
+		int Left = 0, Top = 0, Right = Image.Width, Bottom = Image.Height;
+		if (Target == ClipTarget) {
+			Left = std::clamp(PartClip.left, 0, Right);
+			Top = std::clamp(PartClip.top, 0, Bottom);
+			Right = std::clamp(PartClip.right, Left, Right);
+			Bottom = std::clamp(PartClip.bottom, Top, Bottom);
+		}
+		return {{Left, Top}, {ToUint(Right - Left), ToUint(Bottom - Top)}};
+	}
+
 	void EndPass()
 	{
 		if (PassTarget >= 0) {
@@ -453,7 +487,7 @@ struct TRenderer::TState {
 		vkCmdBeginRendering(Commands(), &Rendering);
 		const VkViewport Viewport{0.0f, 0.0f, static_cast<float>(Image.Width), static_cast<float>(Image.Height), 0.0f, 1.0f};
 		vkCmdSetViewport(Commands(), 0, 1, &Viewport);
-		const VkRect2D Scissor = Rendering.renderArea;
+		const VkRect2D Scissor = ScissorOf(Target);
 		vkCmdSetScissor(Commands(), 0, 1, &Scissor);
 		PassTarget = Target;
 		BoundPipeline = VK_NULL_HANDLE;
@@ -750,10 +784,11 @@ struct TRenderer::TState {
 		Stages[1].pName = "main";
 		const VkVertexInputBindingDescription Binding{0, ForPages ? static_cast<uint32_t>(sizeof(TPageVertex)) : static_cast<uint32_t>(sizeof(TVertex)),
 			VK_VERTEX_INPUT_RATE_VERTEX};
-		const std::array<VkVertexInputAttributeDescription, 3> PageAttributes = {{
+		const std::array<VkVertexInputAttributeDescription, 4> PageAttributes = {{
 			{0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(TPageVertex, x)},
 			{1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(TPageVertex, u)},
 			{2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(TPageVertex, r)},
+			{3, 0, VK_FORMAT_R32_UINT, offsetof(TPageVertex, IsLetter)},
 		}};
 		const std::array<VkVertexInputAttributeDescription, 3> Attributes = {{
 			{0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(TVertex, x)},
@@ -763,7 +798,7 @@ struct TRenderer::TState {
 		VkPipelineVertexInputStateCreateInfo Input{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
 		Input.vertexBindingDescriptionCount = 1;
 		Input.pVertexBindingDescriptions = &Binding;
-		Input.vertexAttributeDescriptionCount = 3;
+		Input.vertexAttributeDescriptionCount = ForPages ? 4 : 3;
 		Input.pVertexAttributeDescriptions = ForPages ? PageAttributes.data() : Attributes.data();
 		VkPipelineInputAssemblyStateCreateInfo Assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
 		Assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -860,13 +895,15 @@ struct TRenderer::TState {
 		VkShaderModule FillFragment = Module(FillFragSpirv, sizeof(FillFragSpirv));
 		VkShaderModule Key = Module(ColorKeyFragSpirv, sizeof(ColorKeyFragSpirv));
 		VkShaderModule PageVertex = Module(PageVertSpirv, sizeof(PageVertSpirv));
+		VkShaderModule PageFragment = Module(PageFragSpirv, sizeof(PageFragSpirv));
 		Textured = Pipeline(Vertex, Quad, true);
-		Page = Pipeline(PageVertex, Quad, true, true);
+		Page = Pipeline(PageVertex, PageFragment, true, true);
 		Fill = Pipeline(Vertex, FillFragment, false);
 		ColorKey = Pipeline(Vertex, Key, false);
 		vkDestroyShaderModule(Device.device, Vertex, nullptr);
 		vkDestroyShaderModule(Device.device, Quad, nullptr);
 		vkDestroyShaderModule(Device.device, PageVertex, nullptr);
+		vkDestroyShaderModule(Device.device, PageFragment, nullptr);
 		vkDestroyShaderModule(Device.device, FillFragment, nullptr);
 		vkDestroyShaderModule(Device.device, Key, nullptr);
 	}
@@ -995,6 +1032,7 @@ struct TRenderer::TState {
 		if (!Opened && Request.Kind != TDeviceKind::Gpu) {
 			if (Request.CpuDriverManifest.empty())
 				throw TVulkanError("no GPU with Vulkan 1.3 and no CPU driver");
+			KeepHeap();
 			const TDriverFiles Driver(Request.CpuDriverManifest);
 			Opened = Open(Request, true, -1);
 			if (!Opened)
@@ -1313,11 +1351,11 @@ void TRenderer::DrawPage(int Target, int Image, std::span<const TPageVertex> Ver
 	float x, float y, platform::TEdgeRect Clip)
 {
 	TState &S = *State;
-	const TImage &To = S.Images[static_cast<size_t>(Target)];
-	const int Left = std::max(Clip.left, 0);
-	const int Top = std::max(Clip.top, 0);
-	const int Right = std::min(Clip.right, To.Width);
-	const int Bottom = std::min(Clip.bottom, To.Height);
+	const VkRect2D Whole = S.ScissorOf(Target);
+	const int Left = std::max(Clip.left, Whole.offset.x);
+	const int Top = std::max(Clip.top, Whole.offset.y);
+	const int Right = std::min(Clip.right, Whole.offset.x + static_cast<int>(Whole.extent.width));
+	const int Bottom = std::min(Clip.bottom, Whole.offset.y + static_cast<int>(Whole.extent.height));
 	if (Left >= Right || Top >= Bottom || Vertices.empty() || Indices.empty())
 		return;
 	VkDeviceSize VertexOffset = 0, IndexOffset = 0;
@@ -1341,9 +1379,19 @@ void TRenderer::DrawPage(int Target, int Image, std::span<const TPageVertex> Ver
 	const VkRect2D Scissor{{Left, Top}, {ToUint(Right - Left), ToUint(Bottom - Top)}};
 	vkCmdSetScissor(S.Commands(), 0, 1, &Scissor);
 	vkCmdDrawIndexed(S.Commands(), static_cast<uint32_t>(Indices.size()), 1, 0, 0, 0);
-	// Everything else draws on the whole target.
-	const VkRect2D Whole{{0, 0}, {ToUint(To.Width), ToUint(To.Height)}};
+	// Everything else isn't cut there.
 	vkCmdSetScissor(S.Commands(), 0, 1, &Whole);
+}
+
+void TRenderer::SetClip(int Target, std::optional<platform::TEdgeRect> Clip)
+{
+	TState &S = *State;
+	S.ClipTarget = Clip ? Target : -1;
+	S.PartClip = Clip.value_or(platform::TEdgeRect{});
+	if (S.PassTarget != Target)
+		return; // BeginPass sets it
+	const VkRect2D Scissor = S.ScissorOf(Target);
+	vkCmdSetScissor(S.Commands(), 0, 1, &Scissor);
 }
 
 bool TRenderer::Present(int Image, int x, int y, int Width, int Height, uint32_t WindowWidth, uint32_t WindowHeight,

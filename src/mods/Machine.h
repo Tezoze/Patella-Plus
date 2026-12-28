@@ -1,5 +1,5 @@
-// Machine.h: one Luau machine with its limits; every mod has its own. Portable: the standard library and Luau. Used on one
-// thread.
+// Machine.h: one Luau machine with its limits; every mod has its own, and the client's modules one together. Portable: the
+// standard library and Luau. Used on one thread.
 
 #pragma once
 
@@ -47,19 +47,29 @@ public:
 	// Load and Call answer with an error inside a call of the same machine. When the time is over, an exception that is no
 	// std::exception ends the call; it also passes the registered functions, which must not hold it up with catch (...).
 
-	// Compiles the source and runs it. Each file has globals of its own, over the libraries and the API.
-	std::optional<TError> Load(const std::string &FileName, std::string_view Source);
+	// Compiles the source and runs it. Each file has globals of its own, over the libraries and the API. Value: gets a reference
+	// to what the file returned, its first value or nil, unless there is an error.
+	std::optional<TError> Load(const std::string &FileName, std::string_view Source, int *Value = nullptr);
 	// For require, called by a running script: compiles and runs the file, leaves its one value on T (nothing after an
 	// error). The running call's time and memory limits stay in force, during it and after it.
 	std::optional<TError> Require(lua_State *T, const std::string &FileName, std::string_view Source);
 	// Calls the referenced function; Push puts the arguments on T and returns their number.
 	std::optional<TError> Call(int Reference, const std::function<int(lua_State *T)> &Push);
+	// During a call: runs the function that is on T below its Arguments, and puts its first result in their place, or nil. T goes on
+	// after an error. The running call's time and memory limits stay in force, during it and after it.
+	std::optional<TError> CallWithin(lua_State *T, int Arguments);
 
 	// Whether errors get their Stack from now on, for the people who write mods. Runs none of the mod's code.
 	void TellStack(bool Tells) { TellsStack = Tells; }
 
 	// The running call ends at its next step, as if its time were over. Frees nothing.
 	void EndCall() noexcept { Deadline = (TClock::time_point::min)(); }
+
+	// The running call waited so long for something that isn't its work: it gets that much more time.
+	void LeaveOut(double Ms) noexcept
+	{
+		if (Deadline != (TClock::time_point::min)()) Deadline += std::chrono::duration_cast<TClock::duration>(std::chrono::duration<double, std::milli>(Ms));
+	}
 
 	// All its calls so far, compiling included.
 	[[nodiscard]] double SpentMs() const { return Spent; }
@@ -77,7 +87,7 @@ private:
 	void CollectAfterCall();
 	// Runs the function and its arguments on Thread; the results stay there.
 	std::optional<TError> Resume(lua_State *Thread, lua_State *From, int Arguments, const std::string &FileName);
-	std::optional<TError> RunFile(lua_State *From, const std::string &FileName, std::string_view Source);
+	std::optional<TError> RunFile(lua_State *From, const std::string &FileName, std::string_view Source, int *Value);
 	TError Failure(lua_State *Thread, int Status, const std::string &FileName);
 
 	// The calls of an error, however many are added: the first and the last of them, and the number of the others.

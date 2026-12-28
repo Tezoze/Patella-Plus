@@ -10,9 +10,8 @@
 // (TCreatureContextMenu), of a VIP (TBuddyContextMenu), of a console line
 // (TTextContextMenu), of a line in the rule violation channel
 // (TRequestContextMenu), of the console channel (TChannelContextMenu), of an
-// edit line (TEditContextMenu), of an automap point (TMarkContextMenu) and of
-// the skill window (TSkillContextMenu). Every click or Escape ends the action
-// state, and Control.cpp deletes the menu.
+// edit line (TEditContextMenu) and of an automap point (TMarkContextMenu).
+// Every click or Escape ends the action state, and Control.cpp deletes the menu.
 
 #pragma once
 
@@ -23,12 +22,11 @@
 #include "Objects.h" // TObject
 #include "types/FixedString.h"
 
-class TConsoleWindow;    // ConsoleWindow.h
-class TTextWindow;       // ConsoleWindow.h
-class TEditLine;         // DialogElements.h
-class TFormattedText;    // DialogElements.h
-class TSkillsWindowBody; // ContentWindows.h
-class TAutomapWindow;    // ContentWindows.h
+class TConsoleWindow; // ConsoleWindow.h
+class TTextWindow;    // ConsoleWindow.h
+class TEditLine;      // DialogElements.h
+class TFormattedText; // DialogElements.h
+class TAutomapWindow; // ContentWindows.h
 
 // The help bubble: a formatted text in a frame of skins 52-60.
 class THelpBubble : public TWindow {
@@ -52,7 +50,7 @@ public:
 	bool LeftButtonUp(int x, int y, int Flags) override;
 	void SetLast();
 
-	TFixedString<50> Text;
+	TFixedString<61> Text; // Patella-Plus: 50 in the original; the modules' menus have longer ones
 	TFixedString<20> Shortcut;
 	TCallback Callback;
 };
@@ -182,16 +180,6 @@ public:
 	TMarkMenuData Data;
 };
 
-// The menu of the skill window: which bars it shows.
-class TSkillContextMenu : public TContextMenu {
-public:
-	TSkillContextMenu(TSkillsWindowBody *_SkillsWindow, int x, int y, int ParentWidth, int ParentHeight);
-	~TSkillContextMenu() override;
-	void HandleEvent(int Event) override;
-
-	TSkillsWindowBody *SkillsWindow; // its ContextMenu points back
-};
-
 // Patella-Plus: the menu of 8.60's NPC trade window's list (Tibia.exe 8.60 FUN_004556e0): the other two sort orders of
 // the shown mode and its options, without those a developer fixed (BuildConfig.h). A choice fills the list again.
 class TNpcTradeContextMenu : public TContextMenu {
@@ -199,11 +187,3 @@ public:
 	TNpcTradeContextMenu(bool Buy, int x, int y, int ParentWidth, int ParentHeight);
 	void HandleEvent(int Event) override;
 };
-
-// The skill window's side of the link between it and its menu, defined in ContentWindows.cpp where TSkillsWindowBody is
-// complete, so that ContextMenus.cpp does not include ContentWindows.h (the content windows make the menus, the menus
-// call back into them: the two modules would be a cycle). The menu's constructor and destructor set and clear the
-// window's ContextMenu with SetSkillsWindowMenu, its HandleEvent lays the window out again with ArrangeSkillsWindow
-// (the window's virtual Arrange, as the original's call).
-void SetSkillsWindowMenu(TSkillsWindowBody *Window, TSkillContextMenu *Menu) noexcept;
-void ArrangeSkillsWindow(TSkillsWindowBody *Window);

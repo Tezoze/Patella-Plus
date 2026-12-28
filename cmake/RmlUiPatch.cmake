@@ -239,6 +239,209 @@ bool StyleSheetParser::Parse(MediaBlockList& style_sheets, Stream* _stream, int 
 	}
 ")
 
+# ---- What the client's own look needs ----
+
+# The arrows of a scroll bar move by 30 pixels: here by the element's scroll-step, if it has one.
+patella_edit(Source/Core/WidgetScroll.cpp 1
+"void WidgetScroll::ScrollLineDown()
+{
+	Scroll(SCROLL_LINE_LENGTH * ElementUtilities::GetDensityIndependentPixelRatio(parent), ScrollBehavior::Auto);
+}
+"
+"static float PatellaLineLength(Element* bar) // Patella
+{
+	const Element* scrolled = bar->GetParentNode();
+	const float step = scrolled ? scrolled->GetAttribute<float>(\"scroll-step\", 0.f) : 0.f;
+	return step > 0.f ? step : SCROLL_LINE_LENGTH * ElementUtilities::GetDensityIndependentPixelRatio(bar);
+}
+
+void WidgetScroll::ScrollLineDown()
+{
+	Scroll(PatellaLineLength(parent), ScrollBehavior::Auto); // Patella
+}
+")
+patella_edit(Source/Core/WidgetScroll.cpp 1
+"	Scroll(-SCROLL_LINE_LENGTH * ElementUtilities::GetDensityIndependentPixelRatio(parent), ScrollBehavior::Auto);
+"
+"	Scroll(-PatellaLineLength(parent), ScrollBehavior::Auto); // Patella
+")
+
+# An element with scroll-step has the client's own scroll bar at its right side, to the pixel: src/ui/Library.cpp has its
+# numbers. Its arrows act when they are let go, and what is held goes on.
+patella_edit(Source/Core/WidgetScroll.h 1
+"	// Scrolls the parent element by the given distance.
+"
+"	bool PatellaProcess(Event& event); // Patella: false: as RmlUi does it
+	void PatellaAct(Element* part);
+	void PatellaRepeat();
+	Element* patella_held = nullptr; // an arrow or the track
+	float patella_left = 0;          // seconds until it acts again
+	float patella_y = 0;             // of the mouse
+
+	// Scrolls the parent element by the given distance.
+")
+patella_edit(Source/Core/WidgetScroll.cpp 1
+"static constexpr float DEFAULT_REPEAT_DELAY = 0.5f;
+"
+"int PatellaScrollStep(const Element* bar); // Patella: 0: none
+int PatellaScrollPage(const Element* bar);
+int PatellaSliderLength(const Element* bar, float track, float least);
+int PatellaSliderTop(const Element* bar, float track, float length, float position);
+int PatellaDragged(const Element* bar, float track, float length, float top);
+
+static constexpr float DEFAULT_REPEAT_DELAY = 0.5f;
+")
+patella_edit(Source/Core/WidgetScroll.cpp 1
+"		track->RemoveEventListener(EventId::Click, this);
+"
+"	{
+		track->RemoveEventListener(EventId::Click, this);
+		track->RemoveEventListener(EventId::Mousedown, this); // Patella
+	}
+")
+patella_edit(Source/Core/WidgetScroll.cpp 1
+"			arrows[i]->RemoveEventListener(EventId::Mousedown, this);
+"
+"			arrows[i]->RemoveEventListener(EventId::Click, this); // Patella
+			arrows[i]->RemoveEventListener(EventId::Mousedown, this);
+")
+patella_edit(Source/Core/WidgetScroll.cpp 1
+"	track->AddEventListener(EventId::Click, this);
+"
+"	track->AddEventListener(EventId::Click, this);
+	track->AddEventListener(EventId::Mousedown, this); // Patella
+")
+patella_edit(Source/Core/WidgetScroll.cpp 1
+"		arrows[i]->AddEventListener(EventId::Mousedown, this);
+"
+"		arrows[i]->AddEventListener(EventId::Click, this); // Patella
+		arrows[i]->AddEventListener(EventId::Mousedown, this);
+")
+patella_edit(Source/Core/WidgetScroll.cpp 1
+"void WidgetScroll::Update()
+{
+"
+"bool WidgetScroll::PatellaProcess(Event& event) // Patella
+{
+	Element* target = event.GetTargetElement();
+	if (orientation != VERTICAL || PatellaScrollStep(parent) <= 0 || event == EventId::Dragstart)
+		return false;
+	patella_y = event.GetParameter(\"mouse_y\", 0.f);
+	if (event == EventId::Drag)
+	{
+		const float top = patella_y - bar_drag_anchor - track->GetAbsoluteOffset().y;
+		parent->GetParentNode()->SetScrollTop(float(PatellaDragged(parent, track->GetBox().GetSize().y, bar->GetBox().GetSize().y, top)));
+	}
+	else if (event == EventId::Mousedown)
+	{
+		patella_held = target;
+		patella_left = 0.7f;
+		last_update_time = Clock::GetElapsedTime();
+	}
+	else if (event == EventId::Click)
+	{
+		patella_held = nullptr;
+		PatellaAct(target);
+	}
+	return true;
+}
+
+void WidgetScroll::PatellaAct(Element* part)
+{
+	float distance = 0.f;
+	if (part == track)
+	{
+		const float top = bar->GetAbsoluteOffset().y;
+		distance = patella_y < top ? -float(PatellaScrollPage(parent)) : patella_y > top + bar->GetBox().GetSize().y ? float(PatellaScrollPage(parent)) : 0.f;
+	}
+	else if (part == arrows[0] || part == arrows[1])
+		distance = float(part == arrows[0] ? -PatellaScrollStep(parent) : PatellaScrollStep(parent));
+	Element* scrolled = parent->GetParentNode();
+	if (distance != 0.f)
+		scrolled->SetScrollTop(scrolled->GetScrollTop() + distance);
+}
+
+void WidgetScroll::PatellaRepeat()
+{
+	if (!patella_held)
+		return;
+	if (!patella_held->IsPseudoClassSet(\"active\"))
+	{
+		patella_held = nullptr;
+		return;
+	}
+	const double current_time = Clock::GetElapsedTime();
+	patella_left -= float(current_time - last_update_time);
+	last_update_time = current_time;
+	for (; patella_left <= 0.f; patella_left += 0.1f)
+	{
+		if (patella_held->IsPseudoClassSet(\"hover\"))
+			PatellaAct(patella_held);
+	}
+	if (Context* ctx = parent->GetContext())
+		ctx->RequestNextUpdate(patella_left);
+}
+
+void WidgetScroll::Update()
+{
+	PatellaRepeat(); // Patella
+")
+patella_edit(Source/Core/WidgetScroll.cpp 1
+"		// Make sure we haven't gone further than we're allowed to (min-height may have made us too big).
+"
+"		if (PatellaScrollStep(parent) > 0) // Patella
+			bar_box_content.y = float(PatellaSliderLength(parent, track_length, ResolveValue(computed.min_height(), track_length)));
+
+		// Make sure we haven't gone further than we're allowed to (min-height may have made us too big).
+")
+patella_edit(Source/Core/WidgetScroll.cpp 1
+"void WidgetScroll::ProcessEvent(Event& event)
+{
+"
+"void WidgetScroll::ProcessEvent(Event& event)
+{
+	if (PatellaProcess(event)) // Patella
+		return;
+")
+patella_edit(Source/Core/WidgetScroll.cpp 1
+"			track->GetRelativeOffset().y + traversable_track_length * bar_position,
+		};
+"
+"			track->GetRelativeOffset().y +
+				(PatellaScrollStep(parent) > 0 ? float(PatellaSliderTop(parent, track_dimensions.y, bar_dimensions.y, bar_position)) // Patella
+											   : traversable_track_length * bar_position),
+		};
+")
+
+# The screen of the modules has elements from many files, each with its pictures beside it.
+patella_edit(Source/Core/Elements/ElementImage.cpp 1
+"namespace Rml {
+"
+"namespace Rml {
+
+String PatellaFileOf(const Element* element, const String& document); // Patella
+")
+patella_edit(Source/Core/Elements/ElementImage.cpp 1
+"			source_url.SetURL(document->GetSourceURL());
+"
+"			source_url.SetURL(PatellaFileOf(this, document->GetSourceURL())); // Patella
+")
+
+# ---- Without memory ----
+
+# A copy that can't be made left the variant with the type of what it doesn't hold; its end then read whatever was there.
+foreach(patella_type "STRING;String" "TRANSITIONLIST;TransitionList" "ANIMATIONLIST;AnimationList")
+	list(GET patella_type 0 patella_name)
+	list(GET patella_type 1 patella_class)
+	patella_edit(Source/Core/Variant.cpp 1
+"		type = ${patella_name};
+		new (data) ${patella_class}(value);
+"
+"		new (data) ${patella_class}(value); // Patella
+		type = ${patella_name};
+")
+endforeach()
+
 # ---- Texts of other players ----
 
 # A select shows the text of its option as it was when it was chosen: here also as it is later.

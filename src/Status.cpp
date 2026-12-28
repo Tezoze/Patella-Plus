@@ -570,14 +570,14 @@ const char *GetActionName(int actionid)
 // ClearMessages frees.
 void patella::TInteraction::AddMessage(int Type, std::intptr_t Param1, std::intptr_t Param2)
 {
-	PATELLA_ASSERT_VALUES(In(Type,MESSAGE_NONE,MESSAGE_STARTPATCHER), Type);
+	PATELLA_ASSERT_VALUES(In(Type,MESSAGE_NONE,MESSAGE_LAST), Type);
 	Messages.push_back({Type, Param1, Param2});
 }
 
 // Inserts a message at the front of the queue.
 void patella::TInteraction::AddMessageFirst(int Type, std::intptr_t Param1, std::intptr_t Param2)
 {
-	PATELLA_ASSERT_VALUES(In(Type,MESSAGE_NONE,MESSAGE_STARTPATCHER), Type);
+	PATELLA_ASSERT_VALUES(In(Type,MESSAGE_NONE,MESSAGE_LAST), Type);
 	Messages.insert(Messages.begin(), {Type, Param1, Param2});
 }
 
