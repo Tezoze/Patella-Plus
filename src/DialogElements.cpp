@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdarg>
+#include "ClientVersion.h"
 #include "Status.h"
 #include "Surface.h"
 #include "Utils.h"
@@ -611,9 +612,12 @@ void TOutfitIcon::Draw(int Surface, int x, int y)
 	PATELLA_ASSERT_VALUES(GetWidth()==GetHeight(), GetWidth()-GetHeight());
 	if (Sized800 && Outfit != 0) {
 		// Patella-Plus: Tibia.exe 8.00 FUN_0045dc90: the outfit's exact size times the width over 64, its corner 16
-		// pixels short of the icon's lower right one.
-		const int DrawSize = ObjectTypes().GetOutfitExactSize(Outfit) * Size / 64;
-		const int Offset = Size - DrawSize - 16;
+		// pixels short of the icon's lower right one. 8.60's (Tibia.exe 8.60 FUN_0046ab50) is twice the exact size and 32
+		// pixels short: its sprites are 64 pixels wide, as much as STRETCH_SURFACE holds.
+		const bool Is860 = patella::HasOutfitArrows(Preferences().GetClientVersion());
+		const int ExactSize = ObjectTypes().GetOutfitExactSize(Outfit);
+		const int DrawSize = Is860 ? ExactSize * 2 : ExactSize * Size / 64;
+		const int Offset = Size - DrawSize - (Is860 ? 32 : 16);
 		Graphics().DrawOutfit(Surface, x + Offset, y + Offset, DrawSize, Outfit, Colors, Highlight, TRect(x, y, Size, Height),
 			SkinProperties().ObjectCountFont, Addons);
 		return;
