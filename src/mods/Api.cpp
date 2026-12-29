@@ -171,11 +171,25 @@ constexpr TViewField<TPosition> PositionFields[] = {
 constexpr TViewField<TItem> ItemFields[] = {
 	{"id", TType::Integer, false, nullptr, "The number of the kind of item.", PushMember<&TItem::Id>},
 	{"count", TType::Integer, false, nullptr, "How many are in the pile; 1 for an item that doesn't pile up.", PushMember<&TItem::Count>},
+	{"data", TType::Integer, false, nullptr, "The count for <item>: how many, or the kind of a liquid.", PushMember<&TItem::Data>},
+	{"label", TType::Text, false, nullptr, "The number that the client writes on the picture; empty for none.", PushMember<&TItem::Label>},
+	{"isLabelOnTop", TType::Boolean, false, nullptr, "Whether that is at the top, as charges are, and not at the bottom.", PushMember<&TItem::IsLabelOnTop>},
 };
 
 constexpr TViewField<TSkill> SkillFields[] = {
 	{"level", TType::Integer, false, nullptr, "The skill's level.", PushMember<&TSkill::Level>},
 	{"percent", TType::Integer, false, nullptr, "How much of the way to the next level is done, 0 to 100.", PushMember<&TSkill::Percent>},
+};
+
+constexpr TViewField<TStateView> StateFields[] = {
+	{"icon", TType::Text, false, nullptr, "The end of its skin's name, such as \"poisoned\" of \"state-poisoned\".", PushMember<&TStateView::Icon>},
+	{"text", TType::Text, false, nullptr, "What the client says of it.", PushMember<&TStateView::Text>},
+};
+
+constexpr TViewField<TFightModes> FightModesFields[] = {
+	{"attack", TType::Text, false, AttackWords, "How you fight.", PushMember<&TFightModes::Attack>},
+	{"isChasing", TType::Boolean, false, nullptr, "Whether you run after the creature that you attack.", PushMember<&TFightModes::IsChasing>},
+	{"isSecure", TType::Boolean, false, nullptr, "Whether you can't attack unmarked characters.", PushMember<&TFightModes::IsSecure>},
 };
 
 constexpr TViewField<TCreatureView> CreatureFields[] = {
@@ -198,6 +212,9 @@ constexpr TViewField<TContainerView> ContainerFields[] = {
 	{"name", TType::Text, false, nullptr, "The title of its window.", PushMember<&TContainerView::Name>},
 	{"capacity", TType::Integer, false, nullptr, "How many places it has.", PushMember<&TContainerView::Capacity>},
 	{"items", TType::Items, false, nullptr, "What lies in it, from the first place on. The list is your copy.", PushMember<&TContainerView::Items>},
+	{"icon", TType::Integer, false, nullptr, "The number of the container's own item.", PushMember<&TContainerView::Icon>},
+	{"hasUp", TType::Boolean, false, nullptr, "Whether it lies in another container, which can be opened in its place.", PushMember<&TContainerView::HasUp>},
+	{"opening", TType::Integer, false, nullptr, "Another one each time the container is opened, also in the same window.", PushMember<&TContainerView::Opening>},
 };
 
 constexpr TViewField<TVipView> VipFields[] = {
@@ -687,6 +704,7 @@ std::string WareProblem(const TCallContext &Call)
 	return {};
 }
 
+int ActSetFightModes(TCallContext &Call) { return Done(Call, Call.Context.Game.SetFightModes(Call.Text(1), lua_toboolean(Call.L, 2) != 0, lua_toboolean(Call.L, 3) != 0)); }
 int ActLook(TCallContext &Call) { return Done(Call, Call.Context.Game.Look(Call.Position(1))); }
 int ActCrosshair(TCallContext &Call) { return Done(Call, Call.Context.Game.Crosshair(Call.Integer(1))); }
 int ActUse(TCallContext &Call) { return Done(Call, Call.Context.Game.UseItem(Call.Integer(1), "")); }
@@ -1065,6 +1083,8 @@ std::vector<TApiEntry> MakeTable()
 		MakeFunction("player", "skill", {{"name", Text, false, SkillWords}}, Skill, "The level and percent of one of your skills.", PlayerSkill),
 		MakeFunction("player", "condition", {{"name", Text, false, ConditionWords}}, Boolean, "Whether you are in this condition now.", PlayerCondition),
 		MakeFunction("player", "equipment", {{"slot", Text, false, SlotWords}}, Item, "The item you wear in this slot, or nil.", PlayerEquipment, MayBeNil),
+		ForModulesInGame(MakeFunction("player", "states", {}, States, "What the client shows beside the equipment, in this version's order: your conditions, your skull and the guild war. In a new table.", PlayerValue<&TPlayerView::States>)),
+		ForModulesInGame(MakeFunction("player", "fightModes", {}, FightModes, "How you fight.", PlayerValue<&TPlayerView::FightModes>)),
 		ForModulesInGame(MakeValue("player", "experiencePerHour", Integer, "The experience points that you gain in an hour, or 0 while that isn't known.", PlayerPerHour)),
 		ForModulesInGame(MakeFunction("player", "resetExperiencePerHour", {}, Nothing, "Begins to count experiencePerHour anew. Only in answer to a press, which it doesn't use up.",
 			PlayerResetPerHour, false, PressProblem)),
@@ -1082,6 +1102,8 @@ std::vector<TApiEntry> MakeTable()
 		MakeEvent("player", "onSkill", {{"name", Text, false, SkillWords}, {"now", Skill}, {"before", Skill}}, "Calls handler when the level or percent of a skill changes."),
 		MakeEvent("player", "onCondition", {{"name", Text, false, ConditionWords}, {"active", Boolean}}, "Calls handler when a condition begins or ends."),
 		MakeEvent("player", "onEquipment", {{"slot", Text, false, SlotWords}, {"now", Item, Optional}, {"before", Item, Optional}}, "Calls handler when the item in a slot changes."),
+		ForModulesInGame(MakeEvent("player", "onStates", {}, "Calls handler once for all that has changed in player.states.")),
+		ForModulesInGame(MakeEvent("player", "onFightModes", {}, "Calls handler when player.fightModes has changed, whoever changed it.")),
 
 		MakeFunction("creatures", "all", {}, Creatures, "The creatures the Battle window can list, in a new table.", CreaturesAll),
 		MakeFunction("creatures", "opponents", {}, Creatures, "The creatures of the Battle window in its order, in a new table.", CreaturesOpponents),
@@ -1129,6 +1151,7 @@ std::vector<TApiEntry> MakeTable()
 		ForModulesInGame(MakeAction("lookAtWare", {{"ware", Ware}}, "Looks at a ware of the NPC.", ActLookAtWare, nullptr, WareProblem)),
 		ForModulesInGame(MakeAction("buyWare", {{"ware", Ware}, {"amount", Integer}}, "Buys 1 to ware.maxBuy of a ware, with the player's options.", ActBuyWare, nullptr, WareProblem<&TWareView::MaxBuy>)),
 		ForModulesInGame(MakeAction("sellWare", {{"ware", Ware}, {"amount", Integer}}, "Sells 1 to ware.maxSell of a ware, with the player's options.", ActSellWare, nullptr, WareProblem<&TWareView::MaxSell>)),
+		ForModulesInGame(MakeAction("setFightModes", {{"attack", Text, false, AttackWords}, {"isChasing", Boolean}, {"isSecure", Boolean}}, "Sets how you fight and tells the server, also when nothing is another.", ActSetFightModes)),
 		MakeAction("crosshair", {{"itemId", Integer}}, "Starts the crosshair with an item you have; you click the target.", ActCrosshair),
 		MakeAction("use", {{"itemId", Integer}}, "Uses an item you have. An error unless game.has(\"itemHotkeys\").", ActUse, "itemHotkeys"),
 		MakeAction("useOn", {{"itemId", Integer}, {"on", Text, false, "self target"}},
@@ -1189,7 +1212,7 @@ std::vector<TApiEntry> MakeTable()
 		ForModules(MakeFunction("client", "close", {{"name", Text}}, Nothing,
 			"Closes a window as its close button does. Bags and trades use up a press, one for all of them, unless there is no room for what was opened.", ClientClose)),
 		ForModules(MakeFunction("client", "claim", {{"name", Text}, {"handler", OpenHandler}}, Nothing,
-			"This module makes that window from now on. The client calls handler where it would open or close it. Not yet the bags and what is always there but the buttons.", ClientClaim)),
+			"This module makes that window; \"bags\" are all of them. The client calls handler where it opens, fills again, resizes or closes one. Not yet the map and console.", ClientClaim)),
 		ForModules(MakeFunction("client", "claimedBy", {{"name", Text}}, Text, "The id of the module that has claimed that window, or nil.", ClientClaimedBy, MayBeNil)),
 		ForModules(MakeFunction("client", "setOpen", {{"name", Text}, {"isOpen", Boolean}}, Nothing, "Whether a claimed window is open, for its button and the next login.", ClientSetOpen)),
 		ForModules(MakeFunction("client", "remember", {{"name", Text}, {"place", Place}}, Nothing,
@@ -1463,7 +1486,7 @@ std::string TypeText(TType Type, const char *Words)
 	case TType::TextOrInteger: return "string | number";
 	case TType::Boolean: return "boolean";
 	case TType::Handler: return "() -> ()";
-	case TType::OpenHandler: return "(isOpen: boolean, place: Place?) -> ()";
+	case TType::OpenHandler: return "(isOpen: boolean, place: Place?, name: string) -> ()";
 	case TType::Position: return "Position";
 	case TType::Creature: return "Creature";
 	case TType::Creatures: return "{ Creature }";
@@ -1478,6 +1501,8 @@ std::string TypeText(TType Type, const char *Words)
 	case TType::Ware: return "Ware";
 	case TType::Wares: return "{ Ware }";
 	case TType::Skill: return "Skill";
+	case TType::States: return "{ State }";
+	case TType::FightModes: return "FightModes";
 	case TType::Message: return "Message";
 	case TType::Any: return "any";
 	case TType::Connection: return "Connection";
@@ -1590,6 +1615,8 @@ std::vector<TViewText> ViewTexts()
 		DescribeView("Position", "A copy that never changes. == compares x, y and z; as a key of a table use a text or number made of them. One from storage is a plain table: compare its x, y and z.", PositionFields),
 		DescribeView("Item", "A copy that never changes. == compares id and count.", ItemFields),
 		DescribeView("Skill", "A copy that never changes. == compares level and percent.", SkillFields),
+		DescribeView("State", "A picture beside the equipment: a copy that never changes.", StateFields),
+		DescribeView("FightModes", "How you fight, as it was when you asked: a copy that never changes.", FightModesFields),
 		DescribeView("Creature", "The creature as it was when you asked: a copy that never changes. == tells whether it is the same creature, whatever else has changed; as a key of a table use its id.", CreatureFields),
 		DescribeView("Container", "The container as it was when you asked: a copy that never changes. == compares the numbers alone.", ContainerFields),
 		DescribeView("Vip", "A character of the VIP list as it was when you asked: a copy that never changes. == compares the ids alone.", VipFields),
@@ -1743,6 +1770,8 @@ void RegisterApi(TMachine &Machine, TModContext *const *Running)
 	MakeView<PositionFields, 3>(L, "Position");
 	MakeView<ItemFields, 2>(L, "Item");
 	MakeView<SkillFields, 2>(L, "Skill");
+	MakeView<StateFields, 2>(L, "State");
+	MakeView<FightModesFields, 3>(L, "FightModes");
 	MakeView<CreatureFields, 1>(L, "Creature");
 	MakeView<ContainerFields, 1>(L, "Container");
 	MakeView<VipFields, 1>(L, "Vip");
@@ -1770,6 +1799,8 @@ void RegisterApi(TMachine &Machine, TModContext *const *Running)
 void PushView(lua_State *L, const TPosition &View) { PushFields(L, View, PositionFields, "Position"); }
 void PushView(lua_State *L, const TItem &View) { PushFields(L, View, ItemFields, "Item"); }
 void PushView(lua_State *L, const TSkill &View) { PushFields(L, View, SkillFields, "Skill"); }
+void PushView(lua_State *L, const TStateView &View) { PushFields(L, View, StateFields, "State"); }
+void PushView(lua_State *L, const TFightModes &View) { PushFields(L, View, FightModesFields, "FightModes"); }
 void PushView(lua_State *L, const TCreatureView &View) { PushFields(L, View, CreatureFields, "Creature"); }
 void PushView(lua_State *L, const TContainerView &View) { PushFields(L, View, ContainerFields, "Container"); }
 void PushView(lua_State *L, const TVipView &View) { PushFields(L, View, VipFields, "Vip"); }

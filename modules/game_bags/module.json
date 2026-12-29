@@ -1,0 +1,6 @@
+{
+	"id": "game_bags",
+	"name": "Bags",
+	"api": 1,
+	"needs": ["corelib", "game_interface"]
+}

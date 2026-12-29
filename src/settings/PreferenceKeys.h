@@ -9,7 +9,7 @@
 //	TestServer=no                         yes or no, as every flag below
 //	FullscreenMode=640,480,32             width, height, depth; no line while none was chosen (width 0)
 //	WindowsMousepointer, LightEffects, TextualEffects, NoStretching
-//	CreatureInfo, ConfineFramerate, Engine, ConsoleHeight, AutomapZoom, LastMotD, AttackMode, ChaseMode
+//	CreatureInfo, ConfineFramerate, Engine, ConsoleHeight, LastMotD, AttackMode, ChaseMode
 //	Hotkey<N>="text",no                   N 0-35 (Tibia.cfg's numbers: F1 is 0), the text, sent at once (yes/no);
 //	                                      a line only for a hotkey with a text
 //	WindowedMode=10,10,800,600,no         x, y, width, height, maximized
@@ -83,9 +83,8 @@
 #include <vector>
 
 // The fight modes of the combat controls: "AttackMode" and "ChaseMode" in the configuration, and the first two bytes
-// that SendFightModes sends (Communication.cpp). The names are ours, from the buttons of TCombatControls
-// (ContentWindows.cpp: offensive, balanced, defensive; stand, chase) and their events EVENT_ATTACK_* and
-// EVENT_CHASE_*. They are here, below Preferences.h, because the reader of the configuration names them as well.
+// that SendFightModes sends (Communication.cpp). The names are ours, from the buttons of the
+// inventory (offensive, balanced, defensive; stand, chase). They are here, below Preferences.h, because the reader of the configuration names them as well.
 enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants, enumerators for the reason in GUI.h
 	ATTACK_OFFENSIVE = 1,
 	ATTACK_BALANCED = 2, // the default
@@ -146,7 +145,6 @@ struct TPreferenceValues {
 	std::array<int, 4> WindowedMode{0, 0, 600, 400}; // x, y, width, height
 	bool WindowedMaximized = false;
 	int ConsoleHeight = 0;
-	int AutomapZoom = 2;
 	std::vector<TContentWindowValue> ContentWindows;
 	std::array<int, 3> BuddySortmethods{2, 1, 0};
 	bool BuddyHideOffline = false;

@@ -157,7 +157,7 @@ void TSprites::Draw(const TThing &Thing, float x, float y, float Size, float Opa
 	if (Thing.Count.empty()) return;
 	TQuads Letters(Fonts.Image(TPageFont::Bordered));
 	const auto Grey = static_cast<Rml::byte>(CountGrey * Alpha / 255);
-	const float Top = Thing.CountAtTop ? 1 : Size - 1 - static_cast<float>(Fonts.Height(TPageFont::Bordered));
+	const float Top = Thing.CountAtTop ? 1 : Size - 1 - static_cast<float>(Fonts.Height(TPageFont::Bordered, Thing.Count));
 	Fonts.AddText(Letters, TPageFont::Bordered, x + Size - 1, y + Top, Thing.Count, Rml::ColourbPremultiplied(Grey, Alpha), true);
 	Drawing.Draw(Letters);
 }

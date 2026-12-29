@@ -254,7 +254,6 @@ bool SwitchClientVersion(int Version)
 		throw TProgramError{PROGRAM_ERROR::OBJECTS_FILE};
 	}
 	Graphics().ReloadFiles();
-	SetInventoryLayout(Version);
 	Preferences().SavePreferences(Talk());
 	return true;
 }
@@ -4261,7 +4260,7 @@ void THotkeyDialog::HandleEvent(int Event)
 		break;
 	case EVENT_HOTKEY_SELECT_OBJECT:
 		// Patella-Plus: 8.00's: the hotkeys kept, the dialog closed, the object picked in the inventory (a container
-		// or a body slot), which opens the dialog again (ContentWindows.cpp).
+		// or a body slot), which opens the dialog again (ItemSlots.cpp).
 		if (Selected == -1)
 			return;
 		AutoSend[Selected] = AutoSendCheckBox->IsChecked();

@@ -109,11 +109,11 @@ public:
 
 private:
 	struct TClaim {
-		std::string Name;
+		std::string Name; // of ClaimName
 		TModContext *Owner;
-		int Handler;                     // a reference
-		bool IsTold = false;             // while it starts: that the window is open
-		std::optional<bool> IsOpen = {}; // what it said while it started
+		int Handler;                        // a reference
+		std::vector<std::string> Told = {}; // while it starts: of these windows, that they are open
+		std::optional<bool> IsOpen = {};    // what it said while it started
 	};
 	struct THeard {
 		TPartsBook::TOpen Part;
@@ -122,7 +122,8 @@ private:
 	[[nodiscard]] std::string CloseOwn(TModContext &Caller, std::string_view Name);
 	[[nodiscard]] std::string ProblemOfPress(TModContext &Caller) const;
 	[[nodiscard]] THeard *Find(std::string_view Name);
-	[[nodiscard]] TClaim *FindClaim(std::string_view Name);
+	[[nodiscard]] TClaim *FindClaim(std::string_view Name); // of a window
+	[[nodiscard]] const TClaim *FindClaim(std::string_view Name) const;
 	void TellClaims(const std::vector<std::string> &Names);
 	[[nodiscard]] std::deque<TPartsBook::TNews> NewsWith(const TClaim &Its);
 	void Take(TClaim &Its, std::deque<TPartsBook::TNews> &News) noexcept; // these news, which it takes

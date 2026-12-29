@@ -103,7 +103,6 @@ public:
 	void HandleEvent(int Event) override; // EVENT_WINDOW_CLOSE: the player closed it
 	int GetMinimumHeight() override;
 	int GetInitialHeight() override { return Its.Height; }
-	int GetContentHeight() override { return Its.Height; }
 
 	TSubWindow *Frame = nullptr;
 

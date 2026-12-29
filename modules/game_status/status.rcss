@@ -1,0 +1,19 @@
+/* The styles of all modules are of one screen: each rule here begins with .status, or it would be for the other windows, too. */
+.status { decorator: skin(background); }
+.status .icon { position: absolute; left: 9px; width: 12px; height: 11px; }
+.status .back { position: absolute; left: 26px; width: 90px; height: 11px; decorator: skin(bar-back); }
+/* The picture of the full bar, cut to the share. */
+.status .share { position: absolute; left: 0; top: 0; height: 11px; overflow: hidden; clip: always; }
+.status .bar { position: absolute; left: 0; top: 0; width: 90px; height: 11px; }
+.status .value { position: absolute; left: 127px; height: 14px; white-space: nowrap; }
+.status .health { top: 3px; }
+.status .mana { top: 16px; }
+.status .back.health { top: 4px; }
+.status .back.mana { top: 17px; }
+.status .icon.health { top: 5px; decorator: skin(icon-health); }
+.status .icon.mana { top: 18px; decorator: skin(icon-mana); }
+.status .health .bar { decorator: skin(bar-health); }
+.status .mana .bar { decorator: skin(bar-mana); }
+/* The blinking after one of the client's hints for beginners. */
+.status .hint { display: none; position: absolute; left: 0; top: 0; right: 0; bottom: 0; border: 1px #ffa000; pointer-events: none; }
+.client-hint-status .status .hint { display: block; }

@@ -1,0 +1,24 @@
+<rml>
+<head>
+	<title>Minimap</title>
+	<link type="text/rcss" href="minimap.rcss"/>
+</head>
+<body>
+	<div class="minimap" id="minimap" help="minimap">
+		<div class="frame"/>
+		<minimap data-attr-zoom="zoom" data-attr-at="at"/>
+		<div class="compass" tooltip="Scroll automap (Alt+Cursor)">
+			<div class="north" data-event-click="scroll(0, -1)"/>
+			<div class="south" data-event-click="scroll(0, 1)"/>
+			<div class="west" data-event-click="scroll(-1, 0)"/>
+			<div class="east" data-event-click="scroll(1, 0)"/>
+			<div class="middle" data-event-click="centre()"/>
+		</div>
+		<button class="zoom-out" tooltip="Zoom out (Alt+Home)" data-event-click="zoomOut()"/>
+		<button class="zoom-in" tooltip="Zoom in (Alt+End)" data-event-click="zoomIn()"/>
+		<button class="floor-up" tooltip="Show higher floor (Alt+PageUp)" data-event-click="floor(-1)"/>
+		<button class="floor-down" tooltip="Show lower floor (Alt+PageDown)" data-event-click="floor(1)"/>
+		<button class="centre" tooltip="Centre around player" data-event-click="centre()">Centre</button>
+	</div>
+</body>
+</rml>

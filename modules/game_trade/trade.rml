@@ -15,13 +15,11 @@
 				<div class="side own">
 					<div class="slot" data-for="item, at : own" data-event-click="inspect('own', at + 1)" data-event-rightclick="inspect('own', at + 1)">
 						<item data-attr-number="item.id" data-attr-count="item.count"/>
-						<div class="number" data-class-top="item.isLabelOnTop">{{item.label}}</div>
 					</div>
 				</div>
 				<div class="side partner">
 					<div class="slot" data-for="item, at : partner" data-event-click="inspect('partner', at + 1)" data-event-rightclick="inspect('partner', at + 1)">
 						<item data-attr-number="item.id" data-attr-count="item.count"/>
-						<div class="number" data-class-top="item.isLabelOnTop">{{item.label}}</div>
 					</div>
 				</div>
 			</div>

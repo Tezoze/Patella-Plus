@@ -28,7 +28,7 @@ public:
 	// A text that the client writes into a page itself. x: its left end, or its right end.
 	void AddText(TQuads &Quads, TPageFont Font, float x, float y, std::string_view Text, Rml::ColourbPremultiplied Color, bool IsRight);
 	[[nodiscard]] TImage &Image(TPageFont Font) { return Faces[static_cast<std::size_t>(Font)].Image; }
-	[[nodiscard]] int Height(TPageFont Font) const { return Faces[static_cast<std::size_t>(Font)].Letters.Height; }
+	[[nodiscard]] int Height(TPageFont Font, std::string_view Text) const; // of its highest letter
 
 	Rml::FontFaceHandle GetFontFaceHandle(const Rml::String &Family, Rml::Style::FontStyle Style, Rml::Style::FontWeight Weight, int Size) override;
 	const Rml::FontMetrics &GetFontMetrics(Rml::FontFaceHandle Handle) override;

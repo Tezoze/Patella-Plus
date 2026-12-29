@@ -2,19 +2,68 @@
 
 #include "ScreenWindow.h"
 
-#include "ContentWindows.h"
+#include "ClientVersion.h"
+#include "Communication.h"
 #include "Creatures.h"
 #include "Help.h"
+#include "ItemSlots.h"
 #include "MainWindow.h"
+#include "Minimap.h"
+#include "Objects.h"
+#include "Preferences.h"
 #include "Status.h"
 #include "Surface.h"
+#include "Talk.h"
 #include "mods/ClientScreen.h"
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <utility>
 
 namespace patella {
+
+namespace {
+
+// 8.60's tutorial frame, orange and one pixel wide, drawn while Interaction's blink state is on (Tibia.exe 8.60
+// FUN_0046c4b0, FUN_004472e0, FUN_00433d50).
+void DrawTutorialFrame(int Surface, TRect Rect)
+{
+	if (Interaction().GetBlinkState())
+		GraphicsEngine().GetSurface()->DrawFrame(Surface, Rect, 1, TRGBColor(255, 160, 0));
+}
+
+// The left button was let go on something that stands for the creature. While an object looks for its target or for
+// someone to trade it with, that is what the click is for, and the answer is true, also when this creature can't be
+// one. In 7.72 an object isn't used on players.
+bool ReleaseOnCreature(const TCreature &Creature)
+{
+	if (Interaction().GetActionState() == ACTIONSTATE_USE_WITH) {
+		int SrcIndex, SrcX, SrcY, SrcZ;
+		const TObject &SrcObj = *Interaction().GetUseObject(&SrcIndex, &SrcX, &SrcY, &SrcZ);
+		PATELLA_ASSERT(SrcObj!=0);
+		PATELLA_ASSERT(SrcObj.Type!=CREATURE);
+		// Patella-Plus: 8.00 uses it on players too (Tibia.exe 8.00 FUN_0043eb1b).
+		if (!Creatures().IsPlayer(Creature.CreatureID) || UsesObjectsOnPlayers(Preferences().GetClientVersion()))
+			Communication().SendUseObjectOnCreature(SrcX, SrcY, SrcZ, SrcObj.Type, SrcIndex, Creature.CreatureID);
+		else
+			Talk().SetStatusMessage("You are not allowed to shoot directly on players.", false);
+		return true;
+	}
+	if (Interaction().GetActionState() == ACTIONSTATE_TRADE_WITH) {
+		int TradeIndex, TradeX, TradeY, TradeZ;
+		const TObject &Obj = *Interaction().GetTradeObject(&TradeIndex, &TradeX, &TradeY, &TradeZ);
+		PATELLA_ASSERT(Obj!=0);
+		if (Creatures().IsPlayer(Creature.CreatureID))
+			Communication().SendRequestTrade(TradeX, TradeY, TradeZ, Obj.Type, TradeIndex, Creature.CreatureID);
+		else
+			Talk().SetStatusMessage("Select a player to trade with.", false);
+		return true;
+	}
+	return false;
+}
+
+} // namespace
 
 TScreenWindow::~TScreenWindow()
 {
@@ -49,17 +98,6 @@ void TScreenWindow::AddPart(std::string_view Name, TComponent *Part, int LeastWi
 	Parts.push_back({std::string(Name), Part, LeastWidth, LeastHeight});
 	AppendChild(Part);
 	PlacePart(Parts.back());
-}
-
-void TScreenWindow::ExchangePart(TComponent *Old, TComponent *New, int LeastHeight)
-{
-	const auto Its = std::ranges::find(Parts, Old, &TPart::Its);
-	if (Its == Parts.end()) return;
-	Its->Its = New; // before RemoveChild looks for Old
-	Its->LeastHeight = LeastHeight;
-	InsertChildAfter(Old, New);
-	DeleteChild(Old);
-	PlacePart(*std::ranges::find(Parts, New, &TPart::Its));
 }
 
 void TScreenWindow::PlaceParts()
@@ -182,12 +220,25 @@ void TScreenWindow::Highlight(int x, int y)
 	HasHighlight = Its != nullptr;
 }
 
+// What all windows show that take part in it: the place under an item that is dragged, and 8.60's blinking hints of the tutorial.
+void TScreenWindow::TellStates()
+{
+	const bool Blinks = Interaction().GetBlinkState();
+	Screen->SetState("client-dragging", Interaction().GetActionState() == ACTIONSTATE_DRAGGING);
+	Screen->SetState("client-hint-slot", Blinks && Help().IsSlotHighlighted());
+	Screen->SetState("client-hint-bags", Blinks && Help().IsContainersHighlighted());
+	Screen->SetState("client-hint-quests", Blinks && Help().IsQuestsButtonHighlighted());
+	Screen->SetState("client-hint-chase", Blinks && Help().IsChaseButtonHighlighted());
+	Screen->SetState("client-hint-status", Blinks && Help().IsStatusBarsHighlighted());
+}
+
 void TScreenWindow::Draw(int Surface, int x, int y)
 {
 	ThrowKept();
 	Blacken(Surface, x, y);
 	Highlight(x, y);
 	if (!IsSeen()) return;
+	TellStates();
 	Page->NoteMouse();
 	Screen->Draw(PagePainter(), x, y, {x, y, x + Width, y + Height});
 	ThrowKept();
@@ -230,11 +281,53 @@ bool TScreenWindow::PressPage(int x, int y, int Flags)
 	return true;
 }
 
+namespace {
+
+// The release ends something else than a click.
+bool HasOtherUse(int State) { return State == ACTIONSTATE_DRAGGING || State == ACTIONSTATE_USE_WITH || State == ACTIONSTATE_TRADE_WITH || State == ACTIONSTATE_HOTKEY_OBJECT; }
+
+} // namespace
+
+bool TScreenWindow::PressOwn(int x, int y)
+{
+	if (Screen->MinimapAt(x, y, false)) IsMinimapPressed = true;
+	else if (const std::optional<TItemSlot> Slot = SlotNamed(Screen->SlotAt(x, y, false))) PressSlot(*Slot);
+	else return false;
+	TellPress(x, y);
+	return true;
+}
+
+// A click on the map walks there. An item that is let go over it stays where it is.
+bool TScreenWindow::ReleaseOnOwn(int x, int y, int Flags)
+{
+	const bool WasPressed = std::exchange(IsMinimapPressed, false);
+	if (const std::optional<ui::TMinimapAt> Its = Screen->MinimapAt(x, y, false)) {
+		if (WasPressed && !HasOtherUse(Interaction().GetActionState())) WalkToMinimap(*Its, x - Its->Area.x, y - Its->Area.y);
+		return true;
+	}
+	const std::optional<TItemSlot> Slot = SlotNamed(Screen->SlotAt(x, y, false));
+	if (Slot) ReleaseOnSlot(*Slot, Flags);
+	return Slot.has_value();
+}
+
+bool TScreenWindow::RightClickOwn(int x, int y, int Flags)
+{
+	if (const std::optional<ui::TMinimapAt> Its = Screen->MinimapAt(x, y, true)) {
+		OpenMinimapMenu(*Its, x - Its->Area.x, y - Its->Area.y);
+		return true;
+	}
+	const std::optional<TItemSlot> Slot = SlotNamed(Screen->SlotAt(x, y, true));
+	if (Slot) UseSlot(*Slot, Flags);
+	return Slot.has_value();
+}
+
 bool TScreenWindow::LeftButtonDown(int x, int y, int Flags)
 {
+	IsMinimapPressed = false;
 	if (Capture != nullptr) return TWindow::LeftButtonDown(x, y, Flags);
 	if (!IsSeen() || Page->IsHeld()) return IsSeen();
 	TComponent *Part = PartAt(x, y);
+	if (Part == nullptr && PressOwn(x, y)) return true;
 	if (Part == nullptr || !Part->LeftButtonDown(x - Part->OffsetX, y - Part->OffsetY, Flags)) return PressPage(x, y, Flags);
 	TellPress(x, y);
 	return true;
@@ -252,6 +345,7 @@ bool TScreenWindow::LeftButtonDoubleClick(int x, int y, int Flags)
 	if (Capture != nullptr) return TWindow::LeftButtonDoubleClick(x, y, Flags);
 	if (!IsSeen() || Page->IsHeld()) return IsSeen();
 	TComponent *Part = PartAt(x, y);
+	if (Part == nullptr && PressOwn(x, y)) return true;
 	if (Part == nullptr) return PressPage(x, y, Flags);
 	const bool Takes = Part->LeftButtonDoubleClick(x - Part->OffsetX, y - Part->OffsetY, Flags);
 	TellPress(x, y);
@@ -265,6 +359,7 @@ bool TScreenWindow::LeftButtonUp(int x, int y, int Flags)
 	const bool IsHeld = Page->IsHeld();
 	TComponent *Part = PartAt(x, y);
 	if (Part != nullptr && !IsHeld) return Part->LeftButtonUp(x - Part->OffsetX, y - Part->OffsetY, Flags);
+	if (!IsHeld && ReleaseOnOwn(x, y, Flags)) return true;
 	const int State = Interaction().GetActionState(); // Flags can't tell both buttons from Shift
 	bool Takes = true;
 	// A crosshair or a trade ends with this release, before a module hears of it.
@@ -281,6 +376,7 @@ bool TScreenWindow::RightButtonUp(int x, int y, int Flags)
 	if (Capture != nullptr) return TWindow::RightButtonUp(x, y, Flags);
 	if (!IsSeen()) return false;
 	TComponent *Part = PartBelowGrip(x, y);
+	if (Part == nullptr && RightClickOwn(x, y, Flags)) return true;
 	return (Part != nullptr && Part->RightButtonUp(x - Part->OffsetX, y - Part->OffsetY, Flags)) || Page->RightButtonUp(x, y, Flags);
 }
 
@@ -297,13 +393,17 @@ void TScreenWindow::MouseHover(int x, int y)
 	if (!IsSeen()) return;
 	if (TComponent *Part = PartAt(x, y)) return Part->MouseHover(x - Part->OffsetX, y - Part->OffsetY);
 	Interaction().SetMouseOverText(nullptr); // it may show the old one
-	Tooltip = ToClient(Screen->TooltipAt(x, y));
+	const std::optional<ui::TMinimapAt> Map = Screen->MinimapAt(x, y, false);
+	const std::optional<TMark> Mark = Map ? MinimapMarkAt(*Map, x - Map->Area.x, y - Map->Area.y) : std::nullopt;
+	Tooltip = Mark ? std::string(Mark->Text.Chars) : ToClient(Screen->TooltipAt(x, y));
 	if (!Tooltip.empty()) Interaction().SetMouseOverText(Tooltip.c_str());
 }
 
 namespace {
 
 // What the client's help knows of the windows that the modules make themselves.
+bool IsPanelRow(std::string_view Name) { return !std::ranges::contains(std::array<std::string_view, 6>{"skills", "battle", "vip", "trade", "npc-trade", "bag"}, Name); }
+
 int HelpNamed(std::string_view Name)
 {
 	if (Name == "skills") return HELP_SKILLS;
@@ -311,6 +411,14 @@ int HelpNamed(std::string_view Name)
 	if (Name == "vip") return HELP_VIP;
 	if (Name == "trade") return HELP_TRADE;
 	if (Name == "npc-trade") return HELP_NPC_TRADE;
+	if (Name == "bag") return HELP_OPEN_CONTAINERS;
+	if (Name == "minimap") return HELP_AUTOMAP;
+	if (Name == "status") return HELP_STATUS_BARS;
+	if (Name == "inventory") return HELP_INVENTORY;
+	if (Name == "small-inventory") return HELP_MINIMISED_INVENTORY;
+	if (Name == "combat") return HELP_COMBAT_CONTROLS_LARGE;
+	if (Name == "small-combat") return HELP_COMBAT_CONTROLS_SMALL;
+	if (Name == "information") return HELP_INFORMATION_BUTTONS;
 	return Name == "buttons" ? HELP_CONTROL_BUTTONS : HELP_NONE;
 }
 
@@ -325,11 +433,14 @@ bool TScreenWindow::HelpMouseMove(int x, int y)
 		return true;
 	}
 	if (const std::optional<ui::THelpArea> Its = IsSeen() && Part == nullptr ? Screen->HelpAt(x, y) : std::nullopt; Its && HelpNamed(Its->Name) != HELP_NONE) {
-		// The buttons are in no window.
-		const TRect Edges = HelpNamed(Its->Name) == HELP_CONTROL_BUTTONS ? TRect(0, 0, 0, 0) : SkinProperties().SubWindow.Body;
+		// The rows of the panel are in no window, and the combat controls belong to the inventory's.
+		const TRect Edges = IsPanelRow(Its->Name) ? TRect(0, 0, 0, 0) : SkinProperties().SubWindow.Body;
+		const std::string_view Around = Its->Name == "combat" || Its->Name == "information" ? "inventory" : Its->Name == "small-combat" ? "small-inventory"
+																																		: "";
+		const ui::TArea Area = Around.empty() ? Its->Area : Screen->HelpArea(Around).value_or(Its->Area);
 		Help().SetHandle(HelpNamed(Its->Name));
-		Help().SetSize(Its->Area.Width + Edges.x - Edges.width, Its->Area.Height + Edges.y - Edges.height);
-		Help().MovePosition(Its->Area.x - Edges.x, Its->Area.y - Edges.y);
+		Help().SetSize(Area.Width + Edges.x - Edges.width, Area.Height + Edges.y - Edges.height);
+		Help().MovePosition(Area.x - Edges.x, Area.y - Edges.y);
 		return true;
 	}
 	Help().SetHandle(HELP_NONE);

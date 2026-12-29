@@ -465,7 +465,6 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	const std::array<int, 4> &Window = Values.WindowedMode;
 	Put(File, "WindowedMode", Number(Window[0]) + "," + Number(Window[1]) + "," + Number(Window[2]) + "," + Number(Window[3]) + "," + YesNo(Values.WindowedMaximized));
 	Put(File, "ConsoleHeight", Number(Values.ConsoleHeight));
-	Put(File, "AutomapZoom", Number(Values.AutomapZoom));
 	std::vector<bool> Windows(Values.ContentWindows.size() + 1);
 	for (size_t i = 0; i < Values.ContentWindows.size(); i++) {
 		const TContentWindowValue &Entry = Values.ContentWindows[i];
@@ -608,7 +607,6 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 		Values.WindowedMaximized = (*Fields)[4].Flag;
 	}
 	Read.Number("ConsoleHeight", Values.ConsoleHeight);
-	Read.Number("AutomapZoom", Values.AutomapZoom);
 	// The lists of numbered keys are the file's when it has one of their keys (the writer writes them all).
 	if (const auto Entries = Indexed(File, "ContentWindow"); !Entries.empty()) {
 		Values.ContentWindows.clear();

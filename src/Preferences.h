@@ -138,8 +138,6 @@ public:
 	void GetWindowedMode(int *x, int *y, int *Width, int *Height, bool *Maximized) const;
 	void SetConsoleHeight(int Value);
 	[[nodiscard]] int GetConsoleHeight() const;
-	void SetAutomapZoom(int Value);
-	[[nodiscard]] int GetAutomapZoom() const;
 	void SetBuddySortmethods(const int *Methods);
 	void GetBuddySortmethods(int *Methods) const;
 	void SetBuddyHideOffline(bool Value);
@@ -318,7 +316,6 @@ private:
 	bool BuddyHideOffline{};
 	std::array<int, 3> BuddySortmethods{};
 	// NumberOfContentWindows: ContentWindows.size().
-	int AutomapZoom{};
 	int ConsoleHeight{};
 	bool WindowedMaximized{};
 	std::array<bool, HOTKEYS> HotkeyAutoSend{};                 // saved as a '\n' after the text

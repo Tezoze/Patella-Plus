@@ -5,6 +5,7 @@
 #include "ui/Drawing.h"
 #include "ui/Fonts.h"
 #include "ui/Library.h"
+#include "ui/MinimapElement.h"
 #include "ui/PageCheck.h"
 #include "ui/RmlPage.h"
 #include "ui/Skin.h"
@@ -155,6 +156,7 @@ struct TShared {
 	TFonts Fonts;
 	TSprites Sprites;
 	TThingInstancer Things;
+	TMinimapInstancer Minimaps;
 	TLoadPlugin Plugin;
 	std::unique_ptr<TSkinInstancer> Skins;                                          // made when RmlUi runs
 	Rml::SharedPtr<Rml::StyleSheetContainer> FirstRules, OverlayRules, ScreenRules; // BaseStyle.h's
@@ -222,7 +224,7 @@ void TLoadPlugin::OnDocumentLoad(Rml::ElementDocument *Document)
 
 TShared::TShared(IPictures &From) : Pictures(From),
 									Drawing([](const std::string &Path, TPixels &Out) { return Asking() != nullptr && Asking()->ReadPicture(Path, Out); }),
-									Fonts(From, Drawing), Sprites(From, Drawing, Fonts), Things(Sprites)
+									Fonts(From, Drawing), Sprites(From, Drawing, Fonts), Things(Sprites), Minimaps(From, Drawing)
 {
 }
 
@@ -1098,6 +1100,7 @@ bool StartPages(IPictures &Pictures)
 			Rml::Factory::RegisterDecoratorInstancer("skin", Shared->Skins.get());
 			Rml::Factory::RegisterElementInstancer("item", &Shared->Things);
 			Rml::Factory::RegisterElementInstancer("outfit", &Shared->Things);
+			Rml::Factory::RegisterElementInstancer("minimap", &Shared->Minimaps);
 			for (const char *Tag : {"part", "map"}) Rml::Factory::RegisterElementInstancer(Tag, &PartInstancer());
 			for (const char *Event : {"rightclick", "bothclick", "partpress"}) (void)Rml::RegisterEventType(Event, true, true);
 			const TOwnStyles Own;

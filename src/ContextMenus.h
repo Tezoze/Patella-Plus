@@ -26,7 +26,6 @@ class TConsoleWindow; // ConsoleWindow.h
 class TTextWindow;    // ConsoleWindow.h
 class TEditLine;      // DialogElements.h
 class TFormattedText; // DialogElements.h
-class TAutomapWindow; // ContentWindows.h
 
 // The help bubble: a formatted text in a frame of skins 52-60.
 class THelpBubble : public TWindow {
@@ -156,7 +155,7 @@ public:
 };
 
 // The point of the automap a mark menu is opened for. The automap view
-// (ContentWindows.cpp, TAutomapView::RightButtonUp) makes it with new and the
+// (Minimap.cpp) makes it with new and the
 // menu's constructor deletes it; its constructor clears the coordinate and the
 // mark.
 struct TMarkMenuData {

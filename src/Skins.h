@@ -132,7 +132,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	SKIN_MARK_12 = 86,
 	SKIN_MARK_13 = 87,
 
-	// The inventory. An empty body slot's picture, by the slot's number (SkinProperties' InventoryView.EmptySlotSkins).
+	// The inventory. An empty body slot's picture, by the slot's number.
 	SKIN_EMPTY_SLOT_1 = 88,
 	SKIN_EMPTY_SLOT_2 = 89,
 	SKIN_EMPTY_SLOT_3 = 90,
@@ -292,7 +292,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	SKIN_BUDDY_ICON_9 = 226,
 	SKIN_BUDDY_ICON_10 = 227,
 
-	// The player's states in the inventory (TPlayerStates::GetIcon). A skull's and a shield's number is the
+	// The player's states in the inventory (mods/ClientStates.cpp). A skull's and a shield's number is the
 	// creature's PKFlag or PARTYFlag.
 	SKIN_STATE_POISONED = 228,
 	SKIN_STATE_BURNING = 229,
@@ -418,39 +418,6 @@ struct TStartWindowProperties {
 struct TSubWindowProperties {
 	TRect Icon; // the icon's area
 	TRect Body; // the body's area: x, y from the upper left corner, width, height from the lower right one
-};
-
-// The inventory's view (TInventoryView,
-// ContentWindows.cpp).
-struct TInventoryViewProperties {
-	int Width;
-	int Height;
-	TGUIPoint MinimiseButton;
-	std::array<TGUIPoint, 10> Objects;  // the objects of the ten body slots (ContentWindows.cpp)
-	std::array<TRect, 10> Slots;        // the ten slot areas
-	std::array<int, 10> EmptySlotSkins; // the skins of the empty slots
-	TRect Capacity;                     // the area of the capacity (TCapacityLabel)
-	TRect Soul;                         // the area of the soul points (TSoulLabel)
-	TRect States;                       // the area of the player states (TPlayerStates)
-};
-
-// The capacity and the soul points of the inventory (TCapacityLabel and
-// TSoulLabel, ContentWindows.cpp).
-struct TInventoryLabelProperties {
-	TRect Caption; // the caption ("Cap:", "Soul:"): only x and y are read
-	TFont CaptionFont;
-	TRect Value; // the number: only x and y are read
-	TFont ValueFont;
-};
-
-struct TStatusWindowProperties {
-	int Height;
-	TRect Pictures; // x, y: the position of skin 119; width, height: that of skin 122
-	TRect HitpointsBar;
-	TRect ManaBar;
-	TRect HitpointsValue; // the number of hitpoints: only x and y are read
-	TRect ManaValue;      // the number of mana points
-	TFont ValueFont;
 };
 
 struct TButtonsProperties {
@@ -656,29 +623,6 @@ struct TAdvancedGraphicsDialogProperties {
 	TGUIPoint CurrentFramerateText;
 };
 
-// The player's states (TPlayerStates, ContentWindows.cpp): LargeRow and
-// SmallRow hold the first icon's position in the large and the small row,
-// IconDistance the distance between the icons. Patella-Plus: Box is the area
-// in 7.40's box in which the icons are centred, BoxIconDistance their distance.
-struct TPlayerStatesProperties {
-	TRect LargeRow;
-	TRect SmallRow;
-	int NumberOfIcons;
-	int IconDistance;
-	TRect Box;
-	int BoxIconDistance;
-};
-
-// The layout of the large and the small combat controls (ContentWindows.cpp
-// copies a whole block by value): their height and width and the positions of
-// the offensive, balanced, defensive, stand, chase, secure, stop, options and
-// help buttons.
-struct TCombatControlsProperties {
-	int Height;
-	int Width;
-	std::array<TGUIPoint, 9> Buttons;
-};
-
 struct TSkinProperties {
 	TGUIPoint CursorHotspot1;
 	TGUIPoint CursorHotspot2;
@@ -718,34 +662,7 @@ struct TSkinProperties {
 	int FormattedMessageHeight;
 	int SideBarWidth; // the width of the side bar (MainWindow.cpp)
 	TSubWindowProperties SubWindow;
-	int AutomapWindowHeight;
-	TRect AutomapFrame; // the area whose edges the automap's frame follows (TAutomapWindow::Arrange, ContentWindows.cpp)
-	TRect AutomapView;
-	TRect AutomapZoomButtons;                // x, y: the position of zoom in; width, height: that of zoom out
-	TRect AutomapFloorButtons;               // x, y: the position of floor up; width, height: that of floor down
-	TRect AutomapCentreButtonAndCompassRose; // x, y: the position of "Centre"; width, height: that of the compass rose
-	int InventoryWindowHeight;
-	TRect InventoryControlsAndView; // x, y: the position of the combat controls; width, height: that of the inventory view
-	TInventoryViewProperties InventoryView;
-	TInventoryLabelProperties CapacityLabel; // the capacity (TCapacityLabel, ContentWindows.cpp)
-	TInventoryLabelProperties SoulLabel;     // the soul points (TSoulLabel)
-	TPlayerStatesProperties PlayerStates;
-	TFont ObjectCountFont;                         // the count of an object (DrawObject)
-	TCombatControlsProperties LargeCombatControls; // the large combat controls (ContentWindows.cpp)
-	TCombatControlsProperties SmallCombatControls; // the small ones
-	int SmallInventoryWindowHeight;
-	TRect SmallInventoryControlsAndMaximise; // x, y: the position of the combat controls; width, height: that of the maximise button
-	TRect SmallInventoryCapacity;
-	TRect SmallInventorySoul;
-	TRect SmallInventoryStates;
-	TRect SmallInventoryDropArea; // where a dragged object is dropped on the small inventory (skin 99)
-	TStatusWindowProperties StatusWindow;
-	int ContainerSlotsPerRow;
-	TGUIPoint ContainerFirstSlot;
-	TRect ContainerSlotSizeAndObject; // x, y: a slot's width and height; width, height: the object's offset in the row and column
-	int ContainerColumnWidth;
-	int ContainerRowHeight;
-	int ContainerMinimumHeight;
+	TFont ObjectCountFont;           // the count of an object (DrawObject)
 	int ScrollBarRangeMinimumHeight; // the vertical scroll bar (DialogElements.h): its range's minimum height
 	int ScrollBarMinimumWidth;       // its and its range's minimum width
 	int ScrollBarMinimumHeight;

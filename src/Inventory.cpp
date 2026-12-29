@@ -70,6 +70,7 @@ void patella::TInventory::OpenContainer(int Container, TObject Object, const cha
 	Containers[Container].HasParent = HasParent;
 	Containers[Container].Count = 0;
 	Containers[Container].Capacity = Capacity;
+	Containers[Container].Opening = ++Openings;
 }
 
 void patella::TInventory::CloseContainer(int Container)
@@ -168,6 +169,12 @@ int patella::TInventory::GetContainerCapacity(int Container) const
 	PATELLA_ASSERT_VALUES(In(Container,0,OPEN_CONTAINERS-1), Container);
 	PATELLA_ASSERT_VALUES(Containers[Container].IsOpen, Container);
 	return Containers[Container].Capacity;
+}
+
+int patella::TInventory::GetContainerOpening(int Container) const
+{
+	PATELLA_ASSERT_VALUES(In(Container,0,OPEN_CONTAINERS-1), Container);
+	return Containers[Container].Opening;
 }
 
 bool patella::TInventory::HasContainerParent(int Container) const

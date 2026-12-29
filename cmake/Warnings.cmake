@@ -24,7 +24,6 @@ cmake_path(GET CMAKE_CURRENT_LIST_DIR PARENT_PATH PATELLA_ROOT_DIR)
 set(PATELLA_WARNING_BASELINE_MSVC
 	src/Communication.cpp
 	src/ConsoleWindow.cpp
-	src/ContentWindows.cpp
 	src/ContextMenus.cpp
 	src/Control.cpp
 	src/Creatures.cpp
@@ -76,7 +75,6 @@ list(APPEND PATELLA_WARNING_BASELINE_CLANG
 # that warn so are on it too.
 list(APPEND PATELLA_WARNING_BASELINE_GCC
 	src/ConsoleWindow.cpp
-	src/ContentWindows.cpp
 	src/ContextMenus.cpp
 	src/DialogElements.cpp
 	src/DialogWindow.cpp
@@ -87,7 +85,6 @@ list(APPEND PATELLA_WARNING_BASELINE_GCC
 list(APPEND PATELLA_WARNING_BASELINE_CLANG
 	src/Client.cpp
 	src/ConsoleWindow.cpp
-	src/ContentWindows.cpp
 	src/ContextMenus.cpp
 	src/Control.cpp
 	src/DialogElements.cpp
@@ -102,7 +99,6 @@ list(APPEND PATELLA_WARNING_BASELINE_CLANG
 	src/Talk.cpp
 	src/graphics.cpp
 	src/ConsoleWindow.h
-	src/ContentWindows.h
 	src/DialogElements.h
 	src/DialogWindow.h
 	src/Dialogs.h

@@ -10,6 +10,7 @@
 #include "GUI.h"
 #include "MainWindow.h"
 #include "MapWindow.h"
+#include "Minimap.h"
 #include "ModFrames.h"
 #include "Objects.h"
 #include "Preferences.h"
@@ -99,6 +100,81 @@ constexpr std::array Shields{SKIN_BATTLE_SHIELD_1, SKIN_BATTLE_SHIELD_2, SKIN_BA
 constexpr std::array Emblems{SKIN_BATTLE_WAR_EMBLEM_1, SKIN_BATTLE_WAR_EMBLEM_2, SKIN_BATTLE_WAR_EMBLEM_3};
 
 constexpr std::array VipIcons{SKIN_BUDDY_ICON_1, SKIN_BUDDY_ICON_2, SKIN_BUDDY_ICON_3, SKIN_BUDDY_ICON_4, SKIN_BUDDY_ICON_5, SKIN_BUDDY_ICON_6, SKIN_BUDDY_ICON_7, SKIN_BUDDY_ICON_8, SKIN_BUDDY_ICON_9, SKIN_BUDDY_ICON_10};
+
+// Those that are one picture of the client's.
+struct TSingleSkin {
+	std::string_view Name;
+	int Skin;
+};
+constexpr TSingleSkin SingleSkins[] = {
+	{"balanced", SKIN_BALANCED_BUTTON_UP},
+	{"balanced-down", SKIN_BALANCED_BUTTON_DOWN},
+	{"bar-back", SKIN_HITPOINTS_BAR_BACKGROUND},
+	{"bar-health", SKIN_HITPOINTS_BAR},
+	{"bar-mana", SKIN_MANA_BAR},
+	{"box", SKIN_SOUL_CAPACITY_BACKGROUND},
+	{"chase", SKIN_CHASE_BUTTON_UP},
+	{"chase-down", SKIN_CHASE_BUTTON_DOWN},
+	{"compass", SKIN_COMPASS_ROSE},
+	{"defensive", SKIN_DEFENSIVE_BUTTON_UP},
+	{"defensive-down", SKIN_DEFENSIVE_BUTTON_DOWN},
+	{"drop-area", SKIN_SMALL_INVENTORY_DROP_AREA},
+	{"empty-ammo", SKIN_EMPTY_SLOT_10},
+	{"empty-back", SKIN_EMPTY_SLOT_3},
+	{"empty-body", SKIN_EMPTY_SLOT_4},
+	{"empty-feet", SKIN_EMPTY_SLOT_8},
+	{"empty-finger", SKIN_EMPTY_SLOT_9},
+	{"empty-head", SKIN_EMPTY_SLOT_1},
+	{"empty-left", SKIN_EMPTY_SLOT_6},
+	{"empty-legs", SKIN_EMPTY_SLOT_7},
+	{"empty-neck", SKIN_EMPTY_SLOT_2},
+	{"empty-right", SKIN_EMPTY_SLOT_5},
+	{"floor-down", SKIN_LOWER_FLOOR_BUTTON_UP},
+	{"floor-down-down", SKIN_LOWER_FLOOR_BUTTON_DOWN},
+	{"floor-up", SKIN_HIGHER_FLOOR_BUTTON_UP},
+	{"floor-up-down", SKIN_HIGHER_FLOOR_BUTTON_DOWN},
+	{"help", SKIN_HELP_BUTTON_UP},
+	{"help-down", SKIN_HELP_BUTTON_DOWN},
+	{"icon-health", SKIN_HITPOINTS_ICON},
+	{"icon-mana", SKIN_MANA_ICON},
+	{"offensive", SKIN_OFFENSIVE_BUTTON_UP},
+	{"offensive-down", SKIN_OFFENSIVE_BUTTON_DOWN},
+	{"options", SKIN_OPTIONS_BUTTON_UP},
+	{"options-down", SKIN_OPTIONS_BUTTON_DOWN},
+	{"secure", SKIN_SECURE_BUTTON_UP},
+	{"secure-down", SKIN_SECURE_BUTTON_DOWN},
+	{"slot-body", SKIN_SLOT_FRAME},
+	{"slot-highlight", SKIN_SLOT_HIGHLIGHT},
+	{"stand", SKIN_STAND_BUTTON_UP},
+	{"stand-down", SKIN_STAND_BUTTON_DOWN},
+	{"state-burning", SKIN_STATE_BURNING},
+	{"state-cursed", SKIN_STATE_CURSED},
+	{"state-dazzled", SKIN_STATE_DAZZLED},
+	{"state-drowning", SKIN_STATE_DROWNING},
+	{"state-drunk", SKIN_STATE_DRUNK},
+	{"state-electrified", SKIN_STATE_ELECTRIFIED},
+	{"state-fighting", SKIN_STATE_IN_FIGHT},
+	{"state-freezing", SKIN_STATE_FREEZING},
+	{"state-guildWar", SKIN_STATE_GUILD_WAR},
+	{"state-hasted", SKIN_STATE_HASTED},
+	{"state-manaShield", SKIN_STATE_MANA_SHIELD},
+	{"state-paralysed", SKIN_STATE_PARALYZED},
+	{"state-poisoned", SKIN_STATE_POISONED},
+	{"state-protectionZone", SKIN_STATE_IN_PZ},
+	{"state-protectionZoneBlock", SKIN_STATE_PZ_BLOCKED},
+	{"state-skull-1", SKIN_STATE_SKULL_1},
+	{"state-skull-2", SKIN_STATE_SKULL_2},
+	{"state-skull-3", SKIN_STATE_SKULL_3},
+	{"state-skull-4", SKIN_STATE_SKULL_4},
+	{"state-skull-5", SKIN_STATE_SKULL_5},
+	{"state-strengthened", SKIN_STATE_STRENGTHENED},
+	{"states", SKIN_PLAYER_STATES_BACKGROUND},
+	{"states-edge", SKIN_PLAYER_STATES_EDGE_RIGHT},
+	{"zoom-in", SKIN_ZOOM_IN_BUTTON_UP},
+	{"zoom-in-down", SKIN_ZOOM_IN_BUTTON_DOWN},
+	{"zoom-out", SKIN_ZOOM_OUT_BUTTON_UP},
+	{"zoom-out-down", SKIN_ZOOM_OUT_BUTTON_DOWN},
+};
 
 std::uint32_t OutfitColor(int Color)
 {
@@ -191,6 +267,7 @@ public:
 			Out.CellWidth = Its.CharWidth;
 			Out.CellHeight = Its.CharHeight;
 			Out.Widths = Its.Widths;
+			Out.Heights = Its.Heights;
 			Out.Spacing = Its.Spacing;
 			Out.Height = Its.Height;
 			Out.LineHeight = Its.LineHeight;
@@ -210,7 +287,9 @@ public:
 				for (const char Digit : Name.substr(Name.find('-') + 1)) Number = Number * 10 + static_cast<std::size_t>(Digit - '0');
 				return Alone(Skins.at(Number - 1));
 			};
-			if (Name == "window")
+			if (const auto *const Single = std::ranges::find(SingleSkins, Name, &TSingleSkin::Name); Single != std::end(SingleSkins))
+				Out = Alone(Single->Skin);
+			else if (Name == "window")
 				Out = SkinFrame(SKIN_DIALOG_CORNER_TOPLEFT, SKIN_DIALOG_EDGE_TOP, SKIN_DIALOG_CORNER_TOPRIGHT, SKIN_DIALOG_EDGE_LEFT, SKIN_DIALOG_BACKGROUND, SKIN_DIALOG_EDGE_RIGHT,
 					SKIN_DIALOG_CORNER_BOTTOMLEFT, SKIN_DIALOG_EDGE_BOTTOM, SKIN_DIALOG_CORNER_BOTTOMRIGHT);
 			else if (Name == "panel")
@@ -311,6 +390,10 @@ public:
 			const auto &Colors = Its->Colors;
 			return Its->OutfitType == 0 ? ReadItem(Colors[0], 1, Out) : ReadOutfit({Its->OutfitType, Colors[0], Colors[1], Colors[2], Colors[3], Its->Addons}, Out);
 		});
+	}
+	bool Minimap(const ui::TMinimapView &View, int Width, int Height, ui::TMinimapState &State, ui::TPixels &Out) override
+	{
+		return Try([&] { return DrawMinimap(View, Width, Height, State, Out); });
 	}
 	bool Png(std::string_view Bytes, ui::TPixels &Out) override
 	{

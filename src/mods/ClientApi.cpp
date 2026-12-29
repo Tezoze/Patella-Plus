@@ -62,6 +62,9 @@ bool IsAlwaysOpen(std::string_view Name)
 	constexpr std::string_view Names[] = {"map", "console", "minimap", "status", "inventory", "buttons"};
 	return std::ranges::contains(Names, Name);
 }
+constexpr std::string_view Bags = "bags";
+// One claim is for all bags.
+std::string_view ClaimName(std::string_view Name) { return IsBag(Name) ? Bags : Name; }
 bool IsTrade(std::string_view Name) { return Name == "trade" || Name == "npc-trade"; }
 // The server hears of its closing.
 bool IsServers(std::string_view Name) { return IsTrade(Name) || IsBag(Name); }
@@ -174,8 +177,9 @@ void TPartsBook::Read(TPartEvent &Event, bool IsHeard)
 	TOpen Part{Event.View.Name, Event.Number, Event.Number == 0 ? nullptr : std::make_shared<const TPartView>(Event.View)};
 	Open.reserve(Open.size() + 1);
 	if (IsHeard) {
-		News.push_back({TDoing::Opened, Part, {}, 0, Event.View.IsForced});
-		if (Event.View.IsForced) NeedsRoom = true;
+		const bool IsForRoom = Event.View.IsForced && (IsNew || !IsUnreadOwn); // else the modules made it larger themselves
+		News.push_back({TDoing::Opened, Part, {}, 0, IsForRoom});
+		if (IsForRoom) NeedsRoom = true;
 	}
 	if (IsNew) Open.push_back(std::move(Part));
 }
@@ -240,7 +244,7 @@ void TPartsBook::EndNews()
 
 void TPartsBook::EndClaims(const std::vector<std::string> &But)
 {
-	std::erase_if(Open, [&But](const TOpen &Its) { return Its.Number == 0 && !std::ranges::contains(But, Its.Name); });
+	std::erase_if(Open, [&But](const TOpen &Its) { return Its.Number == 0 && !std::ranges::contains(But, ClaimName(Its.Name)); });
 }
 
 TPartsBook::TOpen *TPartsBook::Find(std::string_view Name)
@@ -257,16 +261,20 @@ TSetParts::THeard *TSetParts::Find(std::string_view Name)
 	return Its == Heard.end() ? nullptr : &*Its;
 }
 
+const TSetParts::TClaim *TSetParts::FindClaim(std::string_view Name) const { return const_cast<TSetParts *>(this)->FindClaim(Name); }
+
 TSetParts::TClaim *TSetParts::FindClaim(std::string_view Name)
 {
-	const auto Its = std::ranges::find(Claims, Name, &TClaim::Name);
+	const auto Its = std::ranges::find(Claims, ClaimName(Name), &TClaim::Name);
 	return Its == Claims.end() ? nullptr : &*Its;
 }
 
 std::string TSetParts::Claim(TModContext &Caller, std::string_view Name, int Handler)
 {
+	if (IsBag(Name)) return std::format("claim \"{}\", for all of them", Bags);
 	if (const TClaim *First = FindClaim(Name); First != nullptr) return std::format("\"{}\" has claimed \"{}\" already", First->Owner->ModName, Name);
-	if (Name != "skills" && Name != "battle" && Name != "vip" && Name != "buttons" && !IsTrade(Name)) return IsPart(Name) ? std::format("\"{}\" is still the client's", Name) : NoPart(Name);
+	if (Name == "map" || Name == "console" || IsOfMod(Name)) return std::format("\"{}\" is still the client's", Name);
+	if (Name != Bags && !IsPart(Name)) return NoPart(Name);
 	TClaim Its{std::string(Name), &Caller, Handler};
 	Claims.reserve(Claims.size() + 1);
 	if (Client == nullptr) {
@@ -287,15 +295,16 @@ std::string TSetParts::Claim(TModContext &Caller, std::string_view Name, int Han
 
 std::string TSetParts::ClaimedBy(std::string_view Name) const
 {
-	const auto Its = std::ranges::find(Claims, Name, &TClaim::Name);
-	return Its == Claims.end() ? std::string() : Its->Owner->PlainId();
+	const TClaim *const Its = FindClaim(Name);
+	return Its == nullptr ? std::string() : Its->Owner->PlainId();
 }
 
 std::string TSetParts::Close(TModContext &Caller, std::string_view Name)
 {
+	if (Name == Bags) return NoPart(Name); // a claim, no window
 	if (IsAlwaysOpen(Name)) return CantBeClosed(Name);
 	if (const TClaim *Its = FindClaim(Name); Its != nullptr) {
-		if (!IsTrade(Name) || Its->Owner != &Caller) return std::format("\"{}\" is made by \"{}\"", Name, Its->Owner->ModName);
+		if (!IsServers(Name) || Its->Owner != &Caller) return std::format("\"{}\" is made by \"{}\"", Name, Its->Owner->ModName);
 		return CloseOwn(Caller, Name);
 	}
 	THeard *Its = Find(Name);
@@ -313,7 +322,7 @@ std::string TSetParts::Close(TModContext &Caller, std::string_view Name)
 	return {};
 }
 
-// A trade by the module that makes its window. Its handler hears that it is closed.
+// A trade or bag by the module that makes its window. Its handler hears that it is closed.
 std::string TSetParts::CloseOwn(TModContext &Caller, std::string_view Name)
 {
 	if (Client == nullptr) return std::format("\"{}\" can't be closed while the modules start", Name);
@@ -343,10 +352,16 @@ std::string TSetParts::ProblemOfPress(TModContext &Caller) const
 
 std::string TSetParts::Press(TModContext &Caller, std::string_view Name, std::string_view Button)
 {
-	const THeard *Its = Find(Name);
-	if (Its == nullptr) return NotOpen(Name);
+	const THeard *const Its = Find(Name);
+	const TClaim *const Claimed = FindClaim(Name);
+	if (Its == nullptr && Claimed == nullptr) return NotOpen(Name);
+	if (Claimed != nullptr && Claimed->Owner != &Caller) return std::format("\"{}\" is made by \"{}\"", Name, Claimed->Owner->ModName);
 	const bool IsUp = Button == "up";
-	if (IsUp ? !IsBag(Name) || !Its->Part.View->HasUp : Name != "inventory") return std::format("\"{}\" has no button \"{}\"", Name, Button);
+	if (IsUp ? !IsBag(Name) || (Its != nullptr && !Its->Part.View->HasUp) : Name != "inventory") return std::format("\"{}\" has no button \"{}\"", Name, Button);
+	if (Client != nullptr && Claimed != nullptr) {
+		Book->Take(*Client, true);
+		if (Book->Find(Name) == nullptr) return NotOpen(Name);
+	}
 	if (IsUp)
 		if (std::string Problem = Caller.TakePress(); !Problem.empty()) return Problem;
 	if (Client == nullptr) return {};
@@ -354,14 +369,14 @@ std::string TSetParts::Press(TModContext &Caller, std::string_view Name, std::st
 	// the press does then is closing; one that did something else already closes nothing.
 	const bool MayPushOut = Button == "large" && (IsNpcTradeOver || Caller.TakePressToClose().empty());
 	Book->Take(*Client, true);
-	Client->Press(Its->Part.Number, Button);
+	Client->Press(Name, Button);
 	Book->Take(*Client, true, !MayPushOut);
 	return {};
 }
 
 std::string TSetParts::Remember(std::string_view Name, const TPartPlace &Place)
 {
-	if (Find(Name) == nullptr && FindClaim(Name) == nullptr) return NotOpen(Name);
+	if (Name == Bags || (Find(Name) == nullptr && FindClaim(Name) == nullptr)) return NotOpen(Name);
 	if (Client == nullptr) {
 		Merge(Places[std::string(Name)], Place);
 		return {};
@@ -374,10 +389,10 @@ std::string TSetParts::Remember(std::string_view Name, const TPartPlace &Place)
 
 std::string TSetParts::SetOpen(std::string_view Name, bool Opens)
 {
-	TClaim *Its = FindClaim(Name);
+	TClaim *Its = Name == Bags ? nullptr : FindClaim(Name);
 	if (Its == nullptr) return IsPart(Name) ? std::format("\"{}\" is not claimed", Name) : NoPart(Name);
 	if (IsAlwaysOpen(Name)) return Opens ? std::string() : CantBeClosed(Name);
-	if (IsTrade(Name)) return std::format("only the server opens \"{}\", and client.close ends it", Name);
+	if (IsServers(Name)) return std::format("only the server opens \"{}\", and client.close ends it", Name);
 	if (Client == nullptr) {
 		Its->IsOpen = Opens;
 		return {};
@@ -399,8 +414,8 @@ std::string TSetParts::Toggle(std::string_view Name)
 
 bool TSetParts::IsOpen(std::string_view Name) const
 {
-	const auto Its = std::ranges::find(Claims, Name, &TClaim::Name);
-	if (Client == nullptr && Its != Claims.end() && Its->IsOpen) return *Its->IsOpen;
+	const TClaim *const Its = FindClaim(Name);
+	if (Client == nullptr && Its != nullptr && Its->IsOpen) return *Its->IsOpen;
 	return Book != nullptr && Book->Find(Name) != nullptr;
 }
 
@@ -439,7 +454,7 @@ THearing TSetParts::Hear(const TPartsBook::TNews &News)
 THearing TSetParts::HearOpen(const TPartsBook::TOpen &Part)
 {
 	if (TClaim *Its = FindClaim(Part.Name); Its != nullptr) {
-		Its->IsTold = true;
+		Its->Told.push_back(Part.Name);
 		return {Its->Owner, Its->Handler};
 	}
 	return Part.Number == 0 ? THearing() : Hear({TDoing::Opened, Part}); // the old set's claim: the client is going to have it again
@@ -492,11 +507,15 @@ void TSetParts::TellClaims(const std::vector<std::string> &Names)
 std::deque<TPartsBook::TNews> TSetParts::NewsWith(const TClaim &Its)
 {
 	std::deque<TPartsBook::TNews> All;
+	const auto IsIts = [&Its](const std::string &Name) { return ClaimName(Name) == Its.Name; };
 	for (const TPartsBook::TNews &News : Book->News)
-		if (News.Part.Name != Its.Name) All.push_back(News);
-	if (const THeard *Old = Find(Its.Name); Old != nullptr) All.push_back({TDoing::Closed, {Its.Name, Old->Part.Number, nullptr}});
-	const bool IsThere = Book->Find(Its.Name) != nullptr;
-	if (Its.IsTold != IsThere) All.push_back({IsThere ? TDoing::Opened : TDoing::Closed, {Its.Name, 0, nullptr}});
+		if (!IsIts(News.Part.Name)) All.push_back(News);
+	for (const THeard &Old : Heard)
+		if (IsIts(Old.Part.Name)) All.push_back({TDoing::Closed, {Old.Part.Name, Old.Part.Number, nullptr}});
+	for (const std::string &Name : Its.Told)
+		if (Book->Find(Name) == nullptr) All.push_back({TDoing::Closed, {Name, 0, nullptr}});
+	for (const TPartsBook::TOpen &Open : Book->Open)
+		if (IsIts(Open.Name) && !std::ranges::contains(Its.Told, Open.Name)) All.push_back({TDoing::Opened, {Open.Name, 0, nullptr}});
 	return All;
 }
 
@@ -504,10 +523,11 @@ std::deque<TPartsBook::TNews> TSetParts::NewsWith(const TClaim &Its)
 void TSetParts::Take(TClaim &Its, std::deque<TPartsBook::TNews> &News) noexcept
 {
 	Book->News.swap(News);
-	Its.IsTold = false;
-	if (TPartsBook::TOpen *Open = Book->Find(Its.Name); Open != nullptr) {
-		Open->Number = 0;
-		Open->View = nullptr;
+	Its.Told.clear();
+	for (TPartsBook::TOpen &Open : Book->Open) {
+		if (ClaimName(Open.Name) != Its.Name) continue;
+		Open.Number = 0;
+		Open.View = nullptr;
 	}
 }
 

@@ -76,13 +76,6 @@ void patella::TMap::WorldToMap(int *x, int *y, int *z) const
 	*z = GetLevel() + dz;
 }
 
-bool patella::TMap::TakeAutomapChanged()
-{
-	const bool Result = AutomapChanged;
-	AutomapChanged = false;
-	return Result;
-}
-
 // Color is a palette index. After SetAmbientLight(-1, ...) the next call
 // takes effect at once instead of fading.
 void patella::TMap::SetAmbientLight(int Brightness, int Color)
@@ -1145,7 +1138,7 @@ std::vector<std::string> patella::TMap::OpenAutomap(const std::string &FileName)
 		Block.bx = -1;
 		Block.Changed = false;
 	}
-	AutomapChanged = true;
+	++AutomapChanges;
 	AutomapFileName = FileName;
 	AutomapSaveTime = GetMilliseconds();
 	AutomapIsRefused = false;
@@ -1255,7 +1248,7 @@ void patella::TMap::UpdateAutomap(int rx, int ry)
 	TAutomapBlock *Block = GetAutomapBlock(x / 256, y / 256, z);
 	GetFieldAutomapInfo(rx, ry, GetLevel(), &Block->Color.view()[x % 256, y % 256], &Block->Speed.view()[x % 256, y % 256]);
 	Block->Changed = true;
-	AutomapChanged = true;
+	++AutomapChanges;
 }
 
 // Black for negative coordinates.
@@ -1325,7 +1318,7 @@ void patella::TMap::AddAutomapMark(TCoordinate &Coordinate, const char *Text, in
 	Block->Marks(Block->MarkCount) = Mark;
 	Block->MarkCount++;
 	Block->Changed = true;
-	AutomapChanged = true;
+	++AutomapChanges;
 }
 
 // Deletes the marks at the position of Deleted by moving them to 0,0; only
@@ -1341,7 +1334,7 @@ void patella::TMap::DeleteAutomapMark(TMark &Deleted, int z)
 			Mark.x = 0;
 			Mark.y = 0;
 			Block->Changed = true;
-			AutomapChanged = true;
+			++AutomapChanges;
 		}
 	}
 }
@@ -1552,7 +1545,7 @@ void patella::TMap::Init(void (*Callback)(int CreatureID), bool (*Unpassable)(in
 	AutomapBlocks[AUTOMAP_BLOCKS - 1].Next = -1;
 	MostRecentBlock = 0;
 	LeastRecentBlock = AUTOMAP_BLOCKS - 1;
-	AutomapChanged = true;
+	++AutomapChanges;
 	CreatureCallback = Callback;
 	UnpassableCallback = Unpassable;
 }

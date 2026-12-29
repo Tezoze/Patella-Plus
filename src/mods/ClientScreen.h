@@ -9,7 +9,6 @@
 #include <string>
 
 class TComponent;
-class TContentWindow;
 class TSubWindow;
 
 namespace patella {
@@ -30,14 +29,12 @@ void NoteMainSize(int Width, int Height);
 
 // ---- The parts ----
 
-void OpenPart(int Identifier, TSubWindow *Holder);               // takes it; nullptr: a module makes it, now or once it claims it
-void OpenFixedPart(int Identifier, TComponent *Its, int Height); // open for the whole game; Height: that it wants
+void OpenPart(int Identifier);                                   // a module makes it, now or once it claims it; again: it has other contents
+void OpenFixedPart(int Identifier, TComponent *Its, int Height); // the map and the console, open for the whole game; Height: that it wants
 void ClosePart(int Identifier);                                  // where it is open
-[[nodiscard]] TSubWindow *FindPart(int Identifier);              // not a fixed one
 [[nodiscard]] bool IsPartOpen(int Identifier);                   // also of a claimed one
 [[nodiscard]] bool IsPartClaimed(int Identifier);                // a module makes it
-void ResizePart(int Identifier, int Height);                     // what it wants now; the modules may give it less
-void ExchangePart(int Old, int New, TContentWindow *Its);        // a fixed one; both have the same name
+void ExchangePart(int Old, int New);                             // of a module's; both have the same name
 // For one more window, its frame included. After the modules have heard what is new, unless they can't now.
 [[nodiscard]] int FreePartRoom();
 

@@ -34,6 +34,7 @@ inline constexpr const char *OptionWords = "experienceBar levelBar magicLevelBar
 inline constexpr const char *SortBuyWords = "name price weight";
 inline constexpr const char *SortSellWords = "name price amount";
 inline constexpr const char *SideWords = "own partner"; // of a trade
+inline constexpr const char *AttackWords = "offensive balanced defensive";
 
 // The word at Index, counted from 0; empty behind the last.
 [[nodiscard]] constexpr std::string_view Word(std::string_view Words, std::size_t Index)
@@ -72,6 +73,9 @@ struct TPosition {
 
 struct TItem {
 	int Id = 0, Count = 0;
+	int Data = 0;              // for <item>: its count is also the kind of a liquid
+	std::string Label = {};    // the number on the picture as the client draws it; empty for none
+	bool IsLabelOnTop = false; // charges are at the top, a pile's count at the bottom
 	bool operator==(const TItem &) const = default;
 };
 
@@ -107,9 +111,9 @@ struct TVipView {
 
 // The trade with another player.
 struct TTradeItem {
-	int Id = 0, Count = 0;     // for <item>: the count is also the kind of a liquid
-	std::string Label;         // the number on the picture as the client draws it; empty for none
-	bool IsLabelOnTop = false; // charges are at the top, a pile's count at the bottom
+	int Id = 0, Count = 0; // for <item>: the count is also the kind of a liquid
+	std::string Label;     // as TItem's
+	bool IsLabelOnTop = false;
 	bool operator==(const TTradeItem &) const = default;
 };
 struct TTradeView {
@@ -147,6 +151,22 @@ struct TContainerView {
 	std::string Name;
 	int Capacity = 0;
 	std::vector<TItem> Items;
+	int Icon = 0;       // the number of the container's own item
+	bool HasUp = false; // it lies in another one
+	int Opening = 0;    // another one each time the server opens it, also with the same number
+};
+
+// What the client shows beside the equipment: a condition, the skull or the guild war.
+struct TStateView {
+	std::string Icon; // the end of the skin's name, as in "state-poisoned"
+	std::string Text;
+	bool operator==(const TStateView &) const = default;
+};
+
+struct TFightModes {
+	std::string Attack; // of AttackWords
+	bool IsChasing = false, IsSecure = false;
+	bool operator==(const TFightModes &) const = default;
 };
 
 struct TPlayerView {
@@ -165,6 +185,8 @@ struct TPlayerView {
 	std::array<TSkill, WordCount(SkillWords)> Skills{};
 	std::array<bool, WordCount(ConditionWords)> Conditions{};
 	std::array<std::optional<TItem>, WordCount(SlotWords)> Equipment{};
+	std::vector<TStateView> States; // in this version's order
+	TFightModes FightModes;
 };
 
 // A line of chat, for chat.onTalk.
@@ -232,8 +254,9 @@ public:
 	virtual std::string LookAtWare(int Id, int Data) = 0;
 	virtual std::string BuyWare(int Id, int Data, int Amount) = 0;
 	virtual std::string SellWare(int Id, int Data, int Amount) = 0;
-	virtual std::string NpcTradeMenu(bool IsBuying) = 0; // as VipMenu; none where the builder has fixed all its entries
-	virtual bool BlinkState() = 0;                       // whether blinking marks are shown now
+	virtual std::string NpcTradeMenu(bool IsBuying) = 0;                                           // as VipMenu; none where the builder has fixed all its entries
+	virtual std::string SetFightModes(std::string_view Attack, bool IsChasing, bool IsSecure) = 0; // Attack: of AttackWords; tells the server
+	virtual bool BlinkState() = 0;                                                                 // whether blinking marks are shown now
 
 	// Called inside a catch block: the text of the exception being handled when it is of the client's own kinds, which are
 	// no std::exception and whose types the mods' code doesn't know. Nothing for every other: it is passed on.

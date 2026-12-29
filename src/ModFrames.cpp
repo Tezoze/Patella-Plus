@@ -317,7 +317,7 @@ int TModWindowBody::GetMinimumHeight()
 TSubWindow *CreateModWindow(TModFrameInfo Info)
 {
 	auto *Body = new TModWindowBody(Info);
-	auto *Window = new TSubWindow(MOD_WINDOW, Body);
+	auto *Window = new TSubWindow(Body);
 	Body->Frame = Window;
 	return Window;
 }

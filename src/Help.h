@@ -24,7 +24,7 @@ enum : int {       // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	HELP_STATUS_BARS = 11,
 	HELP_INVENTORY = 12,
 	HELP_MINIMISED_INVENTORY = 13,
-	HELP_COMBAT_CONTROLS_LARGE = 14, // TCombatControls with IsLarge: "Options" and "Help" are text buttons
+	HELP_COMBAT_CONTROLS_LARGE = 14, // the large inventory: "Options" and "Help" are text buttons
 	HELP_COMBAT_CONTROLS_SMALL = 15, // without IsLarge: the two are picture buttons
 	HELP_CONTROL_BUTTONS = 16,       // Skills, Battle, VIP, Logout
 	HELP_SKILLS = 17,

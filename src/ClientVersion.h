@@ -64,8 +64,6 @@ inline constexpr std::array<int, 4> ClientVersions{CLIENT_VERSION_740, CLIENT_VE
 [[nodiscard]] constexpr bool HasObjectTable(int Version) { return Version == CLIENT_VERSION_740; }
 // The soul points in the inventory and the skills window; 7.4 had none.
 [[nodiscard]] constexpr bool HasSoulPoints(int Version) { return Version != CLIENT_VERSION_740; }
-// The player's states in a small box, in the inventory where 7.72 has the soul points; 7.72 has a row along the bottom.
-[[nodiscard]] constexpr bool HasStatesBox(int Version) { return Version == CLIENT_VERSION_740; }
 
 // --- Since 8.00 (rea-out/notes/800-*.md) ---------------------------------------------------------------------------
 

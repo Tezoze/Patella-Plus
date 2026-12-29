@@ -178,16 +178,6 @@ int TPreferences::GetConsoleHeight() const
 	return ConsoleHeight;
 }
 
-void TPreferences::SetAutomapZoom(int Value)
-{
-	AutomapZoom = Value;
-}
-
-int TPreferences::GetAutomapZoom() const
-{
-	return AutomapZoom;
-}
-
 void TPreferences::SetBuddySortmethods(const int *Methods)
 {
 	BuddySortmethods[0] = Methods[0];
@@ -708,7 +698,6 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	HotkeyObjects = {};
 	WindowedMaximized = false;
 	ConsoleHeight = 0;
-	AutomapZoom = 2;
 	ContentWindows.clear();
 	BuddySortmethods[0] = 2;
 	BuddySortmethods[1] = 1;
@@ -1063,7 +1052,7 @@ void TPreferences::ReadTibiaCfg(TTalkLists &Lists)
 			if (strcmp(Identifier, "consoleheight") == 0)
 				ConsoleHeight = Script.readNumber();
 			if (strcmp(Identifier, "automapzoom") == 0)
-				AutomapZoom = Script.readNumber();
+				Script.readNumber(); // the module game_minimap keeps its own
 			if (strcmp(Identifier, "contentwindow") == 0) {
 				// Appended when it is complete; the original wrote the entry in place and counted it then (an error on
 				// the way resets the options, TPreferences::SetDefaults, so a partial entry was never read).
@@ -1232,7 +1221,6 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.WindowedMode = {WindowedX, WindowedY, WindowedWidth, WindowedHeight};
 	Values.WindowedMaximized = WindowedMaximized;
 	Values.ConsoleHeight = ConsoleHeight;
-	Values.AutomapZoom = AutomapZoom;
 	for (const TContentWindowSize &Entry : ContentWindows)
 		Values.ContentWindows.push_back({Entry.ID, Entry.Size});
 	Values.BuddySortmethods = BuddySortmethods;
@@ -1339,7 +1327,6 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	WindowedHeight = Values.WindowedMode[3];
 	WindowedMaximized = Values.WindowedMaximized;
 	ConsoleHeight = Values.ConsoleHeight;
-	AutomapZoom = Values.AutomapZoom;
 	for (const patella::settings::TContentWindowValue &Entry : Values.ContentWindows)
 		ContentWindows.push_back({Entry.ID, Entry.Size});
 	BuddySortmethods = Values.BuddySortmethods;

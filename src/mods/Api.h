@@ -55,6 +55,8 @@ enum class TType {
 	Ware,
 	Wares,
 	Skill,
+	States,
+	FightModes,
 	Message,
 	Any,
 	Connection,
@@ -232,6 +234,8 @@ inline void RegisterApi(TMachine &Machine, TModContext &Context) { RegisterApi(M
 void PushView(lua_State *L, const TPosition &View);
 void PushView(lua_State *L, const TItem &View);
 void PushView(lua_State *L, const TSkill &View);
+void PushView(lua_State *L, const TStateView &View);
+void PushView(lua_State *L, const TFightModes &View);
 void PushView(lua_State *L, const TCreatureView &View);
 void PushView(lua_State *L, const TContainerView &View);
 void PushView(lua_State *L, const TVipView &View);
