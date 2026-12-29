@@ -1,0 +1,41 @@
+<rml>
+<head>
+	<title>Trade</title>
+	<link type="text/rcss" href="trade.rcss"/>
+</head>
+<body>
+	<div class="trade" id="page" help="trade">
+		<div class="names">
+			<div class="name own" id="own" data-attr-tooltip="ownTooltip">{{ownName}}</div>
+			<div class="name partner" id="partner" data-attr-tooltip="partnerTooltip">{{partnerName}}</div>
+			<div class="line"/>
+		</div>
+		<div class="offers" id="offers" scroll-step="10">
+			<div class="content" data-style-height="height + 'px'">
+				<div class="side own">
+					<div class="slot" data-for="item, at : own" data-event-click="inspect('own', at + 1)" data-event-rightclick="inspect('own', at + 1)">
+						<item data-attr-number="item.id" data-attr-count="item.count"/>
+						<div class="number" data-class-top="item.isLabelOnTop">{{item.label}}</div>
+					</div>
+				</div>
+				<div class="side partner">
+					<div class="slot" data-for="item, at : partner" data-event-click="inspect('partner', at + 1)" data-event-rightclick="inspect('partner', at + 1)">
+						<item data-attr-number="item.id" data-attr-count="item.count"/>
+						<div class="number" data-class-top="item.isLabelOnTop">{{item.label}}</div>
+					</div>
+				</div>
+			</div>
+		</div>
+		<div class="between"/>
+		<div class="foot">
+			<div class="line"/>
+			<!-- Each text and each button is an element of its own: a press on one is no click on the next that comes in its place. -->
+			<div class="wait" id="wait" data-if="!hasAnswer">Please wait for a<br/>counteroffer</div>
+			<div class="wait" id="waitForPartner" data-if="isAccepted"><span class="ends">Please wait for</span><br/>your partner to accept.</div>
+			<button class="first" id="accept" tooltip="Accept offer" data-if="hasAnswer &amp;&amp; !isAccepted" data-event-mousedown="press(number)" data-event-click="accept(number)">Accept</button>
+			<button class="second" id="cancel" tooltip="Cancel offer" data-if="!hasAnswer" data-event-click="close()">Cancel</button>
+			<button class="second" id="reject" tooltip="Reject offer" data-if="hasAnswer" data-event-click="close()">Reject</button>
+		</div>
+	</div>
+</body>
+</rml>

@@ -41,6 +41,13 @@ void ExchangePart(int Old, int New, TContentWindow *Its);        // a fixed one;
 // For one more window, its frame included. After the modules have heard what is new, unless they can't now.
 [[nodiscard]] int FreePartRoom();
 
+// ---- The trades ----
+//
+// TRADE_WINDOW and NPC_TRADE_WINDOW, whose windows only a module makes.
+
+void EndTrade(int Identifier);    // as the window's close button: the server hears it
+void RefuseTrade(int Identifier); // no module makes its window: the server hears it, and the player why
+
 // ---- The mods' windows ----
 
 class IModPartOwner {

@@ -843,7 +843,7 @@ void patella::TGUI::ReceivePackets()
 				break;
 				// clang-format off
 			case GAME_RECEIVE_OWN_TRADE: Communication.ReceiveOwnTrade(); MainWindow->OpenTrade(); break;
-			case GAME_RECEIVE_COUNTER_TRADE: Communication.ReceiveCounterTrade(); MainWindow->UpdateTrade(); break;
+			case GAME_RECEIVE_COUNTER_TRADE: Communication.ReceiveCounterTrade(); break;
 			case GAME_RECEIVE_CLOSE_TRADE: Communication.ReceiveCloseTrade(); MainWindow->CloseTrade(); break;
 			// clang-format on
 			case GAME_RECEIVE_WORLD_LIGHT: Communication.ReceiveWorldLight(); break;

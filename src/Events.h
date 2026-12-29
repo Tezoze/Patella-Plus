@@ -159,9 +159,8 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_CHASE_STAND = 103,
 	EVENT_CHASE_ON = 104,
 	EVENT_SECURE_MODE = 105,
-	// TContainerWindowBody, TTradeWindowBody and TSubWindow.
+	// TContainerWindowBody and TSubWindow.
 	EVENT_CONTAINER_UP = 3,
-	EVENT_TRADE_COUNTER_OFFER = 21,
 	EVENT_WINDOW_CLOSE = 10,
 	// Patella-Plus: 8.60's TNpcTradeTabs, TNpcTradeSummary and TNpcTradeWindowBody (NpcTradeWindow.h), its numbers.
 	EVENT_NPC_TRADE_BUY = 12,

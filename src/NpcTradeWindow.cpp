@@ -79,6 +79,13 @@ bool IsCumulative(int Type)
 	return Type > 0 && ObjectTypes().GetObjectFlag(Type, CUMULATIVE);
 }
 
+} // namespace
+
+int WaresPerBackpackOf(int Type)
+{
+	return IsCumulative(Type) ? CumulativePerBackpack : WaresPerBackpack;
+}
+
 // FUN_0043fba0: how many of a ware the player can buy (Money, the capacity in 1/100 oz, the options IgnoreCapacity and
 // BuyWithBackpacks) or sell (without SellEquipped, the equipped ones of the type are not counted); *Amount comes in
 // as the most there is (100 to buy, the owned ones to sell) and leaves within 0 and that.
@@ -107,7 +114,7 @@ void LimitAmount(std::int64_t Money, bool Buy, int Type, std::int64_t Weight, st
 	// limits only get stricter as Count grows, so the result is the same.
 	LimitWide(&Count, 0, MaximumAmount);
 	if (Preferences().GetBuyWithBackpacks() && Count > 0) {
-		const std::int64_t PerBackpack = IsCumulative(Type) ? CumulativePerBackpack : WaresPerBackpack;
+		const std::int64_t PerBackpack = WaresPerBackpackOf(Type);
 		const auto Backpacks = [PerBackpack](std::int64_t Wares) { return (PerBackpack - 1 + Wares) / PerBackpack; };
 		if (!Preferences().GetIgnoreCapacity()) {
 			while (Capacity < Count * Weight + Backpacks(Count) * BackpackWeight
@@ -121,6 +128,8 @@ void LimitAmount(std::int64_t Money, bool Buy, int Type, std::int64_t Weight, st
 	LimitWide(&Count, 0, MaximumAmount);
 	Limit(Amount, 0, static_cast<int>(Count));
 }
+
+namespace {
 
 // FUN_004739a0, the range of the amount's scroll bar: without a callback.
 void SetAmountRange(THorizontalScrollBarRange *Range, int Min, int Max, int Value, int Visible)
@@ -150,6 +159,11 @@ TNpcTradeWindowBody *GetBody(const TSubWindow *Window)
 // The opening minimised the inventory (FUN_004d2e90(1)); its close restores it (FUN_004d31b0(1)).
 bool InventoryMinimised = false;
 
+// The window at its least: the tabs, three lines and the summary.
+constexpr int LeastWindowHeight = TabsHeight + LineHeight * 3 + LineSpacing * 5 + ListBorder * 2 + SummaryHeight;
+int LastWares = 0;
+int ShownWares = 0; // 0: there is no room for them yet
+
 } // namespace
 
 // --- The window ---------------------------------------------------------------------
@@ -160,30 +174,39 @@ TSubWindow *CreateNpcTradeWindow()
 	return new TSubWindow(NPC_TRADE_WINDOW, new TNpcTradeWindowBody, "NPC Trade");
 }
 
+int ShownNpcTradeWares()
+{
+	return ShownWares;
+}
+
 // FUN_004d6790 (message 0x3a): the window is made if it is not open, minimises the inventory when there was no room for its
-// least height, takes the wares in the shown mode, and wants the height of all wares. Patella-Plus: the modules make
-// the room, each step's before the next one, so that the windows end as high as they did when the column did it; for that
+// least height, takes the wares in the shown mode, and wants the height of all wares. Patella-Plus: a module makes the
+// window. It is called twice: first without wares, for the least height, then with them. The modules make the room,
+// each step's before the next one, so that the windows end as high as they did when the column did it; for that
 // Control.cpp calls this between two packets.
 void OpenNpcTradeWindow(TMainWindow &MainWindow)
 {
+	if (!patella::IsPartClaimed(NPC_TRADE_WINDOW)) {
+		patella::RefuseTrade(NPC_TRADE_WINDOW);
+		return;
+	}
 	const int FreeHeight = patella::FreePartRoom();
-	if (GetNpcTradeWindow() == nullptr) {
-		patella::OpenPart(NPC_TRADE_WINDOW, CreateNpcTradeWindow());
+	if (!patella::IsPartOpen(NPC_TRADE_WINDOW)) {
+		ShownWares = 0;
+		patella::OpenPart(NPC_TRADE_WINDOW, nullptr);
 		Mods().Settle();
 	}
-	const TSubWindow *Window = GetNpcTradeWindow();
-	if (Window == nullptr) // the modules had no room at all
+	if (!patella::IsPartOpen(NPC_TRADE_WINDOW)) // the modules had no room at all
 		return;
-	TNpcTradeWindowBody *Body = GetBody(Window);
-	if (FreeHeight - Body->GetMinimumHeight() < 0 && patella::IsPartOpen(INVENTORY_WINDOW)) {
+	if (FreeHeight < LeastWindowHeight && patella::IsPartOpen(INVENTORY_WINDOW)) {
 		MainWindow.HandleEvent(EVENT_MINIMISE_INVENTORY);
 		InventoryMinimised = true;
 		Mods().Settle(); // before the window has other heights: until now it may be higher than the whole column
-		if (GetNpcTradeWindow() != Window)
+		if (!patella::IsPartOpen(NPC_TRADE_WINDOW))
 			return;
 	}
-	Body->Wares->SetWares(Body->Tabs->Buy);
-	patella::ResizePart(NPC_TRADE_WINDOW, Body->GetInitialHeight());
+	ShownWares = ++LastWares;
+	patella::OpenPart(NPC_TRADE_WINDOW, nullptr);
 }
 
 // FUN_004d1f20 (message 0x3b): only into an open window.
@@ -200,7 +223,8 @@ void UpdateNpcTradeGoods()
 // FUN_004d7040 (message 0x3d).
 void CloseNpcTradeWindow(TMainWindow &MainWindow)
 {
-	patella::ClosePart(NPC_TRADE_WINDOW);
+	if (patella::IsPartOpen(NPC_TRADE_WINDOW)) // 0x7c goes back, as 8.60 does
+		patella::EndTrade(NPC_TRADE_WINDOW);
 	RestoreNpcTradeInventory(MainWindow);
 }
 
@@ -571,7 +595,7 @@ void TNpcTradeSummary::Update()
 	TFixedString<16> Value;
 	Value.Format("{}", Amount);
 	AmountValue->SetText(Value, false);
-	const int PerBackpack = IsCumulative(Type) ? CumulativePerBackpack : WaresPerBackpack;
+	const int PerBackpack = WaresPerBackpackOf(Type);
 	std::int64_t Backpacks = 0;
 	if (Buy && Preferences().GetBuyWithBackpacks())
 		Backpacks = static_cast<std::int64_t>((PerBackpack - 1 + Amount) / PerBackpack) * BackpackPrice;

@@ -309,6 +309,8 @@ int HelpNamed(std::string_view Name)
 	if (Name == "skills") return HELP_SKILLS;
 	if (Name == "battle") return HELP_BATTLE;
 	if (Name == "vip") return HELP_VIP;
+	if (Name == "trade") return HELP_TRADE;
+	if (Name == "npc-trade") return HELP_NPC_TRADE;
 	return Name == "buttons" ? HELP_CONTROL_BUTTONS : HELP_NONE;
 }
 

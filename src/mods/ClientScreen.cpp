@@ -5,6 +5,7 @@
 
 #include "mods/ClientScreen.h"
 
+#include "Communication.h"
 #include "ContentWindows.h"
 #include "DialogElements.h"
 #include "DialogWindow.h"
@@ -16,6 +17,7 @@
 #include "Preferences.h"
 #include "ScreenWindow.h"
 #include "Skins.h"
+#include "Talk.h"
 #include "graphics.h"
 #include "mods/ModGame.h"
 #include "mods/Mods.h"
@@ -78,6 +80,7 @@ constexpr TPartName PartNames[] = {
 bool IsBag(int Identifier) { return Identifier >= CONTAINER_WINDOW; }
 bool IsFixed(int Identifier) { return Identifier < SKILLS_WINDOW; }
 bool MayBeClaimed(int Identifier) { return !IsFixed(Identifier) || Identifier == BUTTONS_WINDOW; }
+bool IsTrade(int Identifier) { return Identifier == TRADE_WINDOW || Identifier == NPC_TRADE_WINDOW; }
 bool KeepsHeight(int Identifier) { return Identifier == SKILLS_WINDOW || Identifier == BATTLE_WINDOW || Identifier == BUDDYLIST_WINDOW; }
 
 std::string NameOf(int Identifier)
@@ -93,7 +96,6 @@ std::string ToClient(std::string_view Utf8) { return text::Utf8ToCp1252(Utf8); }
 std::string IconOf(int Identifier)
 {
 	switch (Identifier) {
-	case TRADE_WINDOW:
 	case NPC_TRADE_WINDOW: return "icon-trade";
 	case MOD_WINDOW: return "icon-mod";
 	default: return {};
@@ -150,6 +152,25 @@ TPartView ViewOf(const TOpenPart &Part)
 		View.HasUp = Inventory().IsContainerOpen(Container) && Inventory().HasContainerParent(Container);
 	}
 	return View;
+}
+
+// What the windows of 7.72 and 8.60 sent when they closed. The last thing that is done: a send may end the game.
+void SendEndOfTrade(int Identifier)
+{
+	if (Identifier == TRADE_WINDOW) {
+		const bool HasOffer = Inventory().GetOwnOfferCount() > 0;
+		Inventory().ClearOffers();
+		if (HasOffer) Communication().SendRejectTrade();
+	} else {
+		Interaction().AddMessage(MESSAGE_NPC_TRADE_CLOSED, 0, 0);
+		Communication().SendCloseNpcTrade();
+	}
+}
+
+void TellNoTrade(int Identifier, const char *Why)
+{
+	const std::string Line = std::format("You can't trade: the module {} {}.", Identifier == TRADE_WINDOW ? "game_trade" : "game_npctrade", Why);
+	if (Talk().DefaultTextBuffer != nullptr) Talk().AddTextBufferLine(Talk().DefaultTextBuffer, 0, Line.c_str(), TALK_BLUE_CONSOLE_MESSAGE, nullptr, 0);
 }
 
 std::exception_ptr Kept;
@@ -253,7 +274,12 @@ public:
 			std::vector<int> Unclaimed;
 			for (const TOpenPart &Part : Parts)
 				if (Part.Its == nullptr && Part.Identifier != BUTTONS_WINDOW && !std::ranges::contains(Names, Part.Name)) Unclaimed.push_back(Part.Identifier);
-			for (const int Identifier : Unclaimed) GUI().MainWindow->OpenContentWindow(Identifier);
+			for (const int Identifier : Unclaimed) {
+				if (IsTrade(Identifier))
+					RefuseTrade(Identifier);
+				else
+					GUI().MainWindow->OpenContentWindow(Identifier);
+			}
 		});
 	}
 
@@ -267,6 +293,19 @@ public:
 				Holder->Body->HandleEvent(EVENT_WINDOW_CLOSE);
 			else
 				Window->DeleteChild(Holder);
+		});
+	}
+
+	void CloseClaimed(std::string_view Name) override { EndClaimed(Name, nullptr); }
+	void RefuseClaimed(std::string_view Name) override { EndClaimed(Name, "has failed"); }
+	void EndClaimed(std::string_view Name, const char *Why)
+	{
+		Try([&] {
+			const auto Part = std::ranges::find(Parts, Name, &TOpenPart::Name);
+			if (Part == Parts.end() || Part->Its != nullptr || !IsTrade(Part->Identifier)) return;
+			const int Identifier = Part->Identifier;
+			if (Why != nullptr) TellNoTrade(Identifier, Why);
+			EndTrade(Identifier);
 		});
 	}
 
@@ -394,8 +433,10 @@ void EndParts()
 {
 	TClientScreen &All = Screen();
 	for (const TOpenPart &Part : All.Parts) All.Note(TPartEvent::TKind::Closed, Part.Name, Part.Number);
-	All.Parts.clear();
+	const std::vector<TOpenPart> Ended = std::exchange(All.Parts, {});
 	if (TScreenWindow *Window = std::exchange(All.Window, nullptr)) Window->SetScreen(nullptr);
+	for (const TOpenPart &Part : Ended)
+		if (IsTrade(Part.Identifier)) SendEndOfTrade(Part.Identifier);
 }
 
 // Of those that the modules can't hear of meanwhile the last is enough.
@@ -478,6 +519,21 @@ int FreePartRoom()
 {
 	Mods().Settle();
 	return Screen().Room;
+}
+
+// ---- The trades ----
+
+void EndTrade(int Identifier)
+{
+	ClosePart(Identifier);
+	SendEndOfTrade(Identifier);
+}
+
+void RefuseTrade(int Identifier)
+{
+	std::erase_if(Screen().Parts, [Identifier](const TOpenPart &Part) { return Part.Identifier == Identifier; }); // it has no module that could hear of it
+	TellNoTrade(Identifier, "is off");
+	SendEndOfTrade(Identifier);
 }
 
 // ---- For TScreenWindow and the main loop ----

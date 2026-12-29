@@ -1,0 +1,6 @@
+{
+	"id": "game_trade",
+	"name": "Trade window",
+	"api": 1,
+	"needs": ["corelib", "game_interface"]
+}

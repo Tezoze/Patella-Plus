@@ -1,4 +1,5 @@
 // Sprites.h: <item id count> and <outfit type head body legs feet addons> or <outfit creature>, drawn as the client draws them.
+// <item number count> is the same for one inside a list, where no element of a module may have an id.
 
 #pragma once
 

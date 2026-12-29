@@ -226,6 +226,11 @@ public:
 					SKIN_SUBWINDOW_CORNER_BOTTOMLEFT, SKIN_SUBWINDOW_EDGE_BOTTOM, SKIN_SUBWINDOW_CORNER_BOTTOMRIGHT);
 			else if (Name == "splitter") // the lower edge of what is above it, and the upper one of what is below
 				Out = SkinFrame(SKIN_NONE, SKIN_FRAME_EDGE_BOTTOM, SKIN_NONE, SKIN_NONE, SKIN_BACKGROUND, SKIN_NONE, SKIN_NONE, SKIN_FRAME_EDGE_TOP, SKIN_NONE);
+			else if (Name == "line" || Name == "line-vertical") // two pixels between two parts of a window
+				Out = Name == "line" ? SkinFrame(SKIN_NONE, SKIN_FRAME_EDGE_TOP, SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_FRAME_EDGE_BOTTOM, SKIN_NONE)
+									 : SkinFrame(SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_FRAME_EDGE_LEFT, SKIN_NONE, SKIN_FRAME_EDGE_RIGHT, SKIN_NONE, SKIN_NONE, SKIN_NONE);
+			else if (Name == "slot")
+				Out = Alone(SKIN_CONTAINER_SLOT);
 			else if (Name == "resizer")
 				Out = Alone(SKIN_RESIZER);
 			else if (Name == "close" || Name == "close-down")
@@ -269,6 +274,14 @@ public:
 				Out = Alone(Name == "scroll-up-down" ? SKIN_SCROLL_UP_BUTTON_DOWN : SKIN_SCROLL_DOWN_BUTTON_DOWN);
 			else if (Name == "scroll-back")
 				Out = Alone(SKIN_SCROLLBAR_TRACK);
+			else if (Name == "scroll-left" || Name == "scroll-right")
+				Out = Alone(Name == "scroll-left" ? SKIN_SCROLL_LEFT_BUTTON_UP : SKIN_SCROLL_RIGHT_BUTTON_UP);
+			else if (Name == "scroll-left-down" || Name == "scroll-right-down")
+				Out = Alone(Name == "scroll-left-down" ? SKIN_SCROLL_LEFT_BUTTON_DOWN : SKIN_SCROLL_RIGHT_BUTTON_DOWN);
+			else if (Name == "scroll-back-wide")
+				Out = Alone(SKIN_HSCROLLBAR_TRACK);
+			else if (Name == "scroll-bar-wide")
+				Out = SkinFrame(SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_HSCROLLBAR_SLIDER_LEFT, SKIN_HSCROLLBAR_SLIDER_MIDDLE, SKIN_HSCROLLBAR_SLIDER_RIGHT, SKIN_NONE, SKIN_NONE, SKIN_NONE);
 			else if (Name == "scroll-bar") {
 				Out.Areas[TParts::Top] = AreaOf(SKIN_SCROLLBAR_SLIDER_TOP);
 				Out.Areas[TParts::Middle] = AreaOf(SKIN_SCROLLBAR_SLIDER_MIDDLE);

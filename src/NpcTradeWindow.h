@@ -142,6 +142,14 @@ protected:
 
 TSubWindow *CreateNpcTradeWindow();
 
+// So many wares go into one backpack.
+[[nodiscard]] int WaresPerBackpackOf(int Type);
+// How many of a ware the player can buy (with that Money, the capacity and the options) or sell (with the options);
+// *Amount comes in as the most there is and leaves within 0 and that, and 100.
+void LimitAmount(std::int64_t Money, bool Buy, int Type, std::int64_t Weight, std::int64_t Price, int *Amount);
+// The number of the wares that the module may show, another one for each 0x7a; 0 until there is room for them.
+[[nodiscard]] int ShownNpcTradeWares();
+
 // Control.cpp's: the wares came (0x7a: the window opens, or shows them), the money and goods (0x7b), the end (0x7c:
 // the window closes without a packet), the window closed (MESSAGE_NPC_TRADE_CLOSED: the inventory the opening minimised
 // is restored), the game left.

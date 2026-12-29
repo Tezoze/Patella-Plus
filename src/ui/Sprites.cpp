@@ -69,7 +69,7 @@ private:
 	bool Find(TThing &Out)
 	{
 		IPictures &From = Sprites.Source();
-		if (GetTagName() == "item") return From.Item(Number("id"), Number("count"), Out);
+		if (GetTagName() == "item") return From.Item(Number(HasAttribute("number") ? "number" : "id"), Number("count"), Out);
 		if (const Rml::Variant *Creature = GetAttribute("creature")) return From.Creature(Creature->Get<unsigned>(0U), Out);
 		return From.Outfit({Number("type"), Number("head"), Number("body"), Number("legs"), Number("feet"), Number("addons")}, Out);
 	}

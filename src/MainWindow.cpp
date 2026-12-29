@@ -563,42 +563,30 @@ void TMainWindow::OpenTrade() const
 	OpenContentWindow(TRADE_WINDOW);
 }
 
-// The trade window's body gets event 0x15 (the counter offer arrived).
-void TMainWindow::UpdateTrade() const
-{
-	const TSubWindow *Window = patella::FindPart(TRADE_WINDOW);
-	if (Window != nullptr) {
-		PATELLA_ASSERT(Window->GetBody()!=nullptr);
-		Window->GetBody()->HandleEvent(EVENT_TRADE_COUNTER_OFFER);
-	}
-}
-
 void TMainWindow::CloseTrade() const
 {
 	CloseContentWindow(TRADE_WINDOW);
 }
 
-// Patella-Plus: one that a module has claimed is made there. Skills, Battle and VIP have nobody else:
-// without their modules they only wait.
+// Patella-Plus: these are made by modules. Without them Skills, Battle and VIP only wait, and a trade
+// is refused.
 void TMainWindow::OpenContentWindow(int Identifier) const
 {
 	if (patella::FindPart(Identifier) != nullptr)
 		return;
-	TSubWindow *Window = nullptr;
-	if (!patella::IsPartClaimed(Identifier)) {
-		switch (Identifier) {
-		case SKILLS_WINDOW:
-		case BATTLE_WINDOW:
-		case BUDDYLIST_WINDOW:
-			break;
-		case TRADE_WINDOW:
-			Window = CreateTradeWindow();
-			break;
-		default:
-			TERROR1("unknown identifier", Identifier);
-		}
+	switch (Identifier) {
+	case SKILLS_WINDOW:
+	case BATTLE_WINDOW:
+	case BUDDYLIST_WINDOW:
+	case TRADE_WINDOW:
+		break;
+	default:
+		TERROR1("unknown identifier", Identifier);
 	}
-	patella::OpenPart(Identifier, Window);
+	if (Identifier == TRADE_WINDOW && !patella::IsPartClaimed(Identifier))
+		patella::RefuseTrade(Identifier);
+	else
+		patella::OpenPart(Identifier, nullptr);
 }
 
 void TMainWindow::CloseContentWindow(int Identifier) const
