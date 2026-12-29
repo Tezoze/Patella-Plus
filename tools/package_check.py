@@ -54,14 +54,14 @@ PLACEHOLDER_SHA256 = {
 }
 PLACEHOLDER_WARNING = b"this build has placeholder cursors and icon"
 
-DATA_EXTENSIONS = (".dat", ".spr", ".pic", ".cfg", ".map")
+DATA_EXTENSIONS = (".dat", ".spr", ".pic", ".cfg", ".map", ".automap")
 CFG_KEYS = re.compile(rb"^(TestServer|FullscreenMode|WindowedMode|CreatureInfo|ConsoleHeight|AutomapZoom|Hotkey|ContentWindow|"
 	rb"BuddySortmethods|ChaseMode|SecureMode)\s*=", re.MULTILINE)
 
 LICENSES = ["LICENSE", "NOTICE", "licenses/THIRD-PARTY.txt", "licenses/regexp.txt", "licenses/SDL3.txt", "licenses/volk.txt",
 	"licenses/VulkanMemoryAllocator.txt", "licenses/vk-bootstrap.txt", "licenses/Vulkan-Headers.txt",
 	"licenses/Vulkan-Headers-MIT.txt", "licenses/Luau.txt", "licenses/Lua.txt", "licenses/RmlUi.txt",
-	"licenses/RmlUi-Containers.txt"]
+	"licenses/RmlUi-Containers.txt", "licenses/miniz.txt"]
 DOCS = "share/doc/patella/"
 EXPECTED = {
 	"windows-zip": ["Patella.exe", "vulkan_lvp.dll", "lvp_icd.x86_64.json", "README.txt"] + LICENSES

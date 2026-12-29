@@ -113,7 +113,7 @@ function(patella_client target)
 	patella_client_compile_settings(${target})
 	target_link_libraries(${target} PRIVATE
 		$<IF:$<TARGET_EXISTS:SDL3::SDL3-static>,SDL3::SDL3-static,SDL3::SDL3> Threads::Threads ${CMAKE_DL_LIBS}
-		Luau.Compiler Luau.VM RmlUi::Core)
+		Luau.Compiler Luau.VM RmlUi::Core patella_miniz)
 endfunction()
 
 patella_client(Patella)

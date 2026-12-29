@@ -3,7 +3,7 @@
 // objects each; graphical effects, animated texts and missiles live in a
 // table of EFFECTS entries linked to the points; the automap keeps the colours
 // and speeds of the explored world in blocks of 256x256 fields that are cached
-// in memory and stored in files "<bx><by><bz>.map".
+// in memory and stored in the automap file of the server (AutomapFile.h).
 //
 // Coordinates: rx, ry, rz are map (relative) coordinates, x, y, z world
 // (absolute) ones. rz grows upwards; the player's floor is rz 7-z above
@@ -12,6 +12,7 @@
 #pragma once
 
 #include "common.h"
+#include "AutomapFile.h"
 #include "AutomapLayer.h" // TAutomapLayer
 #include "types/FixedString.h"
 #include "types/IndexedVector.h"
@@ -22,7 +23,10 @@
 #include "Objects.h"             // TObject
 #include <array>
 #include <cstddef>
+#include <filesystem>
 #include <iterator> // std::default_sentinel_t, TMapEffects
+#include <map>
+#include <string>
 #include <vector>
 
 inline constexpr int MAPSIZE_X = 18;
@@ -167,8 +171,8 @@ namespace patella {
 
 class TObjectTypes;
 
-// The default console, where TMap reports an automap file it could not read or save: Talk.cpp's, TGUI's, a later
-// subsystem than TMapState, so TMap reaches it only through this interface; Client.cpp's adapter implements it with
+// The default console, where TMap reports an automap area it could not read or an automap it could not save:
+// Talk.cpp's, TGUI's, a later subsystem than TMapState, so TMap reaches it only through this interface; Client.cpp's adapter implements it with
 // TTalk's members. HasDefaultConsole is the original's check of DefaultTextBuffer before the message is made,
 // AddDefaultConsoleLine its AddTextBufferLine(DefaultTextBuffer, 0, Message, 20, NULL, 0) and SetConsoleChanged.
 class TMapConsole {
@@ -256,7 +260,11 @@ public:
 	bool IsFieldTranslucent(int rx, int ry, int rz);
 	bool FieldRefreshRequested(int rx, int ry, int rz);
 
-	// The automap. The block cache and the file functions are static.
+	// The automap.
+	void SetAutomapFolders(std::filesystem::path Files, std::filesystem::path OldFiles);
+	[[nodiscard]] std::vector<std::string> OpenAutomap(const std::string &FileName);
+	void SaveAutomap();
+	void SaveAutomapWhenDue(int Now);
 	bool TakeAutomapChanged();
 	void UpdateAutomap(int rx, int ry);
 	TRGBColor GetAutomapColor(int x, int y, int z);
@@ -285,6 +293,8 @@ private:
 	void GetFieldAutomapInfo(int rx, int ry, int rz, uint8 *Color, uint8 *Speed);
 	void LoadAutomapBlock(int Position, int bx, int by, int bz);
 	void SaveAutomapBlock(int Position);
+	bool WriteAutomap();
+	void ReportAutomapNotSaved();
 	TAutomapBlock *GetAutomapBlock(int bx, int by, int bz);
 	bool IsAutomapBlocked(int x, int y, int z);
 	int GetAutomapSpeed(int x, int y, int z);
@@ -311,6 +321,15 @@ private:
 	array<TMapPoint> Fields{0, MAPSIZE_X * MAPSIZE_Y * MAPSIZE_Z - 1};
 	matrix3d<int> FieldNumber{0, MAPSIZE_X - 1, 0, MAPSIZE_Y - 1, 0, MAPSIZE_Z - 1};
 	std::array<TAutomapBlock, AUTOMAP_BLOCKS> AutomapBlocks;
+	// Patella-Plus: the server's automap file.
+	TAutomapFile AutomapFile;
+	std::map<std::string, TAutomapFile> UnsavedAutomaps; // of servers left while saving failed, by their file names
+	std::filesystem::path AutomapFolder;
+	std::filesystem::path OldAutomapFolder; // of the original's files
+	std::string AutomapFileName;            // empty before the first game
+	int AutomapSaveTime{};                  // GetMilliseconds() time
+	bool AutomapIsRefused{};
+	bool AutomapSaveReported{};
 	TRGBColor AmbienteColor;
 	TRGBColor AmbienteActualColor;
 };

@@ -120,7 +120,7 @@ function(patella_client target)
 	patella_client_compile_settings(${target})
 	target_link_libraries(${target} PRIVATE
 		winmm kernel32 user32 gdi32 advapi32 shell32 comctl32 ws2_32 SDL3::SDL3-static
-		Luau.Compiler Luau.VM RmlUi::Core)
+		Luau.Compiler Luau.VM RmlUi::Core patella_miniz)
 	target_link_options(${target} PRIVATE
 		/MANIFEST:NO /DEBUG
 		$<$<CONFIG:Release>:/INCREMENTAL:NO /OPT:REF /OPT:ICF>)

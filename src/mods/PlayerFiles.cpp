@@ -7,6 +7,14 @@
 #include <random>
 #include <system_error>
 
+#include <fcntl.h>
+#if defined(_WIN32)
+#include <io.h>
+#include <share.h>
+#else
+#include <unistd.h>
+#endif
+
 namespace patella::mods {
 
 namespace fs = std::filesystem;
@@ -14,6 +22,23 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr std::size_t TemporaryDigits = 16; // and ".tmp"
+
+// Waits until the disk has the file.
+bool Flush(const fs::path &Path)
+{
+#if defined(_WIN32)
+	int File = -1;
+	if (_wsopen_s(&File, Path.c_str(), _O_RDWR | _O_BINARY, _SH_DENYNO, 0) != 0) return false;
+	const bool IsDone = _commit(File) == 0;
+	_close(File);
+#else
+	const int File = ::open(Path.c_str(), O_RDWR | O_CLOEXEC);
+	if (File < 0) return false;
+	const bool IsDone = ::fsync(File) == 0;
+	::close(File);
+#endif
+	return IsDone;
+}
 
 } // namespace
 
@@ -47,11 +72,11 @@ bool WriteTextFile(const fs::path &Path, std::string_view Text)
 	return !File.fail();
 }
 
-bool PutTextFile(const fs::path &Path, std::string_view Text, const std::function<bool()> &MayReplace)
+bool PutTextFile(const fs::path &Path, std::string_view Text, const std::function<bool()> &MayReplace, bool IsFlushed)
 {
 	const fs::path Temporary = Path.parent_path() / TemporaryName();
 	std::error_code Error;
-	bool IsDone = WriteTextFile(Temporary, Text) && (!MayReplace || MayReplace());
+	bool IsDone = WriteTextFile(Temporary, Text) && (!IsFlushed || Flush(Temporary)) && (!MayReplace || MayReplace());
 	if (IsDone) {
 		fs::rename(Temporary, Path, Error);
 		IsDone = !Error;

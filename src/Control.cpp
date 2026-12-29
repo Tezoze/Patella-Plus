@@ -15,6 +15,7 @@
 // menu or an action. Parameters that are strings or arrays belong to the
 // event and are deleted here.
 
+#include "AutomapFile.h"
 #include "ConsoleWindow.h"
 #include "BuildTexts.h"
 #include "ClientVersion.h"
@@ -52,6 +53,8 @@
 #include <cstdio>
 #include <cstring>
 #include <optional>
+#include <string>
+#include <vector>
 #include "vulkan/DeviceSettings.h"
 #include "vulkan/DeviceChoice.h"
 
@@ -161,6 +164,7 @@ void patella::TGUI::ChangeDevice(patella::vulkan::TDeviceButton Button)
 void patella::TGUI::Redraw(bool Force)
 {
 	CheckSurface(Force);
+	Map().SaveAutomapWhenDue(GetMilliseconds()); // Patella-Plus
 	if (GraphicsEngine().GetSurface()->IsUnavailable()) {
 		patella::platform::Platform().Clock.FrameWait(10); // Sleep(10): the platform's frame wait
 		return;
@@ -263,6 +267,9 @@ void patella::TGUI::Redraw(bool Force)
 // Game packet 0x0a, once the connection state is 8.
 void patella::TGUI::EnterGame()
 {
+	// Patella-Plus: the server's automap. Its lines come after Talk.Reset, which empties the console.
+	const TServerName Server = Network.LoginServerName();
+	const std::vector<std::string> AutomapLines = Map().OpenAutomap(patella::AutomapFileName(Server.Host, Server.Port));
 	MainWindow->ChangeMode(true);
 	if (ModalWindow == nullptr) {
 		Interaction.SetActionState(ACTIONSTATE_NONE);
@@ -273,13 +280,19 @@ void patella::TGUI::EnterGame()
 	Creatures().Reset();
 	Talk.Reset();
 	Talk.ShowPermanentIgnoreWarning();
+	for (const std::string &Line : AutomapLines) { // Patella-Plus
+		if (Talk.DefaultTextBuffer != nullptr)
+			Talk.AddTextBufferLine(Talk.DefaultTextBuffer, 0, Line.c_str(), TALK_EVENT_STATUS_MESSAGE, nullptr, 0);
+		Talk.SetConsoleChanged();
+	}
 	Map().SetAmbientLight(-1, 0);
 }
 
 // The game connection was closed.
 void patella::TGUI::LeaveGame()
 {
-	Mods().Stop(); // Patella-Plus
+	Mods().Stop();       // Patella-Plus
+	Map().SaveAutomap(); // Patella-Plus
 	MainWindow->ChangeMode(false);
 	if (ModalWindow != nullptr) {
 		DeleteComponent(ModalWindow);

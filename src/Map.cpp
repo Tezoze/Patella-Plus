@@ -3,7 +3,6 @@
 #include "Map.h"
 #include "ClientVersion.h"
 #include "Objects.h"
-#include "Script.h"
 #include "Utils.h"
 #include "sysinc.h"
 #include "AutomapLayer.h"
@@ -18,8 +17,15 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <format>
 #include <iterator>
+#include <map>
+#include <optional>
 #include <sstream>
+#include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 // The data is TMap's (Map.h).
@@ -939,10 +945,10 @@ void patella::TMap::GetFieldAutomapInfo(int rx, int ry, int rz, uint8 *Color, ui
 
 // --- The automap -------------------------------------------------------------
 
-// The automap file's format (<bx><by><bz>.map): 256 x 256 colour bytes, then 256 x 256 speed bytes, each as
-// LoadAutomapBlock and SaveAutomapBlock read and write a block's Color and Speed in one piece, then the marks; in a
-// layer the byte of x, y is at x * 256 + y. A check of the file format, and of the view's order (a layer's bytes are
-// TAutomapLayer's, indexed through its mdspan view).
+// A block's bytes in the server's automap file (AutomapFile.h), those of the original's file for each block
+// (<bx><by><bz>.map): 256 x 256 colour bytes, then 256 x 256 speed bytes, each as ReadBlock and BytesOfBlock read and
+// write a block's Color and Speed in one piece, then the marks; in a layer the byte of x, y is at x * 256 + y. A check of
+// the file format, and of the view's order (a layer's bytes are TAutomapLayer's, indexed through its mdspan view).
 namespace {
 constexpr std::size_t AUTOMAP_FILE_LAYER_BYTES = 256 * 256;
 constexpr int AutomapFileOffset(int x, int y)
@@ -958,10 +964,128 @@ static_assert(TAutomapLayer::TView::mapping_type()(0, 1) == AutomapFileOffset(0,
 		&& TAutomapLayer::TView::mapping_type().required_span_size() == static_cast<int>(AUTOMAP_FILE_LAYER_BYTES),
 	"a layer's view [x, y]: the file's byte x * 256 + y");
 
-// Loads a block into cache entry Position. A missing file leaves the block
-// empty (speed 250 everywhere); a damaged one empties it again and reports
-// that in the default console. The inner message says "colors" where it
-// reads the colours and speeds, "flags" for the marks.
+namespace {
+
+// Patella-Plus: how often the automap is saved during the game, in milliseconds.
+constexpr unsigned int AutomapSaveInterval = 300000;
+constexpr const char *AutomapSaveFailedText = "The automap could not be saved!";
+
+// The numbers are little-endian, as the original's files have them.
+void AddNumber(std::string &Bytes, unsigned int Number, int Size)
+{
+	for (int i = 0; i < Size; i++)
+		Bytes += static_cast<char>(Number >> (8 * i) & 0xFF);
+}
+
+// Reads from the front of Bytes; what reaches past the end is not read.
+class TBlockReader {
+public:
+	explicit TBlockReader(std::string_view BytesRead) : Bytes(BytesRead) {}
+
+	[[nodiscard]] bool AtEnd() const { return Bytes.empty(); }
+
+	std::optional<std::string_view> Take(std::size_t Size)
+	{
+		if (Bytes.size() < Size)
+			return std::nullopt;
+		const std::string_view Taken = Bytes.substr(0, Size);
+		Bytes.remove_prefix(Size);
+		return Taken;
+	}
+
+	std::optional<unsigned int> Number(std::size_t Size)
+	{
+		const std::optional<std::string_view> Taken = Take(Size);
+		if (!Taken)
+			return std::nullopt;
+		unsigned int Value = 0;
+		for (std::size_t i = Size; i > 0; i--)
+			Value = Value << 8 | static_cast<unsigned char>((*Taken)[i - 1]);
+		return Value;
+	}
+
+private:
+	std::string_view Bytes;
+};
+
+bool ReadLayer(TBlockReader &Reader, TAutomapLayer &Layer)
+{
+	const std::optional<std::string_view> Bytes = Reader.Take(sizeof(Layer.Bytes));
+	if (Bytes)
+		memcpy(Layer.Bytes.data(), Bytes->data(), Bytes->size());
+	return Bytes.has_value();
+}
+
+void EmptyBlock(TAutomapBlock &Block)
+{
+	Block.Color.Bytes.fill(0);
+	Block.Speed.Bytes.fill(250);
+	Block.Changed = false;
+	for (int i = Block.Marks.min; i <= Block.Marks.max; i++)
+		Block.Marks(i) = TMark();
+	Block.MarkCount = 0;
+}
+
+// False: Bytes end too early or have a negative number of marks. The original kept such a number, and AddAutomapMark then
+// grew the marks down to that index.
+bool ReadBlock(TAutomapBlock &Block, std::string_view Bytes)
+{
+	TBlockReader Reader(Bytes);
+	if (!ReadLayer(Reader, Block.Color) || !ReadLayer(Reader, Block.Speed))
+		return false;
+	if (Reader.AtEnd())
+		return true;
+	const std::optional<unsigned int> Count = Reader.Number(4);
+	if (!Count || static_cast<int>(*Count) < 0)
+		return false;
+	for (int i = 0; i < static_cast<int>(*Count); i++) {
+		const std::optional<unsigned int> x = Reader.Number(4);
+		const std::optional<unsigned int> y = Reader.Number(4);
+		const std::optional<unsigned int> Type = Reader.Number(4);
+		const std::optional<unsigned int> Length = Reader.Number(2);
+		const std::optional<std::string_view> Text = Length ? Reader.Take(*Length) : std::nullopt;
+		if (!x || !y || !Type || !Text)
+			return false;
+		TMark &Mark = Block.Marks(i);
+		Mark.x = static_cast<int>(*x);
+		Mark.y = static_cast<int>(*y);
+		Mark.Type = static_cast<int>(*Type);
+		CopyString(Mark.Text.Chars, std::string(*Text).c_str()); // cut to the mark's length
+	}
+	Block.MarkCount = static_cast<int>(*Count);
+	return true;
+}
+
+// Marks at 0,0 are deleted ones and are skipped.
+std::string BytesOfBlock(TAutomapBlock &Block)
+{
+	std::string Bytes;
+	Bytes.reserve(sizeof(Block.Color.Bytes) + sizeof(Block.Speed.Bytes) + 4);
+	Bytes.append(Block.Color.Bytes.begin(), Block.Color.Bytes.end());
+	Bytes.append(Block.Speed.Bytes.begin(), Block.Speed.Bytes.end());
+	std::string Marks;
+	unsigned int Count = 0;
+	for (int i = 0; i < Block.MarkCount; i++) {
+		const TMark &Mark = Block.Marks(i);
+		if (Mark.x == 0 && Mark.y == 0)
+			continue;
+		Count++;
+		const std::string_view Text = Mark.Text.Chars;
+		AddNumber(Marks, static_cast<unsigned int>(Mark.x), 4);
+		AddNumber(Marks, static_cast<unsigned int>(Mark.y), 4);
+		AddNumber(Marks, static_cast<unsigned int>(Mark.Type), 4);
+		AddNumber(Marks, static_cast<unsigned int>(Text.size()), 2);
+		Marks += Text;
+	}
+	AddNumber(Bytes, Count, 4);
+	return Bytes + Marks;
+}
+
+} // namespace
+
+// Loads a block into cache entry Position. A missing one leaves the block
+// empty (speed 250 everywhere); so does a damaged one, which is reported in
+// the default console.
 void patella::TMap::LoadAutomapBlock(int Position, int bx, int by, int bz)
 {
 	PATELLA_ASSERT_VALUES(In(bx,0,999), bx);
@@ -971,76 +1095,20 @@ void patella::TMap::LoadAutomapBlock(int Position, int bx, int by, int bz)
 	Block.bx = bx;
 	Block.by = by;
 	Block.bz = bz;
-	Block.Color.Bytes.fill(0);
-	Block.Speed.Bytes.fill(250);
-	Block.Changed = false;
-	for (int i = Block.Marks.min; i <= Block.Marks.max; i++)
-		Block.Marks(i) = TMark();
-	Block.MarkCount = 0;
-	TFixedString<16> FileName;
-	FileName.Format("{:03}{:03}{:02}.map", bx, by, bz);
-	TReadBinaryFile File;
-	// A file that does not open: TryOpen's failure.
-	const bool Opened = File.TryOpen(FileName).has_value();
-	if (Opened) {
-		try {
-			try {
-				File.readBytes(patella::TSpan<uint8>(Block.Color.Bytes));
-				File.readBytes(patella::TSpan<uint8>(Block.Speed.Bytes));
-			} catch (TMyException &Exception) {
-				throw TMYEXCEPTION("failed to write colors", "", 0, "", 0, Exception);
-			}
-			try {
-				if (File.eof())
-					Block.MarkCount = 0;
-				else
-					Block.MarkCount = File.readQuad();
-				// A deliberate difference from the original: a negative count is a corrupted file, as a file that ends
-				// early is ("Map file ... was corrupted!", the block cleared). The original kept it, and AddAutomapMark
-				// then grew the marks down to that index.
-				if (Block.MarkCount < 0)
-					TERROR1("negative mark count", Block.MarkCount);
-				for (int i = 0; i < Block.MarkCount; i++) {
-					const int x = File.readQuad();
-					Block.Marks(i).x = x;
-					const int y = File.readQuad();
-					Block.Marks(i).y = y;
-					const int Type = File.readQuad();
-					Block.Marks(i).Type = Type;
-					const char *Text = File.readString();
-					if (Text != nullptr) {
-						CopyString(Block.Marks(i).Text.Chars, Text);
-						// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): readString's text, the caller's
-						delete[] Text;
-					}
-				}
-			} catch (TMyException &Exception) {
-				throw TMYEXCEPTION("failed to load flags", "", 0, "", 0, Exception);
-			}
-			File.close();
-		} catch (TMyException &) {
-			File.close();
-			Block.bx = bx;
-			Block.by = by;
-			Block.bz = bz;
-			Block.Color.Bytes.fill(0);
-			Block.Speed.Bytes.fill(250);
-			Block.Changed = false;
-			for (int i = Block.Marks.min; i <= Block.Marks.max; i++)
-				Block.Marks(i) = TMark();
-			Block.MarkCount = 0;
-			if (Console.HasDefaultConsole()) {
-				TFixedString<256> Message;
-				Message.Format("Map file '{}' was corrupted!", FileName);
-				Console.AddDefaultConsoleLine(Message);
-			}
-		}
+	EmptyBlock(Block);
+	const std::optional<std::string> Bytes = AutomapFile.Get({.bx = bx, .by = by, .bz = bz});
+	if (!Bytes || ReadBlock(Block, *Bytes))
+		return;
+	EmptyBlock(Block);
+	if (Console.HasDefaultConsole()) {
+		TFixedString<256> Message;
+		Message.Format("Map file '{:03}{:03}{:02}.map' was corrupted!", bx, by, bz);
+		Console.AddDefaultConsoleLine(Message);
 	}
 }
 
-// Writes a changed block back; marks at 0,0 are deleted ones and are
-// skipped. A file that cannot be opened or written is reported in the
-// default console; the block counts as saved either way.
+// Puts a changed block into the automap file, which SaveAutomap writes; the
+// block counts as saved either way.
 void patella::TMap::SaveAutomapBlock(int Position)
 {
 	TAutomapBlock &Block = AutomapBlocks[Position];
@@ -1049,57 +1117,95 @@ void patella::TMap::SaveAutomapBlock(int Position)
 	PATELLA_ASSERT_VALUES(In(Block.bx,0,999), Block.bx);
 	PATELLA_ASSERT_VALUES(In(Block.by,0,999), Block.by);
 	PATELLA_ASSERT_VALUES(In(Block.bz,0, 99), Block.bz);
-	TFixedString<16> FileName;
-	FileName.Format("{:03}{:03}{:02}.map", Block.bx, Block.by, Block.bz);
-	TWriteBinaryFile File;
-	// A file that does not open: TryOpen's failure.
-	const bool Opened = File.TryOpen(FileName).has_value();
-	if (Opened) {
-		try {
-			try {
-				File.writeBytes(patella::TSpan<const uint8>(Block.Color.Bytes));
-				File.writeBytes(patella::TSpan<const uint8>(Block.Speed.Bytes));
-			} catch (TMyException &Exception) {
-				throw TMYEXCEPTION("failed to write colors", "", 0, "", 0, Exception);
-			}
-			int Count = 0;
-			for (int j = 0; j < Block.MarkCount; j++) {
-				if (Block.Marks(j).x != 0 || Block.Marks(j).y != 0)
-					Count++;
-			}
-			try {
-				File.writeQuad(Count);
-			} catch (TMyException &Exception) {
-				throw TMYEXCEPTION("failed to write flag count", "", 0, "", 0, Exception);
-			}
-			int i = 0;
-			try {
-				for (i = 0; i < Block.MarkCount; i++) {
-					if (Block.Marks(i).x != 0 || Block.Marks(i).y != 0) {
-						File.writeQuad(Block.Marks(i).x);
-						File.writeQuad(Block.Marks(i).y);
-						File.writeQuad(Block.Marks(i).Type);
-						File.writeString(Block.Marks(i).Text);
-					}
-				}
-			} catch (TMyException &Exception) {
-				throw TMYEXCEPTION("failed to write flag", "i", i, "", 0, Exception);
-			}
-			File.close();
-		} catch (TMyException &) {
-			File.close();
-			if (Console.HasDefaultConsole()) {
-				TFixedString<256> Message;
-				Message.Format("Error while saving file '{}'!", FileName);
-				Console.AddDefaultConsoleLine(Message);
-			}
-		}
-	} else if (Console.HasDefaultConsole()) {
-		TFixedString<256> Message;
-		Message.Format("Could not save file '{}'!", FileName);
-		Console.AddDefaultConsoleLine(Message);
-	}
 	Block.Changed = false;
+	if (!AutomapFileName.empty() && !AutomapFile.Put({.bx = Block.bx, .by = Block.by, .bz = Block.bz}, BytesOfBlock(Block)))
+		ReportAutomapNotSaved();
+}
+
+// Patella-Plus: one automap file for each server (AutomapFile.h), in Files. OldFiles: the folder of the original's files.
+void patella::TMap::SetAutomapFolders(std::filesystem::path Files, std::filesystem::path OldFiles)
+{
+	AutomapFolder = std::move(Files);
+	OldAutomapFolder = std::move(OldFiles);
+}
+
+// Patella-Plus: the automap of the server whose file is FileName, at each entering of the game. The first server ever
+// takes the original's files over. Returns the lines for the player, for the default console once it is empty.
+std::vector<std::string> patella::TMap::OpenAutomap(const std::string &FileName)
+{
+	std::vector<std::string> Lines;
+	AutomapSaveReported = false;
+	if (FileName == AutomapFileName && !AutomapIsRefused) // else it may be readable by now
+		return Lines;
+	if (!WriteAutomap())
+		Lines.emplace_back(AutomapSaveFailedText);
+	if (!AutomapIsRefused && AutomapFile.IsChanged())
+		UnsavedAutomaps[AutomapFileName] = std::move(AutomapFile);
+	for (TAutomapBlock &Block : AutomapBlocks) {
+		Block.bx = -1;
+		Block.Changed = false;
+	}
+	AutomapChanged = true;
+	AutomapFileName = FileName;
+	AutomapSaveTime = GetMilliseconds();
+	AutomapIsRefused = false;
+	if (const auto Unsaved = UnsavedAutomaps.find(FileName); Unsaved != UnsavedAutomaps.end()) {
+		AutomapFile = std::move(Unsaved->second);
+		UnsavedAutomaps.erase(Unsaved);
+		return Lines;
+	}
+	const bool IsFirst = UnsavedAutomaps.empty() && !HasAutomapFiles(AutomapFolder);
+	const TAutomapFile::TOpened Opened = AutomapFile.Open(AutomapFolder / FileName);
+	AutomapIsRefused = Opened == TAutomapFile::TOpened::Refused;
+	if (Opened == TAutomapFile::TOpened::Damaged)
+		Lines.emplace_back("Parts of the automap were damaged and are lost. The old file was kept.");
+	if (AutomapIsRefused)
+		Lines.emplace_back("The automap of this server can't be read. It is left as it is, and nothing new is saved.");
+	if (Opened == TAutomapFile::TOpened::New && IsFirst) {
+		const int Count = AutomapFile.ImportOldFiles(OldAutomapFolder);
+		if (Count > 0)
+			Lines.push_back(std::format("{} areas of your old automap were taken over for this server.", Count));
+		if (!WriteAutomap()) {
+			Lines.emplace_back(AutomapSaveFailedText);
+			AutomapSaveReported = true;
+		}
+	}
+	return Lines;
+}
+
+// Also what could not be saved of other servers. False: something could not be saved. A file that can't be read is left
+// alone; the player has been told.
+bool patella::TMap::WriteAutomap()
+{
+	for (int i = 0; i < AUTOMAP_BLOCKS; i++)
+		SaveAutomapBlock(i);
+	const bool IsSaved = AutomapFileName.empty() || AutomapIsRefused || AutomapFile.Save();
+	std::erase_if(UnsavedAutomaps, [](auto &Unsaved) { return Unsaved.second.Save(); });
+	return IsSaved && UnsavedAutomaps.empty();
+}
+
+// Once for each entering of the game.
+void patella::TMap::ReportAutomapNotSaved()
+{
+	if (AutomapSaveReported || !Console.HasDefaultConsole())
+		return;
+	AutomapSaveReported = true;
+	Console.AddDefaultConsoleLine(AutomapSaveFailedText);
+}
+
+void patella::TMap::SaveAutomap()
+{
+	if (!WriteAutomap())
+		ReportAutomapNotSaved();
+}
+
+// Now: GetMilliseconds() time.
+void patella::TMap::SaveAutomapWhenDue(int Now)
+{
+	if (AutomapFileName.empty() || static_cast<unsigned int>(Now) - static_cast<unsigned int>(AutomapSaveTime) < AutomapSaveInterval)
+		return;
+	AutomapSaveTime = Now;
+	SaveAutomap();
 }
 
 // The cached block, loaded into the least recently used entry if necessary, becomes the most recently used one.
@@ -1451,10 +1557,8 @@ void patella::TMap::Init(void (*Callback)(int CreatureID), bool (*Unpassable)(in
 	UnpassableCallback = Unpassable;
 }
 
-// Saves the cached automap blocks.
+// Saves the automap.
 void patella::TMap::Exit()
 {
-	int i = 0;
-	for (i = 0; i < AUTOMAP_BLOCKS; i++)
-		SaveAutomapBlock(i);
+	SaveAutomap();
 }

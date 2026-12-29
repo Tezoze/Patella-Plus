@@ -40,6 +40,7 @@
 
 include("${PROJECT_SOURCE_DIR}/cmake/Warnings.cmake")
 include("${PROJECT_SOURCE_DIR}/cmake/Hardening.cmake")
+include("${PROJECT_SOURCE_DIR}/cmake/Miniz.cmake")
 
 set(patella_core_sources
 	src/vlong.cpp
@@ -57,6 +58,7 @@ list(APPEND patella_core_sources
 	src/Network.cpp
 	src/Communication.cpp
 	src/Objects.cpp
+	src/AutomapFile.cpp
 	src/Map.cpp
 	src/Creatures.cpp
 	src/Inventory.cpp)
@@ -88,6 +90,7 @@ list(TRANSFORM patella_core_sources PREPEND "${PROJECT_SOURCE_DIR}/")
 add_library(patella_core STATIC ${patella_core_sources})
 target_include_directories(patella_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_compile_definitions(patella_core PUBLIC PATELLA_CORE)
+target_link_libraries(patella_core PUBLIC patella_miniz)
 patella_target_language(patella_core)
 patella_target_warnings(patella_core)
 patella_target_hardening(patella_core)

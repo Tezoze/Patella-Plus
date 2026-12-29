@@ -10,6 +10,7 @@ Built into the client:
   Lua 5.1, parts of it in Luau (MIT)                licenses/Lua.txt
   RmlUi 6.4-dev (MIT)                               licenses/RmlUi.txt
   robin_hood, itlib in RmlUi (MIT)                  licenses/RmlUi-Containers.txt
+  miniz 3.1.2 (MIT)                                 licenses/miniz.txt
   Henry Spencer's regexp (altered)                  licenses/regexp.txt
 
 Windows package only, next to the client:

@@ -1,4 +1,4 @@
-// PlayerFiles.h: reading and writing files in folders that are the player's. Portable: the standard library only.
+// PlayerFiles.h: reading and writing files in folders that are the player's. Portable: the standard library, and the C library to flush.
 
 #pragma once
 
@@ -21,8 +21,10 @@ namespace patella::mods {
 [[nodiscard]] bool WriteTextFile(const std::filesystem::path &Path, std::string_view Text);
 
 // Writes Text beside Path and then puts it in its place at once: whenever the client ends, one whole file is there. False: Path
-// is as it was. MayReplace, if there is one, is asked last, when only the renaming is left to do.
-[[nodiscard]] bool PutTextFile(const std::filesystem::path &Path, std::string_view Text, const std::function<bool()> &MayReplace = {});
+// is as it was. MayReplace, if there is one, is asked last, when only the renaming is left to do. IsFlushed: waits until the
+// disk has the text, so that a power cut can't leave an empty file in Path's place.
+[[nodiscard]] bool PutTextFile(const std::filesystem::path &Path, std::string_view Text, const std::function<bool()> &MayReplace = {},
+	bool IsFlushed = false);
 
 // A name for what isn't finished: "0123456789abcdef.tmp", new each time.
 [[nodiscard]] std::string TemporaryName();

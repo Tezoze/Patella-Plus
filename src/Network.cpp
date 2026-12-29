@@ -110,6 +110,23 @@ void patella::TNetwork::ApplyServerOverride()
 	}
 }
 
+// Patella-Plus: by the rules of ApplyServerOverride. The build's four login servers are one server, named by the first.
+TServerName patella::TNetwork::LoginServerName() const
+{
+	const settings::TServerValues &Values = Preferences.GetServerValues();
+	const bool IsTest = Preferences.GetTestServerLogin();
+	TServerName Name{.Host = Values.Address, .Port = Values.Port};
+	if constexpr (patella::buildconfig::ServerAddressOverride[0] != '\0')
+		Name.Host = patella::buildconfig::ServerAddressOverride;
+	if constexpr (patella::buildconfig::ServerPortOverride != 0)
+		Name.Port = patella::buildconfig::ServerPortOverride;
+	if (Name.Host.empty())
+		Name.Host = IsTest ? patella::buildconfig::TestServerHost : patella::buildconfig::LoginServers[0];
+	if (Name.Port == 0)
+		Name.Port = IsTest ? patella::buildconfig::TestServerPort : patella::buildconfig::LoginPort;
+	return Name;
+}
+
 void patella::TNetwork::SetTestServerPort(int Port)
 {
 	TestServer.Port = Port;
