@@ -83,10 +83,13 @@ public:
 	TRenderer &operator=(const TRenderer &) = delete;
 
 	// Creates the instance, picks the device (TDeviceRequest), the queue, the memory allocator, the
-	// pipelines and the first frame. Throws TVulkanError.
+	// pipelines and the first frame. A device that fails is passed over for the next best, and with Automatic the CPU
+	// driver comes last. Throws TVulkanError.
 	void Create(const TDeviceRequest &Request);
 	void Destroy();
 	[[nodiscard]] bool Created() const;
+	// False once the device failed in the middle of a frame: nothing may be drawn any more, only Destroy and Create.
+	[[nodiscard]] bool Usable() const;
 	[[nodiscard]] const TDeviceInfo &Device() const;
 
 	// An image of Width x Height, cleared to 0 (transparent black). Ids from 0 on.

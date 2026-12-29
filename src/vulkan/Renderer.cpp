@@ -36,6 +36,7 @@
 #include "QuadFrag.h"
 #include "QuadVert.h"
 
+#include "log/Log.h"
 #include "types/Cp1252.h"
 #include "vulkan/DeviceChoice.h"
 #include "vulkan/Quads.h"
@@ -323,6 +324,10 @@ struct TRenderer::TState {
 	std::vector<VkImage> SwapchainImages;
 	std::vector<VkSemaphore> Rendered; // per swapchain image
 	bool SwapchainStale = false;
+	uint32_t WantedWidth = 0; // what the swapchain was asked for; its own size is the surface's, which can be another
+	uint32_t WantedHeight = 0;
+	bool SuboptimalTried = false; // rebuilt for VK_SUBOPTIMAL_KHR, and no picture without it since
+	bool DeviceChosen = false;    // Open got as far as a device
 
 	TDeviceInfo DeviceInfo;
 	VkQueue Queue = VK_NULL_HANDLE;
@@ -564,8 +569,8 @@ struct TRenderer::TState {
 	{
 		EndPass();
 		TFrame &F = Frame();
+		Recording = false; // stays so when a call below fails: TRenderer::Usable
 		Check(vkEndCommandBuffer(F.Commands), "vkEndCommandBuffer");
-		Recording = false;
 		VkCommandBufferSubmitInfo CommandInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
 		CommandInfo.commandBuffer = F.Commands;
 		VkSemaphoreSubmitInfo WaitInfo{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
@@ -955,15 +960,35 @@ struct TRenderer::TState {
 			Rendered.push_back(Semaphore);
 		}
 		SwapchainStale = false;
+		WantedWidth = Width;
+		WantedHeight = Height;
 		return true;
+	}
+
+	// The swapchain still shows its pictures, but no longer fits the surface as well as it could. Some displays say so of
+	// every swapchain: a new one is made once, and after that only when the surface has another size.
+	void NoteSuboptimal()
+	{
+		if (!SuboptimalTried) {
+			SuboptimalTried = true;
+			SwapchainStale = true;
+			return;
+		}
+		VkSurfaceCapabilitiesKHR Capabilities;
+		Check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(Device.physical_device.physical_device, Surface, &Capabilities),
+			"vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+		const VkExtent2D Now = Capabilities.currentExtent;
+		if (Now.width != UINT32_MAX && (Now.width != Swapchain.extent.width || Now.height != Swapchain.extent.height))
+			SwapchainStale = true;
 	}
 
 	// --- creation ---
 
-	// The instance and a device of the kind wanted; false when there is none (the instance is gone
-	// again then).
-	bool Open(const TDeviceRequest &Request, bool Cpu, int GpuIndex)
+	// The instance and a device of the kind wanted, the best one after the first Skip; false when there is none (the
+	// instance is gone again then).
+	bool Open(const TDeviceRequest &Request, bool Cpu, int GpuIndex, size_t Skip)
 	{
+		DeviceChosen = false;
 		vkb::InstanceBuilder Builder = NewInstanceBuilder(Request.SurfaceExtension);
 		if (Request.Validation)
 			Builder.request_validation_layers(true).use_default_debug_messenger();
@@ -987,7 +1012,7 @@ struct TRenderer::TState {
 		const vkb::PhysicalDevice *Chosen = nullptr;
 		if (!Candidates.empty()) {
 			if (Indexed) {
-				if (static_cast<size_t>(GpuIndex) < Candidates.size())
+				if (Skip == 0 && static_cast<size_t>(GpuIndex) < Candidates.size())
 					Chosen = &Candidates[static_cast<size_t>(GpuIndex)];
 			} else {
 				// The best kind first (discrete, integrated, virtual, other), in the loader's order.
@@ -995,7 +1020,8 @@ struct TRenderer::TState {
 					[](const vkb::PhysicalDevice &a, const vkb::PhysicalDevice &b) {
 						return TypeRank(a.properties.deviceType) < TypeRank(b.properties.deviceType);
 					});
-				Chosen = &Candidates.front();
+				if (Skip < Candidates.size())
+					Chosen = &Candidates[Skip];
 			}
 		}
 		if (Chosen == nullptr) {
@@ -1006,6 +1032,8 @@ struct TRenderer::TState {
 			Instance = vkb::Instance{};
 			return false;
 		}
+		DeviceChosen = true;
+		DeviceInfo = InfoOf(*Chosen);
 		const vkb::DeviceBuilder DeviceBuilder(*Chosen);
 		Device = Value(DeviceBuilder.build(), "creating the Vulkan device");
 		volkLoadDevice(Device.device);
@@ -1018,8 +1046,27 @@ struct TRenderer::TState {
 			if (!Supported)
 				throw TVulkanError("the graphics queue of " + Chosen->name + " cannot present to the window");
 		}
-		DeviceInfo = InfoOf(*Chosen);
 		return true;
+	}
+
+	// The first device of one side that can be opened and set up, the best first. False when there is none; Reason is then
+	// why the last one could not, or empty.
+	bool OpenAny(const TDeviceRequest &Request, bool Cpu, int GpuIndex, std::string &Reason)
+	{
+		for (size_t Skip = 0;; Skip++) {
+			try {
+				if (!Open(Request, Cpu, GpuIndex, Skip))
+					return false;
+				SetUp();
+				return true;
+			} catch (const TVulkanError &Error) {
+				Reason = Error.what();
+				log::Warn("the graphics device {} cannot be used: {}", DeviceChosen ? DeviceInfo.Name : std::string("(none)"), Reason);
+				Destroy();
+				if (!DeviceChosen)
+					return false; // the instance or the window's surface, the same for every device
+			}
+		}
 	}
 
 	void Create(const TDeviceRequest &Request)
@@ -1027,21 +1074,32 @@ struct TRenderer::TState {
 		if (volkInitialize() != VK_SUCCESS)
 			throw TVulkanError("no Vulkan loader (vulkan-1.dll)");
 		bool Opened = false;
+		std::string Reason;
 		if (Request.Kind != TDeviceKind::Cpu)
-			Opened = Open(Request, false, Request.Kind == TDeviceKind::Gpu ? Request.GpuIndex : -1);
+			Opened = OpenAny(Request, false, Request.Kind == TDeviceKind::Gpu ? Request.GpuIndex : -1, Reason);
 		if (!Opened && Request.Kind != TDeviceKind::Gpu) {
 			if (Request.CpuDriverManifest.empty())
-				throw TVulkanError("no GPU with Vulkan 1.3 and no CPU driver");
+				throw TVulkanError("no usable GPU with Vulkan 1.3 and no CPU driver" + Because(Reason));
 			KeepHeap();
 			const TDriverFiles Driver(Request.CpuDriverManifest);
-			Opened = Open(Request, true, -1);
+			Reason.clear();
+			Opened = OpenAny(Request, true, -1, Reason);
 			if (!Opened)
 				throw TVulkanError("the CPU driver " + Request.CpuDriverManifest
-					+ " offers no device (an elevated process ignores VK_DRIVER_FILES)");
+					+ " offers no usable device" + (Reason.empty() ? std::string(" (an elevated process ignores VK_DRIVER_FILES)") : Because(Reason)));
 		}
 		if (!Opened)
-			throw TVulkanError("no GPU with Vulkan 1.3");
+			throw TVulkanError("no usable GPU with Vulkan 1.3" + Because(Reason));
+	}
 
+	static std::string Because(const std::string &Reason)
+	{
+		return Reason.empty() ? std::string() : ": " + Reason;
+	}
+
+	// What an open device needs before the first frame.
+	void SetUp()
+	{
 		VmaVulkanFunctions Functions{};
 		Functions.vkGetInstanceProcAddr = vkGetInstanceProcAddr;
 		Functions.vkGetDeviceProcAddr = vkGetDeviceProcAddr;
@@ -1175,6 +1233,11 @@ void TRenderer::Destroy()
 bool TRenderer::Created() const
 {
 	return State != nullptr;
+}
+
+bool TRenderer::Usable() const
+{
+	return State != nullptr && State->Recording;
 }
 
 const TDeviceInfo &TRenderer::Device() const
@@ -1404,8 +1467,8 @@ bool TRenderer::Present(int Image, int x, int y, int Width, int Height, uint32_t
 		S.NextFrame();
 		return false;
 	}
-	if (S.Swapchain.swapchain == VK_NULL_HANDLE || S.SwapchainStale || S.Swapchain.extent.width != WindowWidth
-		|| S.Swapchain.extent.height != WindowHeight) {
+	if (S.Swapchain.swapchain == VK_NULL_HANDLE || S.SwapchainStale || S.WantedWidth != WindowWidth
+		|| S.WantedHeight != WindowHeight) {
 		if (!S.RecreateSwapchain(WindowWidth, WindowHeight)) {
 			S.Submit(VK_NULL_HANDLE, VK_NULL_HANDLE);
 			S.NextFrame();
@@ -1422,7 +1485,7 @@ bool TRenderer::Present(int Image, int x, int y, int Width, int Height, uint32_t
 		return false;
 	}
 	if (Acquired == VK_SUBOPTIMAL_KHR)
-		S.SwapchainStale = true;
+		S.NoteSuboptimal();
 	else
 		Check(Acquired, "vkAcquireNextImageKHR");
 	VkImage Target = S.SwapchainImages[Index];
@@ -1455,10 +1518,14 @@ bool TRenderer::Present(int Image, int x, int y, int Width, int Height, uint32_t
 	Info.pSwapchains = &S.Swapchain.swapchain;
 	Info.pImageIndices = &Index;
 	const VkResult Presented = vkQueuePresentKHR(S.Queue, &Info);
-	if (Presented == VK_ERROR_OUT_OF_DATE_KHR || Presented == VK_SUBOPTIMAL_KHR)
+	if (Presented == VK_ERROR_OUT_OF_DATE_KHR)
 		S.SwapchainStale = true;
+	else if (Presented == VK_SUBOPTIMAL_KHR)
+		S.NoteSuboptimal();
 	else
 		Check(Presented, "vkQueuePresentKHR");
+	if (Acquired == VK_SUCCESS && Presented == VK_SUCCESS)
+		S.SuboptimalTried = false;
 	S.NextFrame();
 	return true;
 }

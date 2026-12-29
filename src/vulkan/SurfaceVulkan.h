@@ -104,7 +104,10 @@ private:
 	// The main window as Win32's, for the devices' own windows (PresentWindow.h; hWindow is a TWindowHandle).
 	[[nodiscard]] HWND MainWindow() const { return static_cast<HWND>(hWindow); }
 	patella::vulkan::TDeviceRequest Request(patella::platform::TWindowHandle Window);
-	void Fail();
+	template <typename TWork>
+	void Render(TWork Work);
+	void DeviceFailed(const patella::vulkan::TVulkanError &Error);
+	void PageFailed(const char *What, const patella::vulkan::TVulkanError &Error);
 
 	bool Ready;                                            // CreateSurfaces has finished (SurfaceRecreated)
 	std::array<TEdgeRect, NUMBER_OF_SURFACES_VULKAN> Rect; // the surfaces' rectangles, as surfaceDX9.cpp's
@@ -119,6 +122,9 @@ private:
 	int CurrentTarget;                                     // surfaceDX9.cpp's CurrentTarget: ColorFill's image
 	patella::vulkan::TFilter Filter;                       // the sampler state (D3DSAMP_MAGFILTER/MINFILTER)
 	std::vector<patella::vulkan::TQuad> Shade;             // ShadeVertices
+	bool Failed = false;                                   // the device cannot go on: Init makes a new one
+	bool Rebuilt = false;                                  // Init has done so
+	double RebuildTime = 0.0;                              // when
 	bool DisplayModeSet;                                   // fullscreen changed the display mode
 };
 
