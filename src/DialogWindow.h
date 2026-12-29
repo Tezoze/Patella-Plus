@@ -82,7 +82,4 @@ public:
 	TSubWindowBody *Body; // the only child
 	std::string Title;    // for the modules
 	int IconType = 0;     // a container's object, for the modules
-
-protected:
-	void OnClose() override; // the preferences
 };

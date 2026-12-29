@@ -71,4 +71,7 @@ return {
 	splitter = require("splitter"),
 	arrange = arrange,
 	put = require("put"),
+
+	-- See shortened.luau.
+	shortened = require("shortened"),
 }

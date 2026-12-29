@@ -265,7 +265,7 @@ TSetParts::TClaim *TSetParts::FindClaim(std::string_view Name)
 std::string TSetParts::Claim(TModContext &Caller, std::string_view Name, int Handler)
 {
 	if (const TClaim *First = FindClaim(Name); First != nullptr) return std::format("\"{}\" has claimed \"{}\" already", First->Owner->ModName, Name);
-	if (Name != "skills" && Name != "battle" && Name != "buttons") return IsPart(Name) ? std::format("\"{}\" is still the client's", Name) : NoPart(Name);
+	if (Name != "skills" && Name != "battle" && Name != "vip" && Name != "buttons") return IsPart(Name) ? std::format("\"{}\" is still the client's", Name) : NoPart(Name);
 	TClaim Its{std::string(Name), &Caller, Handler};
 	Claims.reserve(Claims.size() + 1);
 	if (Client == nullptr) {

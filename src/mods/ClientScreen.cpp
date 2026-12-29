@@ -93,7 +93,6 @@ std::string ToClient(std::string_view Utf8) { return text::Utf8ToCp1252(Utf8); }
 std::string IconOf(int Identifier)
 {
 	switch (Identifier) {
-	case BUDDYLIST_WINDOW: return "icon-vip";
 	case TRADE_WINDOW:
 	case NPC_TRADE_WINDOW: return "icon-trade";
 	case MOD_WINDOW: return "icon-mod";

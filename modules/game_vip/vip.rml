@@ -1,0 +1,18 @@
+<rml>
+<head>
+	<title>VIP</title>
+	<link type="text/rcss" href="vip.rcss"/>
+</head>
+<body>
+	<div class="vip" id="list" help="vip" scroll-step="8">
+		<div class="content" data-style-height="height + 'px'">
+			<div class="row" data-for="row : rows" data-attr-tooltip="row.tooltip" data-class-online="row.isOnline" data-class-new="row.isNew"
+				data-event-mousedown="press(row.id)" data-event-click="release(row.id)" data-event-rightclick="menu(row.id)">
+				<div class="icon" data-if="row.icon != 'none'" data-style-decorator="row.icon"/>
+				<div class="name">{{row.name}}</div>
+			</div>
+			<div class="free" data-style-top="top + 'px'" data-event-rightclick="menu('')"/>
+		</div>
+	</div>
+</body>
+</rml>

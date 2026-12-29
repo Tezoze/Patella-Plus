@@ -91,6 +91,16 @@ struct TCreatureView {
 	int Emblem = 0;            // 1 to 3, from 8.60 on; 0: none
 };
 
+// A line of the VIP window.
+struct TVipView {
+	std::uint32_t Id = 0;
+	std::string Name;
+	int Icon = 0; // the number of its picture, 1 to 10; 0: none
+	bool IsOnline = false;
+	bool IsNew = false; // came online a moment ago
+	bool operator==(const TVipView &) const = default;
+};
+
 struct TContainerView {
 	int Number = 0;
 	std::string Name;
@@ -145,6 +155,7 @@ public:
 	virtual std::vector<TCreatureView> Creatures() = 0; // what the Battle window would list
 	virtual std::vector<std::uint32_t> Opponents() = 0; // the same creatures' ids in the Battle window's order
 	virtual std::vector<TContainerView> Containers() = 0;
+	virtual std::vector<TVipView> Vips() = 0; // as the VIP window lists them: in its order, without those that the player hides
 	virtual std::optional<std::vector<TItem>> Tile(TPosition Position) = 0;
 	virtual bool KeyTaken(int Code, bool IsModule) = 0;          // the client's, or an F-key with the player's hotkey; for a module Ctrl+L, Ctrl+Q and Escape are free
 	virtual void Print(std::string_view Text, bool IsError) = 0; // a line of the "Mods" tab
@@ -171,7 +182,9 @@ public:
 	virtual int ExperiencePerHour() = 0; // 0: not known yet
 	virtual void ResetExperiencePerHour() = 0;
 	virtual std::string CreatureMenu(std::uint32_t Id) = 0; // the client's menu of a creature, at the mouse; answers as an action
-	virtual bool BlinkState() = 0;                          // whether blinking marks are shown now
+	virtual std::string VipMenu(std::uint32_t Id) = 0;      // that of the VIP list, 0: of its free space; as CreatureMenu
+	virtual std::string OpenPrivateChat(std::string_view Name) = 0;
+	virtual bool BlinkState() = 0; // whether blinking marks are shown now
 
 	// Called inside a catch block: the text of the exception being handled when it is of the client's own kinds, which are
 	// no std::exception and whose types the mods' code doesn't know. Nothing for every other: it is passed on.

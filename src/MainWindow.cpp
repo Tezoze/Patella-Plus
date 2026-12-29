@@ -324,8 +324,10 @@ void TMainWindow::HandleEvent(int Event)
 			Screen->PlaceParts();
 		break;
 	case EVENT_TOGGLE_SKILLS:
-	case EVENT_TOGGLE_BATTLE: {
-		const int Identifier = Event == EVENT_TOGGLE_SKILLS ? SKILLS_WINDOW : BATTLE_WINDOW;
+	case EVENT_TOGGLE_BATTLE:
+	case EVENT_TOGGLE_VIP: {
+		const int Identifier = Event == EVENT_TOGGLE_SKILLS ? SKILLS_WINDOW : Event == EVENT_TOGGLE_BATTLE ? BATTLE_WINDOW
+																										   : BUDDYLIST_WINDOW;
 		if (!patella::IsPartClaimed(Identifier)) break; // without its module nobody could see what the key did
 		if (patella::IsPartOpen(Identifier))
 			CloseContentWindow(Identifier);
@@ -333,12 +335,6 @@ void TMainWindow::HandleEvent(int Event)
 			OpenContentWindow(Identifier);
 		break;
 	}
-	case EVENT_TOGGLE_VIP:
-		if (patella::IsPartOpen(BUDDYLIST_WINDOW))
-			CloseContentWindow(BUDDYLIST_WINDOW);
-		else
-			OpenContentWindow(BUDDYLIST_WINDOW);
-		break;
 	case EVENT_MINIMISE_INVENTORY:
 		patella::ExchangePart(INVENTORY_WINDOW, SMALL_INVENTORY_WINDOW, CreateSmallInventoryWindow(this));
 		break;
@@ -582,7 +578,7 @@ void TMainWindow::CloseTrade() const
 	CloseContentWindow(TRADE_WINDOW);
 }
 
-// Patella-Plus: one that a module has claimed is made there. Skills and Battle have nobody else:
+// Patella-Plus: one that a module has claimed is made there. Skills, Battle and VIP have nobody else:
 // without their modules they only wait.
 void TMainWindow::OpenContentWindow(int Identifier) const
 {
@@ -593,12 +589,10 @@ void TMainWindow::OpenContentWindow(int Identifier) const
 		switch (Identifier) {
 		case SKILLS_WINDOW:
 		case BATTLE_WINDOW:
+		case BUDDYLIST_WINDOW:
 			break;
 		case TRADE_WINDOW:
 			Window = CreateTradeWindow();
-			break;
-		case BUDDYLIST_WINDOW:
-			Window = CreateBuddylistWindow();
 			break;
 		default:
 			TERROR1("unknown identifier", Identifier);

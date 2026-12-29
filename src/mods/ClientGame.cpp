@@ -97,6 +97,7 @@ const char *const OutOfView = "this place is not in view on your floor";
 const char *const NoSuchItem = "there is no item with this number";
 const char *const NoSuchCreature = "there is no such creature in view";
 const char *const ButtonIsHeld = "a mouse button is held";
+const char *const NoPlayerName = "this is no player's name";
 const char *const MenuIsOpen = "another menu or dialog is open";
 const char *const TooManyLines = "[Mods] the mods write too many lines: some are left out";
 
@@ -206,6 +207,8 @@ bool IsControl(char Char)
 	const auto Code = static_cast<unsigned char>(Char);
 	return Code < 0x20 || Code == 0x7F;
 }
+
+bool IsPlayerName(const std::string &Name) { return !Name.empty() && Name.size() <= MaxName && std::ranges::none_of(Name, IsControl); }
 
 // Tibia.dat's item, and no creature.
 bool IsItem(int ItemId)
@@ -353,6 +356,18 @@ public:
 		for (int Index = 0; Index < Number; ++Index)
 			if (const TCreature *Creature = ::Creatures().GetOpponent(Index)) Ids.push_back(Creature->CreatureID);
 		return Ids;
+	}
+
+	std::vector<TVipView> Vips() override
+	{
+		if (!IsInGame()) return {};
+		const TCreatures &All = ::Creatures();
+		const int Number = All.GetNumberOfBuddies();
+		std::vector<TVipView> Views;
+		Views.reserve(static_cast<std::size_t>(Number));
+		for (int Index = 0; Index < Number; ++Index)
+			Views.push_back({All.GetBuddyListID(Index), text::Cp1252ToUtf8(All.GetBuddyListName(Index)), All.GetBuddyListIcon(Index), All.IsBuddyOnline(Index), All.IsBuddyNewlyOnline(Index)});
+		return Views;
 	}
 
 	std::vector<TContainerView> Containers() override
@@ -678,6 +693,25 @@ public:
 		return {};
 	}
 
+	// One that has gone meanwhile gets the menu of the free space.
+	std::string VipMenu(std::uint32_t Id) override
+	{
+		if (!IsInGame()) return NotInGame;
+		if (::GUI().ModalWindow != nullptr || ::Interaction().PeekMessageType() != 0) return MenuIsOpen;
+		::Interaction().AddMessage(MESSAGE_BUDDY_MENU, static_cast<std::intptr_t>(Id), 0);
+		return {};
+	}
+
+	// As a double click in the VIP window.
+	std::string OpenPrivateChat(std::string_view Name) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		const std::string Player = text::Utf8ToCp1252(Name);
+		if (!IsPlayerName(Player)) return NoPlayerName;
+		::Communication().SendOpenPrivateConversation(Player.c_str());
+		return {};
+	}
+
 	bool BlinkState() override { return ::Interaction().GetBlinkState(); }
 
 	std::optional<std::string> CaughtException() override
@@ -736,7 +770,7 @@ private:
 
 	static std::string SayTo(const std::string &Name, const std::string &Line)
 	{
-		if (Name.empty() || Name.size() > MaxName || std::ranges::any_of(Name, IsControl)) return "this is no player's name";
+		if (!IsPlayerName(Name)) return NoPlayerName;
 		const TCreature *Player = PlayerCreature();
 		if (CompareStrings(Name.c_str(), Player->Name, -1) == 0) return "you can't send a message to yourself";
 		::Talk().AddChannelNotice(Player->Name, Line.c_str(), TALK_PRIVATE_MESSAGE, Name.c_str(), -1);
