@@ -2,7 +2,6 @@
 // (TContentWindow) and the holder of a body (TSubWindow); see DialogWindow.h.
 
 #include "DialogWindow.h"
-#include "Preferences.h"
 #include "Skins.h"
 #include "Surface.h"
 #include "GUI.h"
@@ -42,14 +41,6 @@ TSubWindow::TSubWindow(int _Identifier, TSubWindowBody *_Body, const char *_Titl
 	const TRect &Edges = SkinProperties().SubWindow.Body;
 	Body->SetSize(SkinProperties().SideBarWidth - Edges.x + Edges.width, (std::max)(Body->GetInitialHeight(), Body->GetMinimumHeight()));
 	TSubWindow::SetSize(Body->Width, Body->Height);
-}
-
-// The VIP window stores its body's height in the preferences ("ContentWindow").
-void TSubWindow::OnClose()
-{
-	if (Identifier == BUDDYLIST_WINDOW)
-		Preferences().SetContentWindowSize(Identifier, Body->Height);
-	TContentWindow::OnClose();
 }
 
 int TSubWindow::GetFrameHeight()

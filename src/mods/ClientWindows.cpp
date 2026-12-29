@@ -98,6 +98,8 @@ constexpr std::array Skulls{SKIN_BATTLE_SKULL_1, SKIN_BATTLE_SKULL_2, SKIN_BATTL
 constexpr std::array Shields{SKIN_BATTLE_SHIELD_1, SKIN_BATTLE_SHIELD_2, SKIN_BATTLE_SHIELD_3, SKIN_BATTLE_SHIELD_4, SKIN_BATTLE_SHIELD_5, SKIN_BATTLE_SHIELD_6, SKIN_BATTLE_SHIELD_7, SKIN_BATTLE_SHIELD_8};
 constexpr std::array Emblems{SKIN_BATTLE_WAR_EMBLEM_1, SKIN_BATTLE_WAR_EMBLEM_2, SKIN_BATTLE_WAR_EMBLEM_3};
 
+constexpr std::array VipIcons{SKIN_BUDDY_ICON_1, SKIN_BUDDY_ICON_2, SKIN_BUDDY_ICON_3, SKIN_BUDDY_ICON_4, SKIN_BUDDY_ICON_5, SKIN_BUDDY_ICON_6, SKIN_BUDDY_ICON_7, SKIN_BUDDY_ICON_8, SKIN_BUDDY_ICON_9, SKIN_BUDDY_ICON_10};
+
 std::uint32_t OutfitColor(int Color)
 {
 	int R = 0, G = 0, B = 0;
@@ -203,7 +205,11 @@ public:
 	{
 		return Try([&] {
 			using TParts = ui::TSkinParts;
-			const auto Numbered = [Name](const auto &Skins) { return Alone(Skins.at(static_cast<std::size_t>(Name.back() - '1'))); };
+			const auto Numbered = [Name](const auto &Skins) {
+				std::size_t Number = 0; // from 1 on
+				for (const char Digit : Name.substr(Name.find('-') + 1)) Number = Number * 10 + static_cast<std::size_t>(Digit - '0');
+				return Alone(Skins.at(Number - 1));
+			};
 			if (Name == "window")
 				Out = SkinFrame(SKIN_DIALOG_CORNER_TOPLEFT, SKIN_DIALOG_EDGE_TOP, SKIN_DIALOG_CORNER_TOPRIGHT, SKIN_DIALOG_EDGE_LEFT, SKIN_DIALOG_BACKGROUND, SKIN_DIALOG_EDGE_RIGHT,
 					SKIN_DIALOG_CORNER_BOTTOMLEFT, SKIN_DIALOG_EDGE_BOTTOM, SKIN_DIALOG_CORNER_BOTTOMRIGHT);
@@ -240,6 +246,8 @@ public:
 				Out = Numbered(Shields);
 			else if (Name.starts_with("emblem-"))
 				Out = Numbered(Emblems);
+			else if (Name.starts_with("vip-"))
+				Out = Numbered(VipIcons);
 			else if (Name == "field") {
 				Out = SkinFrame(SKIN_NONE, SKIN_FRAME_EDGE_TOP, SKIN_NONE, SKIN_FRAME_EDGE_LEFT, SKIN_NONE, SKIN_FRAME_EDGE_RIGHT, SKIN_NONE, SKIN_FRAME_EDGE_BOTTOM, SKIN_NONE);
 				Out.Fill = 0xFF363636U;

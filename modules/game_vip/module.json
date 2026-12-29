@@ -1,0 +1,6 @@
+{
+	"id": "game_vip",
+	"name": "VIP window",
+	"api": 1,
+	"needs": ["corelib", "game_interface"]
+}

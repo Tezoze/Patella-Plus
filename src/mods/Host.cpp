@@ -274,6 +274,7 @@ struct TEvents {
 	const TApiEntry &Open = FindEvent("containers", "onOpen");
 	const TApiEntry &Change = FindEvent("containers", "onChange");
 	const TApiEntry &Close = FindEvent("containers", "onClose");
+	const TApiEntry &VipChange = FindEvent("vips", "onChange");
 	const TApiEntry &Talk = FindEvent("chat", "onTalk");
 	const TApiEntry &Text = FindEvent("chat", "onText");
 	const TApiEntry &Enter = FindEvent("game", "onEnter");
@@ -1011,6 +1012,7 @@ public:
 	std::map<const TApiEntry *, TList<TCreatureView>> SeenCreatures;
 	std::vector<std::uint32_t> SeenOrder; // of creatures.onChange
 	std::map<const TApiEntry *, TList<TContainerView>> SeenContainers;
+	std::vector<TVipView> SeenVips;
 	std::array<bool, WordCount(OptionWords)> SeenOptions{}; // not only in the game
 	bool SeenBlink = false;                                 // as SeenOptions
 	std::array<bool, WordCount(ToggleWords)> SeenOpen{};
@@ -1125,6 +1127,7 @@ private:
 		const std::string_view Area = Event.Area;
 		if (Area == "creatures") SeenCreatures[&Event] = Sorted(Creatures());
 		if (&Event == &Events().ListChange) SeenOrder = Opponents();
+		if (&Event == &Events().VipChange) SeenVips = Vips();
 		if (Area == "containers") SeenContainers[&Event] = Sorted(Containers());
 	}
 
@@ -1293,6 +1296,11 @@ public:
 		if (!KnownContainers) KnownContainers = Sorted(Game.Containers());
 		return KnownContainers;
 	}
+	const std::vector<TVipView> &Vips()
+	{
+		if (!KnownVips) KnownVips = Game.Vips();
+		return *KnownVips;
+	}
 
 private:
 	IModGame &Game;
@@ -1300,6 +1308,7 @@ private:
 	TList<TCreatureView> KnownCreatures;
 	std::optional<std::vector<std::uint32_t>> KnownOpponents;
 	TList<TContainerView> KnownContainers;
+	std::optional<std::vector<TVipView>> KnownVips;
 };
 
 // ---- From outside ----
@@ -2406,6 +2415,11 @@ void THost::FindChanges(TMod &Mod, TSight &Sight)
 				Mod.SeenOrder.swap(Order);
 				Seen = Sight.Creatures();
 			}
+		}
+		if (Mod.Watches(All.VipChange) && Mod.SeenVips != Sight.Vips()) {
+			std::vector<TVipView> Now = Sight.Vips();
+			Mod.Queue(All.VipChange, Arguments());
+			Mod.SeenVips.swap(Now);
 		}
 		Containers(All.Close, [](const auto &Before, const auto &Now) { return Now == nullptr ? Arguments(Before->Number) : TPush(); });
 		Containers(All.Open, [](const auto &Before, const auto &Now) { return Before == nullptr ? Arguments(Now) : TPush(); });

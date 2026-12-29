@@ -43,19 +43,6 @@ local function healthColor(percent: number): string
 	return "#00c000"
 end
 
--- The name as far as there is room for it, the last three letters of that as dots; and all of it for the tooltip, if it is cut.
-local function fitting(name: string): (string, string)
-	local its = list
-	if its == nil or its:textWidth(name) <= NAME_WIDTH then
-		return name, ""
-	end
-	local length = utf8.len(name) or 0
-	repeat
-		length -= 1
-	until length <= 3 or its:textWidth(string.sub(name, 1, utf8.offset(name, length + 1) :: number - 1)) <= NAME_WIDTH
-	return string.sub(name, 1, utf8.offset(name, math.max(length - 3, 0) + 1) :: number - 1) .. "...", name
-end
-
 -- They are measured once: in a fight the rows are made many times a second.
 local fits: { [string]: { string } } = {}
 local numberOfFits = 0
@@ -66,7 +53,7 @@ local function fit(name: string): (string, string)
 		if numberOfFits == 500 then
 			fits, numberOfFits = {}, 0
 		end
-		its = { fitting(name) }
+		its = if list then { corelib.shortened(list, name, NAME_WIDTH) } else { name, "" }
 		fits[name] = its
 		numberOfFits += 1
 	end

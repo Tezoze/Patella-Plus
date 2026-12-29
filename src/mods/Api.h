@@ -48,6 +48,7 @@ enum class TType {
 	Items,
 	Container,
 	Containers,
+	Vips,
 	Skill,
 	Message,
 	Any,
@@ -139,6 +140,7 @@ public:
 	const std::vector<TCreatureView> &Creatures();
 	const std::vector<std::uint32_t> &Opponents();
 	const std::vector<TContainerView> &Containers();
+	const std::vector<TVipView> &Vips();
 	void Refresh();
 
 	virtual bool MayAct() = 0;           // the mod has the permission "act"
@@ -207,6 +209,7 @@ private:
 	std::optional<std::vector<TCreatureView>> KnownCreatures;
 	std::optional<std::vector<std::uint32_t>> KnownOpponents;
 	std::optional<std::vector<TContainerView>> KnownContainers;
+	std::optional<std::vector<TVipView>> KnownVips;
 };
 
 // One guarded function for each entry, and print; between the machine's making and its Seal. For several modules in one machine:
@@ -222,6 +225,7 @@ void PushView(lua_State *L, const TItem &View);
 void PushView(lua_State *L, const TSkill &View);
 void PushView(lua_State *L, const TCreatureView &View);
 void PushView(lua_State *L, const TContainerView &View);
+void PushView(lua_State *L, const TVipView &View);
 void PushView(lua_State *L, const TMessageView &View);
 void PushView(lua_State *L, const TPartView &View);
 void PushView(lua_State *L, const TPartPlace &View);

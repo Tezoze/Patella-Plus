@@ -308,6 +308,7 @@ int HelpNamed(std::string_view Name)
 {
 	if (Name == "skills") return HELP_SKILLS;
 	if (Name == "battle") return HELP_BATTLE;
+	if (Name == "vip") return HELP_VIP;
 	return Name == "buttons" ? HELP_CONTROL_BUTTONS : HELP_NONE;
 }
 

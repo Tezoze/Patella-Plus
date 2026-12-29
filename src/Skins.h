@@ -478,16 +478,6 @@ struct TTradeWindowProperties {
 	TFont WaitFont;
 };
 
-struct TBuddylistWindowProperties {
-	int RowHeight;
-	TRect Logo;
-	TRect Name; // the name: its position, and its width as the longest name
-	TFont NameFont;
-	TRGBColor OnlineColor;  // an online buddy
-	TRGBColor OfflineColor; // an offline buddy
-	TRGBColor NewColor;     // a buddy who just came online
-};
-
 struct TButtonsProperties {
 	TFont Font; // the text of a button (TTextButton::Draw, DialogElements.cpp)
 	TFont DisabledFont;
@@ -782,8 +772,6 @@ struct TSkinProperties {
 	int ContainerRowHeight;
 	int ContainerMinimumHeight;
 	TTradeWindowProperties TradeWindow;
-	TBuddylistWindowProperties BuddylistWindow;
-	int BuddylistWindowExtraHeight;  // added to the height of the buddies' rows (TBuddylistWindowBody::GetContentHeight)
 	int ScrollBarRangeMinimumHeight; // the vertical scroll bar (DialogElements.h): its range's minimum height
 	int ScrollBarMinimumWidth;       // its and its range's minimum width
 	int ScrollBarMinimumHeight;

@@ -1,0 +1,14 @@
+/* The styles of all modules are of one screen: each rule here begins with .vip, or it would be for the other windows, too. */
+.vip { width: 100%; height: 100%; overflow: hidden scroll; }
+/* The background scrolls with the rows. */
+.vip .content { position: relative; box-sizing: border-box; min-height: 100%; overflow: hidden; decorator: skin(background); }
+
+.vip .row { position: relative; height: 16px; color: #f86060; }
+.vip .row.online { color: #60f860; }
+.vip .row.new { color: #f8f8f8; }
+/* The mouse is on the row, whatever of it is below: a press on the name and a release beside it are one click. */
+.vip .icon, .vip .name { pointer-events: none; }
+.vip .icon { position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; }
+.vip .name { position: absolute; left: 20px; top: 2px; height: 14px; white-space: nowrap; }
+/* Below the rows, not around them: a right click on a row is only the row's. */
+.vip .free { position: absolute; left: 0; right: 0; bottom: 0; }

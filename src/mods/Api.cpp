@@ -197,6 +197,14 @@ constexpr TViewField<TContainerView> ContainerFields[] = {
 	{"items", TType::Items, false, nullptr, "What lies in it, from the first place on. The list is your copy.", PushMember<&TContainerView::Items>},
 };
 
+constexpr TViewField<TVipView> VipFields[] = {
+	{"id", TType::Id, false, nullptr, "The number of this character, for ui.vipMenu.", PushMember<&TVipView::Id>},
+	{"name", TType::Text, false, nullptr, "The character's name.", PushMember<&TVipView::Name>},
+	{"icon", TType::Integer, false, nullptr, "The number of the picture that the player chose, 1 to 10; 0 for none.", PushMember<&TVipView::Icon>},
+	{"isOnline", TType::Boolean, false, nullptr, "Whether the character is in the game.", PushMember<&TVipView::IsOnline>},
+	{"isNew", TType::Boolean, false, nullptr, "Whether it has come online a moment ago.", PushMember<&TVipView::IsNew>},
+};
+
 constexpr TViewField<TMessageView> MessageFields[] = {
 	{"speaker", TType::Text, false, nullptr, "Who said it; empty where the server doesn't tell.", PushMember<&TMessageView::Speaker>},
 	{"kind", TType::Text, false, TalkWords, "How it was said.", PushMember<&TMessageView::Kind>},
@@ -510,6 +518,12 @@ int ContainersGet(TCallContext &Call)
 	return 1;
 }
 
+int VipsAll(TCallContext &Call)
+{
+	PushValue(Call.L, Call.Context.Vips());
+	return 1;
+}
+
 int MapItems(TCallContext &Call)
 {
 	PushValue(Call.L, Call.Context.Game.Tile(Call.Position(1)));
@@ -568,6 +582,7 @@ int ActAttack(TCallContext &Call) { return Done(Call, Call.Context.Game.Attack(C
 int ActStopAttack(TCallContext &Call) { return Done(Call, Call.Context.Game.StopAttack()); }
 int ActLookAt(TCallContext &Call) { return Done(Call, Call.Context.Game.LookAt(Call.CreatureId(1))); }
 int ActFollow(TCallContext &Call) { return Done(Call, Call.Context.Game.Follow(Call.CreatureId(1))); }
+int ActOpenPrivateChat(TCallContext &Call) { return Done(Call, Call.Context.Game.OpenPrivateChat(Call.Text(1))); }
 int ActLook(TCallContext &Call) { return Done(Call, Call.Context.Game.Look(Call.Position(1))); }
 int ActCrosshair(TCallContext &Call) { return Done(Call, Call.Context.Game.Crosshair(Call.Integer(1))); }
 int ActUse(TCallContext &Call) { return Done(Call, Call.Context.Game.UseItem(Call.Integer(1), "")); }
@@ -706,6 +721,8 @@ int UiMenu(TCallContext &Call)
 }
 
 int UiCreatureMenu(TCallContext &Call) { return Done(Call, Call.Context.Game.CreatureMenu(Call.CreatureId(1))); }
+
+int UiVipMenu(TCallContext &Call) { return Done(Call, Call.Context.Game.VipMenu(Call.Has(1) ? Call.Id(1) : 0)); }
 
 int UiLoad(TCallContext &Call)
 {
@@ -975,6 +992,9 @@ std::vector<TApiEntry> MakeTable()
 		MakeEvent("containers", "onChange", {{"container", Container}}, "Calls handler when the items in an open container change."),
 		MakeEvent("containers", "onClose", {{"number", Integer}}, "Calls handler when a container was closed."),
 
+		ForModulesInGame(MakeFunction("vips", "all", {}, Vips, "The VIP list as its window shows it: in its order, without those that the player hides. In a new table.", VipsAll)),
+		ForModules(MakeEvent("vips", "onChange", {}, "Calls handler once for all that has changed in vips.all: who is listed, the order, or what is known of one.")),
+
 		MakeFunction("map", "items", {{"position", Position}}, Items, "The items on a field in view on your floor, the ground first, or nil.", MapItems, MayBeNil),
 
 		MakeFunction("chat", "print", {{"text", Text}}, Nothing, "Shows a line in the chat that only you see, with the mod's name in front.", ChatPrint),
@@ -992,6 +1012,7 @@ std::vector<TApiEntry> MakeTable()
 		MakeAction("follow", {{"creature", Creature}}, "Follows a creature.", ActFollow),
 		MakeAction("look", {{"position", Position}}, "Looks at a field in view.", ActLook),
 		MakeAction("lookAt", {{"creature", Creature}}, "Looks at a creature.", ActLookAt),
+		ForModulesInGame(MakeAction("openPrivateChat", {{"name", Text}}, "Opens a private chat with a player, in a tab of its own.", ActOpenPrivateChat)),
 		MakeAction("crosshair", {{"itemId", Integer}}, "Starts the crosshair with an item you have; you click the target.", ActCrosshair),
 		MakeAction("use", {{"itemId", Integer}}, "Uses an item you have. An error unless game.has(\"itemHotkeys\").", ActUse, "itemHotkeys"),
 		MakeAction("useOn", {{"itemId", Integer}, {"on", Text, false, "self target"}},
@@ -1022,6 +1043,8 @@ std::vector<TApiEntry> MakeTable()
 			"Opens a menu at the mouse, of { text, handler } and \"-\". Only in answer to a press, which it doesn't use up; the chosen handler answers a new one.", UiMenu, false, PressProblem)),
 		ForModulesInGame(MakeFunction("ui", "creatureMenu", {{"creature", Creature}}, Nothing,
 			"Opens the client's menu of a creature at the mouse. Only in answer to a press, which it doesn't use up.", UiCreatureMenu, false, PressProblem)),
+		ForModulesInGame(MakeFunction("ui", "vipMenu", {{"id", Id, Optional}}, Nothing,
+			"Opens the client's menu of a VIP at the mouse, or without id that of the list. Only in answer to a press, which it doesn't use up.", UiVipMenu, false, PressProblem)),
 
 		ForModules(MakeFunction("options", "get", {{"name", Text, false, OptionWords}}, Boolean, "Whether one of the player's options is on.", OptionsGet)),
 		ForModules(MakeFunction("options", "isForced", {{"name", Text, false, OptionWords}}, Boolean, "Whether this client leaves the player no choice: then options.set is an error.", OptionsIsForced)),
@@ -1048,7 +1071,7 @@ std::vector<TApiEntry> MakeTable()
 		ForModules(MakeFunction("client", "close", {{"name", Text}}, Nothing,
 			"Closes a window as its close button does. Bags and trades use up a press, one for all of them, unless there is no room for what was opened.", ClientClose)),
 		ForModules(MakeFunction("client", "claim", {{"name", Text}, {"handler", OpenHandler}}, Nothing,
-			"This module makes that window from now on. The client calls handler where it would open or close it, with its place. Only \"skills\", \"battle\" and \"buttons\" yet.", ClientClaim)),
+			"This module makes that window from now on. The client calls handler where it would open or close it. Only \"skills\", \"battle\", \"vip\" and \"buttons\" yet.", ClientClaim)),
 		ForModules(MakeFunction("client", "claimedBy", {{"name", Text}}, Text, "The id of the module that has claimed that window, or nil.", ClientClaimedBy, MayBeNil)),
 		ForModules(MakeFunction("client", "setOpen", {{"name", Text}, {"isOpen", Boolean}}, Nothing, "Whether a claimed window is open, for its button and the next login.", ClientSetOpen)),
 		ForModules(MakeFunction("client", "remember", {{"name", Text}, {"place", Place}}, Nothing,
@@ -1330,6 +1353,7 @@ std::string TypeText(TType Type, const char *Words)
 	case TType::Items: return "{ Item }";
 	case TType::Container: return "Container";
 	case TType::Containers: return "{ Container }";
+	case TType::Vips: return "{ Vip }";
 	case TType::Skill: return "Skill";
 	case TType::Message: return "Message";
 	case TType::Any: return "any";
@@ -1443,6 +1467,7 @@ std::vector<TViewText> ViewTexts()
 		DescribeView("Skill", "A copy that never changes. == compares level and percent.", SkillFields),
 		DescribeView("Creature", "The creature as it was when you asked: a copy that never changes. == tells whether it is the same creature, whatever else has changed; as a key of a table use its id.", CreatureFields),
 		DescribeView("Container", "The container as it was when you asked: a copy that never changes. == compares the numbers alone.", ContainerFields),
+		DescribeView("Vip", "A character of the VIP list as it was when you asked: a copy that never changes. == compares the ids alone.", VipFields),
 		DescribeView("Message", "Something that somebody said.", MessageFields),
 		DescribeView("Place", "Where the player left a window. Given to client.remember, it is a table with any of these.", PlaceFields),
 		DescribeView("Part", "A window that is the client's inside, as it was when you were told: a copy that never changes.", PartFields),
@@ -1533,12 +1558,19 @@ const std::vector<TContainerView> &TModContext::Containers()
 	return *KnownContainers;
 }
 
+const std::vector<TVipView> &TModContext::Vips()
+{
+	if (!KnownVips) KnownVips = Game.Vips();
+	return *KnownVips;
+}
+
 void TModContext::Refresh()
 {
 	KnownPlayer.reset();
 	KnownCreatures.reset();
 	KnownOpponents.reset();
 	KnownContainers.reset();
+	KnownVips.reset();
 }
 
 void TModContext::Show(std::string_view Line, bool InChat)
@@ -1570,6 +1602,7 @@ void RegisterApi(TMachine &Machine, TModContext *const *Running)
 	MakeView<SkillFields, 2>(L, "Skill");
 	MakeView<CreatureFields, 1>(L, "Creature");
 	MakeView<ContainerFields, 1>(L, "Container");
+	MakeView<VipFields, 1>(L, "Vip");
 	MakeView<MessageFields, 0>(L, "Message");
 	MakeView<PlaceFields, 0>(L, "Place");
 	MakeView<PartFields, 0>(L, "Part");
@@ -1592,6 +1625,7 @@ void PushView(lua_State *L, const TItem &View) { PushFields(L, View, ItemFields,
 void PushView(lua_State *L, const TSkill &View) { PushFields(L, View, SkillFields, "Skill"); }
 void PushView(lua_State *L, const TCreatureView &View) { PushFields(L, View, CreatureFields, "Creature"); }
 void PushView(lua_State *L, const TContainerView &View) { PushFields(L, View, ContainerFields, "Container"); }
+void PushView(lua_State *L, const TVipView &View) { PushFields(L, View, VipFields, "Vip"); }
 void PushView(lua_State *L, const TMessageView &View) { PushFields(L, View, MessageFields, "Message"); }
 void PushView(lua_State *L, const TPartView &View) { PushFields(L, View, PartFields, "Part"); }
 void PushView(lua_State *L, const TPartPlace &View) { PushFields(L, View, PlaceFields, "Place"); }

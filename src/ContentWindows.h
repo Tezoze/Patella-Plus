@@ -7,11 +7,11 @@
 // small inventory (2, TSmallInventoryWindow), the automap (3,
 // TAutomapWindow: a TAutomapView, a TCompassRose and buttons) and the status
 // bars (4, TStatusWindow). The dialog column holds TSubWindows with a body
-// (TSubWindowBody): the containers (0x40 plus the container number), the trade
-// (8, TRADE_WINDOW) and the VIP list (9). The Create* functions build those
-// windows before MainWindow.cpp opens them as parts of the modules' screen
-// (mods/ClientScreen.h). The buttons that open windows (5), the skills (6) and
-// the battle list (7) are modules'.
+// (TSubWindowBody): the containers (0x40 plus the container number) and the trade
+// (8, TRADE_WINDOW). The Create* functions build those windows before
+// MainWindow.cpp opens them as parts of the modules' screen
+// (mods/ClientScreen.h). The buttons that open windows (5), the skills (6),
+// the battle list (7) and the VIP list (9) are modules'.
 
 #pragma once
 
@@ -309,36 +309,6 @@ protected:
 	void OnClose() override; // SendRejectTrade and ClearOffers
 };
 
-// The VIP list (Creatures.cpp's buddies) with icon, name and online state.
-class TBuddylistWindowBody final : public TSubWindowBody {
-public:
-	TBuddylistWindowBody(const TBuddylistWindowBody &) = delete;
-	TBuddylistWindowBody &operator=(const TBuddylistWindowBody &) = delete;
-	TBuddylistWindowBody();
-	~TBuddylistWindowBody() override
-	{
-		if (MouseOverText != nullptr)
-			MouseOverText.reset();
-		MouseOverText = nullptr;
-	}
-	void Draw(int Surface, int x, int y) override;
-	void SetSize(int Width, int Height) override;
-	bool RightButtonUp(int x, int y, int Flags) override;
-	bool LeftButtonDoubleClick(int x, int y, int Flags) override;
-	bool MouseWheel(int x, int y, int Code) override;
-	void MouseHover(int x, int y) override;
-	bool HelpMouseMove(int x, int y) override;
-	void Arrange() override;
-	int GetMinimumHeight() override;
-	int GetInitialHeight() override;
-	int GetContentHeight() override;
-	int GetBuddyAt(int x, int y);
-
-	TScrollBar *ScrollBar;
-	int NumberOfBuddies;                   // at the last Draw; -1 at first
-	std::unique_ptr<char[]> MouseOverText; // a shortened name in full (new char[36])
-};
-
 // --- The creators ------------------------------------------------------------------
 
 // The inventory windows' Receiver (and TInventoryView's, TCombatControls'), the main window
@@ -349,4 +319,3 @@ TContentWindow *CreateInventoryWindow(TWindow *Receiver);
 TContentWindow *CreateSmallInventoryWindow(TWindow *Receiver);
 TSubWindow *CreateContainerWindow(int Container);
 TSubWindow *CreateTradeWindow();
-TSubWindow *CreateBuddylistWindow();
