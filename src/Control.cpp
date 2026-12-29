@@ -15,8 +15,8 @@
 // menu or an action. Parameters that are strings or arrays belong to the
 // event and are deleted here.
 
+#include "ConsoleWindow.h" // first: its common.h configures the CRT for the headers after it
 #include "AutomapFile.h"
-#include "ConsoleWindow.h"
 #include "BuildTexts.h"
 #include "ClientVersion.h"
 #include "log/Log.h"
