@@ -137,6 +137,7 @@ public:
 	// the mod; an action does it too.
 	const TPlayerView &Player();
 	const std::vector<TCreatureView> &Creatures();
+	const std::vector<std::uint32_t> &Opponents();
 	const std::vector<TContainerView> &Containers();
 	void Refresh();
 
@@ -204,6 +205,7 @@ private:
 	TModContext *const Itself = this;
 	std::optional<TPlayerView> KnownPlayer;
 	std::optional<std::vector<TCreatureView>> KnownCreatures;
+	std::optional<std::vector<std::uint32_t>> KnownOpponents;
 	std::optional<std::vector<TContainerView>> KnownContainers;
 };
 

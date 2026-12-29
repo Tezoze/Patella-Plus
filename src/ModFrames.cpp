@@ -197,9 +197,9 @@ bool TPageBody::MouseMove(int x, int y)
 	return Page.MouseMove(x, y);
 }
 
-bool TPageBody::LeftButtonDown(int x, int y)
+bool TPageBody::LeftButtonDown(int x, int y, int Flags)
 {
-	const bool Takes = Page.LeftButtonDown(x, y);
+	const bool Takes = Page.LeftButtonDown(x, y, ModifiersOf(Flags));
 	Held = true;
 	if (Page.HasTextFocus()) {
 		WasFieldClicked = true;
@@ -209,7 +209,7 @@ bool TPageBody::LeftButtonDown(int x, int y)
 }
 
 // Only a click that began here: the button may also let go of an item or end a crosshair.
-bool TPageBody::LeftButtonUp(int x, int y)
+bool TPageBody::LeftButtonUp(int x, int y, int Flags)
 {
 	if (!Held) return Page.MouseMove(x, y);
 	if (const int State = Interaction().GetActionState(); State == ACTIONSTATE_LEFT_RELEASED || State == ACTIONSTATE_RIGHT_RELEASED) { // the other one was held, too
@@ -217,7 +217,13 @@ bool TPageBody::LeftButtonUp(int x, int y)
 		return true;
 	}
 	Held = false;
-	return Page.LeftButtonUp(x, y);
+	return Page.LeftButtonUp(x, y, ModifiersOf(Flags));
+}
+
+void TPageBody::BothButtonsUp(int x, int y)
+{
+	Held = false;
+	Page.BothButtonsUp(x, y);
 }
 
 // The client's 1 is up, 2 down, and 6 a button that is held.
@@ -262,18 +268,18 @@ bool TModWindowBody::MouseMove(int x, int y)
 	return true;
 }
 
-bool TModWindowBody::LeftButtonDown(int x, int y, [[maybe_unused]] int Flags)
+bool TModWindowBody::LeftButtonDown(int x, int y, int Flags)
 {
 	const bool WasHeld = Its.Page.IsHeld();
-	Its.Page.LeftButtonDown(x, y);
+	Its.Page.LeftButtonDown(x, y, Flags);
 	if (!WasHeld) SetCapture(nullptr);
 	return true;
 }
 
-bool TModWindowBody::LeftButtonUp(int x, int y, [[maybe_unused]] int Flags)
+bool TModWindowBody::LeftButtonUp(int x, int y, int Flags)
 {
 	const bool WasHeld = Its.Page.IsHeld();
-	Its.Page.LeftButtonUp(x, y);
+	Its.Page.LeftButtonUp(x, y, Flags);
 	if (WasHeld) ReleaseCapture(nullptr);
 	return true;
 }
@@ -343,18 +349,18 @@ void TModOverlay::OnClose()
 	TElement::OnClose();
 }
 
-bool TModOverlay::LeftButtonDown(int x, int y, [[maybe_unused]] int Flags)
+bool TModOverlay::LeftButtonDown(int x, int y, int Flags)
 {
 	if (Page.IsHeld()) return true;
 	if (!Page.MouseMove(x, y)) return false;
-	Page.LeftButtonDown(x, y);
+	Page.LeftButtonDown(x, y, Flags);
 	SetCapture(nullptr);
 	return true;
 }
 
-bool TModOverlay::LeftButtonUp(int x, int y, [[maybe_unused]] int Flags)
+bool TModOverlay::LeftButtonUp(int x, int y, int Flags)
 {
-	const bool WasHeld = Page.IsHeld(), Takes = Page.LeftButtonUp(x, y);
+	const bool WasHeld = Page.IsHeld(), Takes = Page.LeftButtonUp(x, y, Flags);
 	if (WasHeld) ReleaseCapture(nullptr);
 	return WasHeld || Takes;
 }
@@ -445,19 +451,19 @@ bool TModDialogBody::MouseMove(int x, int y)
 	return true;
 }
 
-bool TModDialogBody::LeftButtonDown(int x, int y, [[maybe_unused]] int Flags)
+bool TModDialogBody::LeftButtonDown(int x, int y, int Flags)
 {
 	if (Page == nullptr || Page->IsHeld()) return true;
-	Page->LeftButtonDown(x, y);
+	Page->LeftButtonDown(x, y, Flags);
 	SetCapture(nullptr);
 	return true;
 }
 
-bool TModDialogBody::LeftButtonUp(int x, int y, [[maybe_unused]] int Flags)
+bool TModDialogBody::LeftButtonUp(int x, int y, int Flags)
 {
 	if (Page == nullptr) return true;
 	const bool WasHeld = Page->IsHeld();
-	Page->LeftButtonUp(x, y);
+	Page->LeftButtonUp(x, y, Flags);
 	if (WasHeld) ReleaseCapture(nullptr);
 	return true;
 }

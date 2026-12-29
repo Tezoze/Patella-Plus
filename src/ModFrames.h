@@ -14,6 +14,9 @@
 
 namespace patella {
 
+// Not of a release of both buttons, whose flag is Shift's: TPageBody::BothButtonsUp.
+[[nodiscard]] inline ui::TModifiers ModifiersOf(int Flags) { return {.Shift = (Flags & KEY_SHIFT) != 0, .Alt = (Flags & KEY_ALT) != 0, .Control = (Flags & KEY_CONTROL) != 0}; }
+
 // A page in a component. The page lives longer, and is never ended by one of these functions: what they find is in Problem.
 class TPageBody {
 public:
@@ -28,9 +31,10 @@ public:
 
 	// As TComponent's, with places inside the component; each says whether the page takes the mouse there.
 	bool MouseMove(int x, int y);
-	bool LeftButtonDown(int x, int y);
-	bool LeftButtonUp(int x, int y);
-	bool RightButtonUp(int x, int y) { return Page.RightButtonUp(x, y); }
+	bool LeftButtonDown(int x, int y, int Flags);
+	bool LeftButtonUp(int x, int y, int Flags);
+	bool RightButtonUp(int x, int y, int Flags) { return Page.RightButtonUp(x, y, ModifiersOf(Flags)); }
+	void BothButtonsUp(int x, int y); // a click also where the press was elsewhere
 	bool MouseWheel(int x, int y, int Direction);
 	void StopMouse(); // the mouse is elsewhere; a button that is held does nothing
 	void SetPlace(TComponent *Its) { Place = Its; }

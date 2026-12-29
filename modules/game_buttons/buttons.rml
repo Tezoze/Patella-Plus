@@ -1,0 +1,15 @@
+<rml>
+<head>
+	<title>Buttons</title>
+	<link type="text/rcss" href="buttons.rcss"/>
+</head>
+<body>
+	<div class="buttons" id="buttons" help="buttons">
+		<div data-for="button : buttons">
+			<button data-class-pressed="button.isPressed" data-class-wide="button.isWide" data-attr-tooltip="button.tooltip"
+				data-style-left="button.left + 'px'" data-style-top="button.top + 'px'" data-event-mousedown="press(button.id)"
+				data-event-click="click(button.id)">{{button.text}}</button>
+		</div>
+	</div>
+</body>
+</rml>

@@ -59,6 +59,7 @@ struct TElementCall {
 		if (lua_type(L, Argument) != LUA_TNUMBER) return Text(Argument, "value");
 		const double Number = lua_tonumber(L, Argument);
 		if (!std::isfinite(Number)) Fail("value must be a finite number");
+		if (Number == std::trunc(Number) && std::abs(Number) < 1e15) return std::format("{:.0f}", Number); // the number of a creature: not "1.1e+09"
 		return std::format("{}", Number);
 	}
 };
@@ -69,6 +70,15 @@ int Find(const TElementCall &Call)
 	if (!Call.Screen.IsThere(Call.Node)) Call.Fail("the element is gone");
 	TElement &Its = PushElement(Call.L, 0);
 	Its.Node = Call.Screen.Find(Call.Node, Id);
+	if (Its.Node == 0) lua_pushnil(Call.L);
+	return 1;
+}
+
+int Parent(const TElementCall &Call)
+{
+	if (!Call.Screen.IsThere(Call.Node)) Call.Fail("the element is gone");
+	TElement &Its = PushElement(Call.L, 0);
+	Its.Node = Call.Screen.Parent(Call.Node);
 	if (Its.Node == 0) lua_pushnil(Call.L);
 	return 1;
 }
@@ -129,6 +139,14 @@ int Box(const TElementCall &Call)
 	return 1;
 }
 
+int TextWidth(const TElementCall &Call)
+{
+	const std::string Text = Call.Text(2, "text");
+	if (!Call.Screen.IsThere(Call.Node)) Call.Fail("the element is gone");
+	lua_pushinteger(Call.L, Call.Screen.TextWidth(Call.Node, Text));
+	return 1;
+}
+
 int IsThere(const TElementCall &Call)
 {
 	lua_pushboolean(Call.L, Call.Screen.IsThere(Call.Node) ? 1 : 0);
@@ -139,7 +157,7 @@ struct TFunction {
 	const char *Name;
 	int (*Function)(const TElementCall &);
 };
-constexpr TFunction Functions[] = {{"find", Find}, {"remove", Remove}, {"on", On}, {"setClass", SetClass}, {"setStyle", SetStyle}, {"setAttribute", SetAttribute}, {"toFront", ToFront}, {"box", Box}, {"isThere", IsThere}};
+constexpr TFunction Functions[] = {{"find", Find}, {"parent", Parent}, {"remove", Remove}, {"on", On}, {"setClass", SetClass}, {"setStyle", SetStyle}, {"setAttribute", SetAttribute}, {"toFront", ToFront}, {"box", Box}, {"textWidth", TextWidth}, {"isThere", IsThere}};
 
 ui::IScreen &ScreenOf(lua_State *L, TModContext &Context)
 {

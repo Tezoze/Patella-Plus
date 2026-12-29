@@ -294,16 +294,7 @@ local function open(place: Place?)
 			refresh("experience")
 		end)
 	end
-	if interface.showWindow then
-		interface.showWindow(window, place)
-	else -- another screen, which keeps no places: at least its height is
-		window:onPlace(function(now)
-			client.remember(NAME, { height = now.height })
-		end)
-		if not pcall(window.dock, window) then
-			window:float(0, 0) -- it has no column
-		end
-	end
+	(interface.showWindow or corelib.showAlone)(window, place)
 end
 
 client.claim(NAME, function(isOpen, place)
@@ -357,12 +348,8 @@ game.onLeave(function()
 	isKnown = false
 end)
 
-options.onChange(function(name, now)
-	if window == nil then
-		return
-	elseif name == "floatingWindows" then
-		window:setCanFloat(now)
-	elseif isKnown then
+options.onChange(function()
+	if window and isKnown then
 		refresh()
 		limit()
 	end

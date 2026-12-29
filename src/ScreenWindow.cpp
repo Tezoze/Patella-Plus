@@ -2,6 +2,8 @@
 
 #include "ScreenWindow.h"
 
+#include "ContentWindows.h"
+#include "Creatures.h"
 #include "Help.h"
 #include "MainWindow.h"
 #include "Status.h"
@@ -18,6 +20,7 @@ TScreenWindow::~TScreenWindow()
 {
 	CheckClosed("TScreenWindow");
 	if (Interaction().GetMouseOverText() == Tooltip.c_str()) Interaction().SetMouseOverText(nullptr);
+	if (HasHighlight) Creatures().SetHighlightID(0);
 }
 
 // What the mouse holds belongs to the picture that the player saw, a scroll bar as well as a window's title.
@@ -165,14 +168,32 @@ void TScreenWindow::Blacken(int Surface, int x, int y)
 	for (const platform::TEdgeRect &One : Rest) GraphicsEngine().GetSurface()->FillRectangle(Surface, TRect(One.left, One.top, One.right - One.left, One.bottom - One.top), TRGBColor(0, 0, 0));
 }
 
+const TCreature *TScreenWindow::CreatureAt(int x, int y)
+{
+	if (!IsSeen() || PartAt(x, y) != nullptr) return nullptr;
+	return Creatures().SeenCreature(Screen->CreatureAt(x, y).value_or(0));
+}
+
+// Before the map is drawn. The Battle window marks its own while it is drawn, so 0 comes only once and after one of these.
+void TScreenWindow::Highlight(int x, int y)
+{
+	const TCreature *const Its = CreatureAt(Interaction().GetMouseX() - x, Interaction().GetMouseY() - y);
+	if (Its != nullptr || HasHighlight) Creatures().SetHighlightID(Its != nullptr ? Its->CreatureID : 0);
+	HasHighlight = Its != nullptr;
+}
+
 void TScreenWindow::Draw(int Surface, int x, int y)
 {
 	ThrowKept();
 	Blacken(Surface, x, y);
+	Highlight(x, y);
 	if (!IsSeen()) return;
 	Page->NoteMouse();
 	Screen->Draw(PagePainter(), x, y, {x, y, x + Width, y + Height});
 	ThrowKept();
+	// 8.60's tutorial hint 7, as in the original's Battle window.
+	if (Help().IsBattleHighlighted())
+		if (const std::optional<ui::TArea> Its = Screen->HelpArea("battle")) DrawTutorialFrame(Surface, TRect(x + Its->x, y + Its->y, Its->Width, Its->Height));
 	// Nobody can type in a field that isn't seen, also where a new screen has no place for its window.
 	for (const TPart &Part : Parts)
 		if (!Part.IsShown) EndPageTextIn(*Part.Its);
@@ -202,9 +223,9 @@ bool TScreenWindow::MouseMove(int x, int y)
 
 // A press that no part takes is the page's, also over a part: the window around it may be moved with it. The release then does nothing
 // to what is under the mouse, as when the client's own windows were moved so.
-bool TScreenWindow::PressPage(int x, int y)
+bool TScreenWindow::PressPage(int x, int y, int Flags)
 {
-	Page->LeftButtonDown(x, y);
+	Page->LeftButtonDown(x, y, Flags);
 	SetCapture(nullptr);
 	return true;
 }
@@ -214,7 +235,7 @@ bool TScreenWindow::LeftButtonDown(int x, int y, int Flags)
 	if (Capture != nullptr) return TWindow::LeftButtonDown(x, y, Flags);
 	if (!IsSeen() || Page->IsHeld()) return IsSeen();
 	TComponent *Part = PartAt(x, y);
-	if (Part == nullptr || !Part->LeftButtonDown(x - Part->OffsetX, y - Part->OffsetY, Flags)) return PressPage(x, y);
+	if (Part == nullptr || !Part->LeftButtonDown(x - Part->OffsetX, y - Part->OffsetY, Flags)) return PressPage(x, y, Flags);
 	TellPress(x, y);
 	return true;
 }
@@ -231,7 +252,7 @@ bool TScreenWindow::LeftButtonDoubleClick(int x, int y, int Flags)
 	if (Capture != nullptr) return TWindow::LeftButtonDoubleClick(x, y, Flags);
 	if (!IsSeen() || Page->IsHeld()) return IsSeen();
 	TComponent *Part = PartAt(x, y);
-	if (Part == nullptr) return PressPage(x, y);
+	if (Part == nullptr) return PressPage(x, y, Flags);
 	const bool Takes = Part->LeftButtonDoubleClick(x - Part->OffsetX, y - Part->OffsetY, Flags);
 	TellPress(x, y);
 	return Takes;
@@ -241,14 +262,18 @@ bool TScreenWindow::LeftButtonUp(int x, int y, int Flags)
 {
 	if (Capture != nullptr) return TWindow::LeftButtonUp(x, y, Flags);
 	if (!IsSeen()) return false;
-	if (Page->IsHeld()) {
-		Page->LeftButtonUp(x, y);
-		ReleaseCapture(nullptr);
-		return true;
-	}
+	const bool IsHeld = Page->IsHeld();
 	TComponent *Part = PartAt(x, y);
-	if (Part != nullptr) return Part->LeftButtonUp(x - Part->OffsetX, y - Part->OffsetY, Flags);
-	return Page->LeftButtonUp(x, y);
+	if (Part != nullptr && !IsHeld) return Part->LeftButtonUp(x - Part->OffsetX, y - Part->OffsetY, Flags);
+	const int State = Interaction().GetActionState(); // Flags can't tell both buttons from Shift
+	bool Takes = true;
+	// A crosshair or a trade ends with this release, before a module hears of it.
+	if (const TCreature *const Its = CreatureAt(x, y); Its == nullptr || !ReleaseOnCreature(*Its)) {
+		if (Part == nullptr && (State == ACTIONSTATE_LEFT_RELEASED || State == ACTIONSTATE_RIGHT_RELEASED)) Page->BothButtonsUp(x, y);
+		else Takes = Page->LeftButtonUp(x, y, Flags);
+	}
+	if (IsHeld) ReleaseCapture(nullptr); // which also lets the page go where it hasn't heard of the release
+	return IsHeld || Takes;
 }
 
 bool TScreenWindow::RightButtonUp(int x, int y, int Flags)
@@ -256,7 +281,7 @@ bool TScreenWindow::RightButtonUp(int x, int y, int Flags)
 	if (Capture != nullptr) return TWindow::RightButtonUp(x, y, Flags);
 	if (!IsSeen()) return false;
 	TComponent *Part = PartBelowGrip(x, y);
-	return (Part != nullptr && Part->RightButtonUp(x - Part->OffsetX, y - Part->OffsetY, Flags)) || Page->RightButtonUp(x, y);
+	return (Part != nullptr && Part->RightButtonUp(x - Part->OffsetX, y - Part->OffsetY, Flags)) || Page->RightButtonUp(x, y, Flags);
 }
 
 bool TScreenWindow::MouseWheel(int x, int y, int Direction)
@@ -279,7 +304,12 @@ void TScreenWindow::MouseHover(int x, int y)
 namespace {
 
 // What the client's help knows of the windows that the modules make themselves.
-int HelpNamed(std::string_view Name) { return Name == "skills" ? HELP_SKILLS : HELP_NONE; }
+int HelpNamed(std::string_view Name)
+{
+	if (Name == "skills") return HELP_SKILLS;
+	if (Name == "battle") return HELP_BATTLE;
+	return Name == "buttons" ? HELP_CONTROL_BUTTONS : HELP_NONE;
+}
 
 } // namespace
 
@@ -292,7 +322,8 @@ bool TScreenWindow::HelpMouseMove(int x, int y)
 		return true;
 	}
 	if (const std::optional<ui::THelpArea> Its = IsSeen() && Part == nullptr ? Screen->HelpAt(x, y) : std::nullopt; Its && HelpNamed(Its->Name) != HELP_NONE) {
-		const TRect &Edges = SkinProperties().SubWindow.Body;
+		// The buttons are in no window.
+		const TRect Edges = HelpNamed(Its->Name) == HELP_CONTROL_BUTTONS ? TRect(0, 0, 0, 0) : SkinProperties().SubWindow.Body;
 		Help().SetHandle(HelpNamed(Its->Name));
 		Help().SetSize(Its->Area.Width + Edges.x - Edges.width, Its->Area.Height + Edges.y - Edges.height);
 		Help().MovePosition(Its->Area.x - Edges.x, Its->Area.y - Edges.y);

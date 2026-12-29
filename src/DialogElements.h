@@ -352,8 +352,7 @@ public:
 	const char *Tooltip2;
 };
 
-// A text button with a state: ContentWindows.cpp's TButtonsWindow sets State
-// while it draws.
+// A text button with a state: the NPC trade window's (NpcTradeWindow.cpp).
 class TTextToggleButton : public TTextButton {
 public:
 	TTextToggleButton(int x, int y, const char *_Text, int _ButtonUp, int _ButtonDown, TCallback _Callback,

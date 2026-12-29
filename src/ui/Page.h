@@ -196,6 +196,11 @@ enum class TPageKey : std::uint8_t { Escape,
 	V,
 	X };
 
+// The keys that are held while the mouse does something: ev.shift_key, ev.alt_key and ev.ctrl_key of its events.
+struct TModifiers {
+	bool Shift = false, Alt = false, Control = false;
+};
+
 class IPage {
 public:
 	IPage() = default;
@@ -214,9 +219,12 @@ public:
 
 	// Places are inside the page. Each answers whether a part that takes the mouse is there.
 	virtual bool MouseMove(int x, int y) = 0;
-	virtual bool LeftButtonDown(int x, int y) = 0; // sends the place as a move first
-	virtual bool LeftButtonUp(int x, int y) = 0;
-	virtual bool RightButtonUp(int x, int y) = 0;             // data-event-rightclick
+	virtual bool LeftButtonDown(int x, int y, TModifiers Held = {}) = 0; // sends the place as a move first
+	virtual bool LeftButtonUp(int x, int y, TModifiers Held = {}) = 0;
+	virtual bool RightButtonUp(int x, int y, TModifiers Held = {}) = 0; // data-event-rightclick
+	// The second of both buttons was let go: data-event-bothclick, wherever they went down. A left button that is held ends without
+	// a click.
+	virtual void BothButtonsUp(int x, int y) = 0;
 	virtual bool MouseWheel(int x, int y, int Direction) = 0; // above 0: down
 	virtual void MouseLeave() = 0;                            // also ends a held button, without a click
 	// The nearest tooltip="..." around that place, at most 255 characters; empty: none.

@@ -19,6 +19,8 @@ type Kept = {
 
 -- The client opens these again by itself at a login, in the order in which they were.
 local clients = { skills = true, battle = true, vip = true }
+-- And these, which are in the panel; what else is there other modules have added.
+local fixed = { minimap = true, status = true, inventory = true, buttons = true }
 
 local function isOfMod(key: string): boolean
 	return string.sub(key, 1, 4) == "mod-"
@@ -137,6 +139,7 @@ local kept = read()
 local isLogin = false -- the game's window has come with a login, not with a save
 local isOver = true -- it is gone
 local keys: { [string]: string } = {} -- of the open windows, by name
+local opened: { [string]: boolean } = {} -- which of the fixed ones have been there in this game
 local gone: { [string]: boolean } = {} -- mods' windows that the client has closed; the next login finds them where they were
 
 -- There may be no room for it, with all else that is kept. Then the next start doesn't know the places, but nothing fails.
@@ -210,6 +213,7 @@ return {
 	begin = function(isSaved: boolean)
 		isLogin, isOver = not isSaved, false
 		table.clear(gone)
+		table.clear(opened)
 		if isSaved then
 			return
 		end
@@ -234,7 +238,6 @@ return {
 		for key, place in kept.windows do
 			kept.windows[key] = if staysForNextGame(key) then whereOnly(key, place) else nil
 		end
-		kept.panel = {} -- the client opens the four in the order that they had
 		save()
 	end,
 
@@ -309,12 +312,41 @@ return {
 
 	-- ---- The panel ----
 
-	panelIndex = function(name: string, open: { string }): number?
-		return indexIn(kept.panel, open, name)
+	-- Whether the row with this name has a place that the player knows. The client's four always have one.
+	hasPanelPlace = function(name: string): boolean
+		return fixed[name] or table.find(kept.panel, name) ~= nil
+	end,
+
+	-- Where the row with this name belongs among those that are there. A new one comes below the others, but one of the client's
+	-- above those that other modules have added.
+	panelIndex = function(name: string, open: { string }): number
+		local rank = table.find(kept.panel, name)
+		if rank == nil and not fixed[name] then
+			return #open + 1
+		end
+		local index = #open + 1
+		for place, other in open do
+			if (table.find(kept.panel, other) or if fixed[other] then 0 else math.huge) > (rank or 0) then
+				index = place
+				break
+			end
+		end
+		-- At a login the client opens its four in the order that they had.
+		if fixed[name] and (rank == nil or (isLogin and not opened[name])) then
+			for place = index, #open do
+				if fixed[open[place]] then
+					index = place + 1
+				end
+			end
+		end
+		opened[name] = true
+		return index
 	end,
 
 	notePanel = function(order: { string })
-		kept.panel = order
-		save()
+		if not isOver then
+			kept.panel = merged(kept.panel, order)
+			save()
+		end
 	end,
 }

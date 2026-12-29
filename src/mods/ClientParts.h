@@ -71,10 +71,11 @@ public:
 	// without an event; one that isn't any more is the client's again: where it is open, it makes it and writes that down.
 	virtual void SetClaims(const std::vector<std::string> &Names) = 0;
 
-	// Close, Press and Remember are done, and all that they changed is written down, before they return: the modules make these
+	// Close, Press, Toggle and Remember are done, and all that they changed is written down, before they return: the modules make these
 	// news themselves. A number that is closed already does nothing. After Close comes Closed.
 	virtual void Close(int Number, bool ByPlayer) = 0;            // not ByPlayer: there was no room, and the next time it may open again
 	virtual void Press(int Number, std::string_view Button) = 0;  // up, small or large
+	virtual void Toggle(std::string_view Name) = 0;               // of ToggleWords: opens or closes it; of a claimed one its module hears
 	virtual void SetOpen(std::string_view Name, bool IsOpen) = 0; // a claimed one is, or isn't: for its button and the next login
 	virtual void SetRoom(int Pixels) = 0;                         // for the height of one more window, its frame included
 	// Gives what the client keeps of the window with that name now. An empty Place only asks, whatever Number is, also for one

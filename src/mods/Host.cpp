@@ -270,6 +270,7 @@ struct TEvents {
 	const TApiEntry &Disappear = FindEvent("creatures", "onDisappear");
 	const TApiEntry &CreatureHealth = FindEvent("creatures", "onHealth");
 	const TApiEntry &Move = FindEvent("creatures", "onMove");
+	const TApiEntry &ListChange = FindEvent("creatures", "onChange");
 	const TApiEntry &Open = FindEvent("containers", "onOpen");
 	const TApiEntry &Change = FindEvent("containers", "onChange");
 	const TApiEntry &Close = FindEvent("containers", "onClose");
@@ -279,6 +280,8 @@ struct TEvents {
 	const TApiEntry &Leave = FindEvent("game", "onLeave");
 	const TApiEntry &PartClose = FindEvent("client", "onClose");
 	const TApiEntry &OptionChange = FindEvent("options", "onChange");
+	const TApiEntry &Blink = FindEvent("client", "onBlink");
+	const TApiEntry &OpenChange = FindEvent("client", "onOpenChange");
 	const TApiEntry WindowClosed{"window", "onClose", TKind::Event, {}, TType::Connection, false, false, nullptr, "", nullptr}; // not in the table
 };
 
@@ -287,6 +290,9 @@ const TEvents &Events()
 	static const TEvents All;
 	return All;
 }
+
+// Values that change also without a game, and that the modules compare there.
+bool NeedsNoGame(const TApiEntry &Event) { return &Event == &Events().OptionChange || &Event == &Events().Blink || &Event == &Events().OpenChange; }
 
 // ---- Lists ----
 
@@ -326,6 +332,18 @@ void Match(const TList<TView> &Before, const TList<TView> &Now, TVisit Visit)
 bool IsSame(const TContainerView &One, const TContainerView &Other)
 {
 	return One.Name == Other.Name && One.Capacity == Other.Capacity && One.Items == Other.Items;
+}
+
+// What the Battle window shows of a creature: not where it stands.
+bool IsSame(const TCreatureView &One, const TCreatureView &Other)
+{
+	return One.Id == Other.Id && One.HealthPercent == Other.HealthPercent && One.Outfit == Other.Outfit && One.Skull == Other.Skull && One.SkullBlinks == Other.SkullBlinks
+		&& One.Shield == Other.Shield && One.ShieldBlinks == Other.ShieldBlinks && One.Emblem == Other.Emblem && One.Name == Other.Name;
+}
+
+bool IsSame(const TList<TCreatureView> &One, const TList<TCreatureView> &Other)
+{
+	return std::ranges::equal(*One, *Other, [](const TCreatureView &Its, const TCreatureView &Others) { return IsSame(Its, Others); });
 }
 
 // ---- The mod's work ----
@@ -472,6 +490,9 @@ public:
 	TMod &Running() override { return Set != nullptr && Set->Running != nullptr ? static_cast<TMod &>(*Set->Running) : *this; }
 	bool IsModule() const override { return Set != nullptr; }
 	bool IsInside() const override { return Set == nullptr || Set->IsInside; }
+	// A module's keys work as long as the game's window is there, as the client's did: also before the server has told the
+	// player's values, and after an error of the server.
+	[[nodiscard]] bool HasKeys() const { return !IsOver && !IsStopped && (IsInside() || Game.HasWindow()); }
 	[[nodiscard]] bool IsStarting() const { return Set != nullptr && Set->IsStarting; }
 	std::string PlainId() const override { return Package.Id.substr(1); }
 	void Show(std::string_view Line, bool InChat) override { Host.Tell(Line, false, InChat); }
@@ -496,7 +517,7 @@ public:
 	std::expected<int, std::string> Connect(const TApiEntry &Event, int Handler) override
 	{
 		if (std::string Problem = HandlerProblem(); !Problem.empty()) return std::unexpected(std::move(Problem));
-		if (!Watches(Event) && (IsInside() || &Event == &Events().OptionChange)) StartWatching(Event);
+		if (!Watches(Event) && (IsInside() || NeedsNoGame(Event))) StartWatching(Event);
 		Handlers.push_back({LastNumber + 1, &Event, 0, {}, Handler});
 		++Counts[PlaceOf(Event)];
 		return ++LastNumber;
@@ -506,17 +527,35 @@ public:
 	std::expected<int, std::string> BindKey(int Code, std::string_view Label, int Handler) override
 	{
 		if (std::string Problem = HandlerProblem(); !Problem.empty()) return std::unexpected(std::move(Problem));
-		if (Game.KeyTaken(Code)) return std::unexpected(std::format("{} is the client's", KeyText(Code)));
 		for (const auto *List : {&Host.Mods, &Host.Newcomers}) {
 			for (const auto &Mod : *List) {
 				if (Mod->IsOver || Mod->FindKey(Code) == nullptr) continue;
-				if (IsModule() && Mod->IsModule() && Mod->Set != Set) continue; // it goes when this one takes over
+				if (IsModule() && (!Mod->IsModule() || Mod->Set != Set)) continue; // a mod loses it, the old set goes when this one takes over
 				if (Mod.get() == this) return std::unexpected(std::format("{} is bound already", KeyText(Code)));
 				return std::unexpected(std::format("{} belongs to \"{}\"", KeyText(Code), Mod->ModName));
 			}
 		}
+		if (Game.KeyTaken(Code, IsModule())) return std::unexpected(std::format("{} is the client's", KeyText(Code)));
 		Handlers.push_back({LastNumber + 1, nullptr, Code, std::string(Label), Handler});
+		if (IsModule() && !IsStarting()) TakeKeysFromMods();
 		return ++LastNumber;
+	}
+	// A key that this module has bound is no mod's any more.
+	void TakeKeysFromMods() noexcept
+	{
+		for (const THandler &Its : Handlers) {
+			for (const auto &Mod : Host.Mods) {
+				if (Its.Event != nullptr || Mod->IsModule() || Mod->IsOver) continue;
+				const THandler *const Lost = Mod->FindKey(Its.Key);
+				if (Lost == nullptr) continue;
+				try {
+					Mod->Disconnect(Lost->Number);
+					Host.Print(Mod->ModName, std::format("has lost {}: it belongs to \"{}\" now", KeyText(Its.Key), ModName), true);
+				} catch (...) {
+					// No memory. The modules' keys come first anyway.
+				}
+			}
+		}
 	}
 
 	std::expected<int, std::string> AddTimer(double Ms, bool Repeats, int Handler) override
@@ -734,7 +773,7 @@ public:
 		Own = Values(Host.CharacterFile);
 		Read(Own);
 		for (std::size_t Index = 0; Index < Counts.size(); ++Index)
-			if (const TApiEntry &Event = ApiTable()[Index]; Counts[Index] > 0 && &Event != &Events().OptionChange) StartWatching(Event);
+			if (const TApiEntry &Event = ApiTable()[Index]; Counts[Index] > 0 && !NeedsNoGame(Event)) StartWatching(Event);
 	}
 	void EndGame()
 	{
@@ -744,6 +783,7 @@ public:
 		DropGameEvents();
 		SeenPlayer = {};
 		SeenCreatures.clear();
+		SeenOrder.clear();
 		SeenContainers.clear();
 	}
 
@@ -874,13 +914,13 @@ public:
 		return Action == Loaded->Actions.end() ? std::nullopt : std::optional(Action->second);
 	}
 
-	// Of client.*: they don't end with the game.
-	[[nodiscard]] static bool IsOfParts(const TPending &Event) { return std::string_view(Event.Event->Area) == Events().PartClose.Area; }
+	// Of client.* but what is compared: they don't end with the game.
+	[[nodiscard]] static bool IsOfParts(const TPending &Event) { return std::string_view(Event.Event->Area) == Events().PartClose.Area && !NeedsNoGame(*Event.Event); }
 
-	// Of what goes on without a game nothing is lost: windows, parts and options.
+	// Of what goes on without a game nothing is lost: windows, parts, options and blinking.
 	void DropGameEvents()
 	{
-		std::erase_if(Pending, [](const TPending &Event) { return Event.Window == 0 && !IsOfParts(Event) && Event.Event != &Events().OptionChange; });
+		std::erase_if(Pending, [](const TPending &Event) { return Event.Window == 0 && !IsOfParts(Event) && !NeedsNoGame(*Event.Event); });
 		PendingLines = 0;
 	}
 
@@ -888,6 +928,8 @@ public:
 
 	[[nodiscard]] bool Watches(const TApiEntry &Event) const { return Counts[PlaceOf(Event)] > 0; }
 
+	// By the game, and no mistake of the mod.
+	[[nodiscard]] bool IsRefusal(const TError &Error) const { return !GameRefusal.empty() && Error.Text.ends_with(GameRefusal); }
 	[[nodiscard]] const THandler *FindKey(int Code) const
 	{
 		const auto Found = std::ranges::find(Handlers, Code, &THandler::Key);
@@ -967,8 +1009,11 @@ public:
 	// What its handlers know: the values of the last events. Each event has its own, as each may be watched from another time on.
 	TPlayerView SeenPlayer;
 	std::map<const TApiEntry *, TList<TCreatureView>> SeenCreatures;
+	std::vector<std::uint32_t> SeenOrder; // of creatures.onChange
 	std::map<const TApiEntry *, TList<TContainerView>> SeenContainers;
 	std::array<bool, WordCount(OptionWords)> SeenOptions{}; // not only in the game
+	bool SeenBlink = false;                                 // as SeenOptions
+	std::array<bool, WordCount(ToggleWords)> SeenOpen{};
 	TPressState Press = TPressState::None;
 	TPressState LastClick = TPressState::Fresh; // in a window
 	TWorkload Workload;
@@ -1067,10 +1112,19 @@ private:
 			for (std::size_t Index = 0; Index < SeenOptions.size(); ++Index) SeenOptions[Index] = Game.Option(Word(OptionWords, Index));
 			return;
 		}
+		if (&Event == &Events().Blink) {
+			SeenBlink = Game.BlinkState();
+			return;
+		}
+		if (&Event == &Events().OpenChange) {
+			for (std::size_t Index = 0; Index < SeenOpen.size(); ++Index) SeenOpen[Index] = Set->Parts.IsOpen(Word(ToggleWords, Index));
+			return;
+		}
 		for (const TPlayerEvent &PlayerEvent : PlayerEvents())
 			if (&PlayerEvent.Event == &Event) PlayerEvent.Compare(Player(), SeenPlayer, [](const TPush &) {});
 		const std::string_view Area = Event.Area;
 		if (Area == "creatures") SeenCreatures[&Event] = Sorted(Creatures());
+		if (&Event == &Events().ListChange) SeenOrder = Opponents();
 		if (Area == "containers") SeenContainers[&Event] = Sorted(Containers());
 	}
 
@@ -1229,6 +1283,11 @@ public:
 		if (!KnownCreatures) KnownCreatures = Sorted(Game.Creatures());
 		return KnownCreatures;
 	}
+	const std::vector<std::uint32_t> &Opponents()
+	{
+		if (!KnownOpponents) KnownOpponents = Game.Opponents();
+		return *KnownOpponents;
+	}
 	const TList<TContainerView> &Containers()
 	{
 		if (!KnownContainers) KnownContainers = Sorted(Game.Containers());
@@ -1239,6 +1298,7 @@ private:
 	IModGame &Game;
 	std::optional<TPlayerView> KnownPlayer;
 	TList<TCreatureView> KnownCreatures;
+	std::optional<std::vector<std::uint32_t>> KnownOpponents;
 	TList<TContainerView> KnownContainers;
 };
 
@@ -1273,7 +1333,10 @@ void THost::Run(TJob Job)
 	}
 	Busy = false;
 	if (Abandoned) return;
-	std::erase_if(Presses, [](const TPress &Press) { return Press.Mod->IsOver; });
+	// A module's press is still the key's in the next set, or the client's.
+	std::erase_if(Presses, [](const TPress &Press) { return Press.Mod != nullptr && Press.Mod->IsOver && !Press.Mod->IsModule(); });
+	for (TPress &Press : Presses)
+		if (Press.Mod != nullptr && Press.Mod->IsOver) Press.Mod = nullptr;
 	std::erase_if(ScreenEvents, [](const TScreenEvent &Event) { return Event.Mod->IsOver; });
 	std::erase_if(Mods, [](const std::unique_ptr<TMod> &Mod) { return Mod->IsOver; });
 }
@@ -1310,7 +1373,7 @@ void THost::Abandon() noexcept
 	if (Calling != nullptr) Calling->Machine.EndCall();
 }
 
-bool THost::TakeKey(int Code, bool Repeat)
+bool THost::TakeKeyFor(int Code, bool Repeat, bool OnlyModules)
 {
 	if (Abandoned) return false;
 	// A held key stays the mod's, also when its handler has ended itself or the mod: the client would take Ctrl+Shift+Q for its
@@ -1320,12 +1383,14 @@ bool THost::TakeKey(int Code, bool Repeat)
 	if (Mods.empty()) return false;
 	try {
 		for (const std::unique_ptr<TMod> &Mod : Mods) {
-			if (Mod->IsOver || !Mod->IsInside()) continue;
+			if (!Mod->HasKeys() || (OnlyModules && !Mod->IsModule())) continue;
 			const TMod::THandler *Handler = Mod->FindKey(Code);
 			if (Handler == nullptr) continue;
 			// The player may have given the key a hotkey since.
-			if (Code == 0 || Game.KeyTaken(Code)) return false;
-			if (!Repeat && Presses.size() < MaxPresses) Presses.push_back({Mod.get(), Handler->Number});
+			if (Code == 0 || Game.KeyTaken(Code, Mod->IsModule())) return false;
+			const bool HasRoom = Presses.size() < MaxPresses;
+			if (!Repeat && !HasRoom && Mod->IsModule()) return false; // the client may have it
+			if (!Repeat && HasRoom) Presses.push_back({Mod.get(), Handler->Number, Code});
 			if (!Repeat) HeldKey = Code;
 			return true;
 		}
@@ -1631,6 +1696,7 @@ void THost::Pass()
 		if (!Starting.empty()) StartMods();
 	}
 	if (Mods.empty()) {
+		if (!Presses.empty()) DeliverPresses(); // of modules that are gone
 		if (IsInside && Starting.empty()) Lines.clear();
 		return;
 	}
@@ -1664,6 +1730,8 @@ void THost::Pass()
 		// Only once it knows all that happened before: a slow mod gets the later changes put together.
 		if (Mod.Pending.empty() && MayCall(Mod)) {
 			FindOptionChanges(Mod);
+			FindBlink(Mod);
+			FindOpenChanges(Mod);
 			if (IsInside && Mod.IsInside()) FindChanges(Mod, Sight);
 			DeliverEvents(Mod);
 		}
@@ -1755,7 +1823,7 @@ void THost::End(bool Tell)
 	HaveModsBegun = false;
 	Starting.clear();
 	if (Session != TSession::Inside) { // else they are the modules'
-		Presses.clear();
+		if (!Game.HasWindow()) Presses.clear();
 		WindowEvents.clear();
 		Lines.clear();
 	}
@@ -2027,7 +2095,7 @@ void THost::Judge(TMod &Mod, const std::optional<TError> &Error, const void *Fun
 {
 	if (!Error) {
 		if (Mod.Outcome == TMod::TOutcome::None && (Function == nullptr || Mod.Failing == nullptr || Function == Mod.Failing)) Mod.Outcome = TMod::TOutcome::Good;
-	} else if (!Mod.GameRefusal.empty() && Error->Text.ends_with(Mod.GameRefusal)) {
+	} else if (Mod.IsRefusal(*Error)) {
 		Print(Mod.ModName, Error->Text, false);
 	} else if (!Mod.IsTolerated) {
 		PrintError(Mod.ModName, Error->Text, Error->Stack);
@@ -2050,7 +2118,7 @@ void THost::Count(TMod &Mod)
 
 // The caller finds its place again afterwards: the call may have changed the mod's handlers, or ended all mods. Shared: the
 // press, where several calls answer one.
-void THost::Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress, TPressState *Shared)
+bool THost::Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress, TPressState *Shared)
 {
 	const TPressState Its = Shared == nullptr ? TPressState::Fresh : *Shared;
 	Mod.Press = IsPress ? Its : TPressState::None;
@@ -2058,7 +2126,8 @@ void THost::Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress, TPress
 	const bool IsItsOwn = Mod.ErrorsInARow == 0 || Mod.IsOwn(Handler); // afterwards it may be gone
 	Judged.clear();
 	const std::optional<TError> Error = Invoke(Mod, Handler, Push);
-	if (Abandoned) return;
+	if (Abandoned) return false;
+	const bool HasFailed = Error && !Mod.IsRefusal(*Error);
 	if (Shared != nullptr) *Shared = Mod.Press;
 	Mod.Press = TPressState::None;
 	// Else the module that it called took too long, or what went well is another module's code, as that of corelib for a window.
@@ -2075,6 +2144,7 @@ void THost::Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress, TPress
 	++Calls;
 	if (Mod.ErrorsInARow < MaxErrorsInARow && Calling == nullptr) Limit(Mod, Now);
 	if (Calling == nullptr) FulfilRequests(); // else a mod waits for its window, and can't end now
+	return HasFailed;
 }
 
 void THost::Limit(TMod &Mod, double Now)
@@ -2107,19 +2177,47 @@ void THost::DeliverPresses()
 {
 	for (std::size_t Index = 0; Index < Presses.size();) {
 		// The action before may have ended the game.
-		if (!Game.InGame()) {
+		if (!Game.InGame() && (Session != TSession::Outside || !Game.HasWindow())) {
 			Presses.clear();
 			return;
 		}
 		const TPress Press = Presses[Index];
-		if (!MayCall(*Press.Mod)) {
+		TMod *Mod = Press.Mod;
+		const bool IsModules = Mod == nullptr || Mod->IsModule();
+		const bool IsStopped = Mod != nullptr && Mod->IsStopped;
+		const TMod::THandler *Handler = Mod == nullptr || Mod->IsOver || IsStopped ? nullptr : Mod->FindHandler(Press.Connection);
+		if (Handler == nullptr && IsModules) { // another module may have the key now
+			for (const std::unique_ptr<TMod> &Other : Mods) {
+				if (!Other->IsModule() || !Other->HasKeys()) continue;
+				Mod = Other.get();
+				Handler = Mod->FindKey(Press.Code);
+				if (Handler != nullptr) break;
+			}
+		}
+		if (Handler == nullptr) {
+			// The next set may have the key of a module that is stopped.
+			if (IsModules && !RunOwnKey(Press.Code) && IsStopped)
+				++Index;
+			else
+				Presses.erase(Presses.begin() + static_cast<std::ptrdiff_t>(Index));
+			continue;
+		}
+		if (!MayCall(*Mod)) {
 			++Index;
 			continue;
 		}
 		Presses.erase(Presses.begin() + static_cast<std::ptrdiff_t>(Index));
-		// The handler may be gone since.
-		if (const TMod::THandler *Handler = Press.Mod->FindHandler(Press.Connection); Handler != nullptr) Call(*Press.Mod, Handler->Reference, [](lua_State *) { return 0; }, true);
+		TPressState State = TPressState::Fresh;
+		const bool HasFailed = Call(*Mod, Handler->Reference, [](lua_State *) { return 0; }, true, &State);
+		// What it has done isn't done again.
+		if (HasFailed && IsModules && State == TPressState::Fresh) RunOwnKey(Press.Code);
 	}
+}
+
+// The client's own action, for a key that a module took and did nothing with. False: the client has none.
+bool THost::RunOwnKey(int Code)
+{
+	return !Abandoned && !IsClosed && Session != TSession::Left && Game.HasWindow() && Game.RunOwnKey(Code);
 }
 
 // The time that the mods' pages took since the last pass is the mods' own. Gives the sum.
@@ -2259,6 +2357,27 @@ void THost::FindOptionChanges(TMod &Mod)
 	}
 }
 
+void THost::FindBlink(TMod &Mod)
+{
+	if (!Mod.Watches(Events().Blink)) return;
+	const bool IsOn = Game.BlinkState();
+	if (IsOn == Mod.SeenBlink) return;
+	Mod.Queue(Events().Blink, Arguments(IsOn));
+	Mod.SeenBlink = IsOn;
+}
+
+void THost::FindOpenChanges(TMod &Mod)
+{
+	if (!Mod.Watches(Events().OpenChange)) return;
+	for (std::size_t Index = 0; Index < Mod.SeenOpen.size(); ++Index) {
+		const std::string_view Name = Word(ToggleWords, Index);
+		const bool Now = Mod.Set->Parts.IsOpen(Name);
+		if (Now == Mod.SeenOpen[Index]) continue;
+		Mod.Queue(Events().OpenChange, Arguments(std::string(Name), Now));
+		Mod.SeenOpen[Index] = Now;
+	}
+}
+
 // Compares what the mod's handlers know with what is there now.
 void THost::FindChanges(TMod &Mod, TSight &Sight)
 {
@@ -2279,6 +2398,15 @@ void THost::FindChanges(TMod &Mod, TSight &Sight)
 		Creatures(All.Appear, [](const auto &Before, const auto &Now) { return Before == nullptr ? Arguments(Now) : TPush(); });
 		Creatures(All.Move, [](const auto &Before, const auto &Now) { return Before != nullptr && Now != nullptr && Now->Position != Before->Position ? Arguments(Now, Before->Position) : TPush(); });
 		Creatures(All.CreatureHealth, [](const auto &Before, const auto &Now) { return Before != nullptr && Now != nullptr && Now->HealthPercent != Before->HealthPercent ? Arguments(Now, Before->HealthPercent) : TPush(); });
+		if (Mod.Watches(All.ListChange)) {
+			TList<TCreatureView> &Seen = Mod.SeenCreatures[&All.ListChange];
+			if (Seen == nullptr || Mod.SeenOrder != Sight.Opponents() || !IsSame(Seen, Sight.Creatures())) {
+				std::vector<std::uint32_t> Order = Sight.Opponents();
+				Mod.Queue(All.ListChange, Arguments());
+				Mod.SeenOrder.swap(Order);
+				Seen = Sight.Creatures();
+			}
+		}
 		Containers(All.Close, [](const auto &Before, const auto &Now) { return Now == nullptr ? Arguments(Before->Number) : TPush(); });
 		Containers(All.Open, [](const auto &Before, const auto &Now) { return Before == nullptr ? Arguments(Now) : TPush(); });
 		Containers(All.Change, [](const auto &Before, const auto &Now) { return Before != nullptr && Now != nullptr && !IsSame(*Before, *Now) ? Arguments(Now) : TPush(); });
@@ -2496,6 +2624,7 @@ std::optional<TModuleFault> THost::TryModules(const TModulePlan &Plan)
 		if (!Screen) return Failure(Screen.error());
 		if (Book.Size) (*Screen)->SetSize(Book.Size->Width, Book.Size->Height);
 		NewSet = std::make_shared<TModuleSet>(DeepStack, std::move(*Screen), Plan);
+		NewSet->Parts.StartWith(Book);
 		TMod::Prepare(*NewSet);
 		for (std::size_t Index = 0; Index < Plan.Modules.size(); ++Index) {
 			Newcomers.push_back(std::make_unique<TMod>(*this, Plan.Modules[Index], NewSet));
@@ -2628,6 +2757,8 @@ void THost::TakeOver(TModulePlan Plan)
 	Mods.insert(Mods.begin(), std::make_move_iterator(Newcomers.begin()), std::make_move_iterator(Newcomers.end()));
 	Newcomers.clear();
 	if (Set != nullptr) Set->IsStarting = false;
+	for (const std::unique_ptr<TMod> &Mod : Mods)
+		if (Mod->Set != nullptr && Mod->Set == Set) Mod->TakeKeysFromMods();
 	if (Style != NewStyle) {
 		Style.swap(NewStyle);
 		RestyleWindows();
@@ -2798,11 +2929,15 @@ THost::TPush THost::PushOf(const TScreenEvent &Its)
 	return [Shared = Its.Event, IsAction = Its.Handler == 0](lua_State *L) {
 		const ui::TNodeEvent &Event = *Shared;
 		if (IsAction) return PushArguments(L, Event.Action);
-		lua_createtable(L, 0, 3);
+		lua_createtable(L, 0, 6);
 		lua_pushinteger(L, Event.MouseX);
 		lua_rawsetfield(L, -2, "x");
 		lua_pushinteger(L, Event.MouseY);
 		lua_rawsetfield(L, -2, "y");
+		for (const auto &[Name, IsHeld] : {std::pair("shift", Event.Held.Shift), std::pair("alt", Event.Held.Alt), std::pair("control", Event.Held.Control)}) {
+			lua_pushboolean(L, IsHeld ? 1 : 0);
+			lua_rawsetfield(L, -2, Name);
+		}
 		if (!Event.Action.Arguments.empty()) {
 			PushValue(L, Event.Action.Arguments.front());
 			lua_rawsetfield(L, -2, "value");

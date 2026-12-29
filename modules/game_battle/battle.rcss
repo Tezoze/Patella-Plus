@@ -1,0 +1,26 @@
+/* The styles of all modules are of one screen: each rule here begins with .battle, or it would be for the other windows, too. */
+.battle { width: 100%; height: 100%; overflow: hidden scroll; }
+/* The background scrolls with the rows. */
+.battle .rows { box-sizing: border-box; min-height: 100%; overflow: hidden; decorator: skin(background); }
+
+.battle .row { position: relative; height: 22px; color: #b0b0b0; }
+.battle outfit { position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; }
+.battle .frame { position: absolute; box-sizing: border-box; left: 1px; top: 1px; width: 20px; height: 20px; border: 1px #b0b0b0; visibility: hidden; }
+.battle .mark { position: absolute; top: 2px; width: 9px; height: 9px; }
+.battle.without-blinking .mark.blinks { visibility: hidden; }
+.battle .name { position: absolute; top: 0; height: 14px; white-space: nowrap; }
+.battle .bar { position: absolute; box-sizing: border-box; left: 23px; top: 14px; width: 122px; height: 5px; border: 1px #000000; }
+.battle .fill { height: 3px; }
+
+/* Under the mouse, followed and attacked; who is both is attacked. */
+.battle .row:hover .frame, .battle .row.followed .frame, .battle .row.attacked .frame { visibility: visible; }
+.battle .row:hover { color: #f8f8f8; }
+.battle .row:hover .frame { border-color: #f8f8f8; }
+.battle .row.followed { color: #40e040; }
+.battle .row.followed .frame { border-color: #40e040; }
+.battle .row.followed:hover { color: #b4f8b4; }
+.battle .row.followed:hover .frame { border-color: #b4f8b4; }
+.battle .row.attacked { color: #e04040; }
+.battle .row.attacked .frame { border-color: #e04040; }
+.battle .row.attacked:hover { color: #f8a4a4; }
+.battle .row.attacked:hover .frame { border-color: #f8a4a4; }

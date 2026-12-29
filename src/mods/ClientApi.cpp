@@ -67,6 +67,7 @@ bool IsServers(std::string_view Name) { return Name == "trade" || Name == "npc-t
 bool IsPart(std::string_view Name) { return IsAlwaysOpen(Name) || Name == "battle" || Name == "vip" || Name == "skills" || IsServers(Name) || IsOfMod(Name); }
 
 std::string NoPart(std::string_view Name) { return std::format("there is no \"{}\"", Name.substr(0, MaxQuoted)); }
+std::string CantBeClosed(std::string_view Name) { return std::format("\"{}\" can't be closed", Name); }
 std::string NotOpen(std::string_view Name) { return IsPart(Name) ? std::format("\"{}\" is not open", Name) : NoPart(Name); }
 
 TPartsBook::TView WithPlace(const TPartView &View, const TPartPlace &Place)
@@ -264,7 +265,7 @@ TSetParts::TClaim *TSetParts::FindClaim(std::string_view Name)
 std::string TSetParts::Claim(TModContext &Caller, std::string_view Name, int Handler)
 {
 	if (const TClaim *First = FindClaim(Name); First != nullptr) return std::format("\"{}\" has claimed \"{}\" already", First->Owner->ModName, Name);
-	if (Name != "skills") return IsPart(Name) ? std::format("\"{}\" is still the client's", Name) : NoPart(Name);
+	if (Name != "skills" && Name != "battle" && Name != "buttons") return IsPart(Name) ? std::format("\"{}\" is still the client's", Name) : NoPart(Name);
 	TClaim Its{std::string(Name), &Caller, Handler};
 	Claims.reserve(Claims.size() + 1);
 	if (Client == nullptr) {
@@ -291,7 +292,7 @@ std::string TSetParts::ClaimedBy(std::string_view Name) const
 
 std::string TSetParts::Close(TModContext &Caller, std::string_view Name)
 {
-	if (IsAlwaysOpen(Name)) return std::format("\"{}\" can't be closed", Name);
+	if (IsAlwaysOpen(Name)) return CantBeClosed(Name);
 	if (const TClaim *Its = FindClaim(Name); Its != nullptr) return std::format("\"{}\" is made by \"{}\"", Name, Its->Owner->ModName);
 	THeard *Its = Find(Name);
 	if (Its == nullptr) return NotOpen(Name);
@@ -340,17 +341,35 @@ std::string TSetParts::Remember(std::string_view Name, const TPartPlace &Place)
 	return {};
 }
 
-std::string TSetParts::SetOpen(std::string_view Name, bool IsOpen)
+std::string TSetParts::SetOpen(std::string_view Name, bool Opens)
 {
 	TClaim *Its = FindClaim(Name);
 	if (Its == nullptr) return IsPart(Name) ? std::format("\"{}\" is not claimed", Name) : NoPart(Name);
+	if (IsAlwaysOpen(Name)) return Opens ? std::string() : CantBeClosed(Name);
 	if (Client == nullptr) {
-		Its->IsOpen = IsOpen;
+		Its->IsOpen = Opens;
 		return {};
 	}
-	if (IsOpen && Book->WindowNumber() == 0) return "the client has no window of the game";
-	Tell(Name, IsOpen);
+	if (Opens && Book->WindowNumber() == 0) return "the client has no window of the game";
+	Tell(Name, Opens);
 	return {};
+}
+
+std::string TSetParts::Toggle(std::string_view Name)
+{
+	if (Client == nullptr) return {};
+	if (Book->WindowNumber() == 0) return "the client has no window of the game";
+	Book->Take(*Client, true);
+	Client->Toggle(Name);
+	Book->Take(*Client, true);
+	return {};
+}
+
+bool TSetParts::IsOpen(std::string_view Name) const
+{
+	const auto Its = std::ranges::find(Claims, Name, &TClaim::Name);
+	if (Client == nullptr && Its != Claims.end() && Its->IsOpen) return *Its->IsOpen;
+	return Book != nullptr && Book->Find(Name) != nullptr;
 }
 
 void TSetParts::SetRoom(int Pixels)
@@ -444,8 +463,8 @@ std::deque<TPartsBook::TNews> TSetParts::NewsWith(const TClaim &Its)
 	for (const TPartsBook::TNews &News : Book->News)
 		if (News.Part.Name != Its.Name) All.push_back(News);
 	if (const THeard *Old = Find(Its.Name); Old != nullptr) All.push_back({TDoing::Closed, {Its.Name, Old->Part.Number, nullptr}});
-	const bool IsOpen = Book->Find(Its.Name) != nullptr;
-	if (Its.IsTold != IsOpen) All.push_back({IsOpen ? TDoing::Opened : TDoing::Closed, {Its.Name, 0, nullptr}});
+	const bool IsThere = Book->Find(Its.Name) != nullptr;
+	if (Its.IsTold != IsThere) All.push_back({IsThere ? TDoing::Opened : TDoing::Closed, {Its.Name, 0, nullptr}});
 	return All;
 }
 
@@ -460,14 +479,14 @@ void TSetParts::Take(TClaim &Its, std::deque<TPartsBook::TNews> &News) noexcept
 	}
 }
 
-void TSetParts::Tell(std::string_view Name, bool IsOpen)
+void TSetParts::Tell(std::string_view Name, bool Opens)
 {
 	// The answer to an older closing, when the next game has opened it again already: its owner hears of that next.
-	if (!IsOpen && std::ranges::any_of(Book->News, [&](const TPartsBook::TNews &News) { return News.Kind == TDoing::Opened && News.Part.Number == 0 && News.Part.Name == Name; })) return;
+	if (!Opens && std::ranges::any_of(Book->News, [&](const TPartsBook::TNews &News) { return News.Kind == TDoing::Opened && News.Part.Number == 0 && News.Part.Name == Name; })) return;
 	const TPartsBook::TOpen *Its = Book->Find(Name);
-	if (IsOpen && Its == nullptr) Book->Open.push_back({std::string(Name), 0, nullptr});
-	if (!IsOpen && Its != nullptr) Book->Open.erase(Book->Open.begin() + (Its - Book->Open.data()));
-	Client->SetOpen(Name, IsOpen);
+	if (Opens && Its == nullptr) Book->Open.push_back({std::string(Name), 0, nullptr});
+	if (!Opens && Its != nullptr) Book->Open.erase(Book->Open.begin() + (Its - Book->Open.data()));
+	Client->SetOpen(Name, Opens);
 }
 
 void TSetParts::Keep(std::string_view Name, const TPartPlace &Place)

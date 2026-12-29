@@ -107,7 +107,8 @@ public:
 	void Stop() override;
 	void Close() noexcept override; // the modules end; the windows are the caller's
 	void Abandon() noexcept override;
-	bool TakeKey(int Code, bool Repeat) override;
+	bool TakeKey(int Code, bool Repeat) override { return TakeKeyFor(Code, Repeat, false); }
+	bool TakeModuleKey(int Code, bool Repeat) override { return TakeKeyFor(Code, Repeat, true); }
 	void Talk(int Mode, const char *Speaker, int Level, int Channel, const char *Text) override;
 	void ServerText(int Mode, const char *Text) override;
 	std::vector<TModInfo> List() override;
@@ -140,8 +141,9 @@ private:
 		Closing, // bags and trades: more of them
 		Used };
 	struct TPress {
-		TMod *Mod;
+		TMod *Mod; // nullptr: a module that is gone
 		int Connection;
+		int Code; // of the key
 	};
 	// Something that the server showed, on its way to the mods.
 	struct TLine {
@@ -234,6 +236,7 @@ private:
 	[[nodiscard]] bool SettleWithin();
 	void TakeParts(bool IsOwn = false);
 	void GiveParts();
+	bool TakeKeyFor(int Code, bool Repeat, bool OnlyModules);
 	void TellParts(bool IsOfEnded = false);
 	void TellLast();
 	[[nodiscard]] bool WaitsForGame(TModuleSet &Its);
@@ -252,6 +255,7 @@ private:
 	void Save(TKept &Kept, int Tries) noexcept;
 	void SwitchOff(TMod &Mod, std::string_view Reason);
 	void DeliverPresses();
+	bool RunOwnKey(int Code);
 	[[nodiscard]] double CountPages();
 	void TakeWindowEvents();
 	void DeliverWindowEvents();
@@ -259,6 +263,8 @@ private:
 	void DeliverEvents(TMod &Mod);
 	void TellOfLost(TMod &Mod);
 	void FindOptionChanges(TMod &Mod);
+	void FindBlink(TMod &Mod);
+	void FindOpenChanges(TMod &Mod);
 	void FindChanges(TMod &Mod, TSight &Sight);
 	template <auto Number, typename TViews, typename TDifference>
 	static void QueueDifferences(TMod &Mod, const TApiEntry &Event, TViews &Seen, const TViews &Now, TDifference Difference);
@@ -269,7 +275,7 @@ private:
 	std::optional<TError> Invoke(TMod &Mod, int Handler, const TPush &Push);
 	void Judge(TMod &Mod, const std::optional<TError> &Error, const void *Function = nullptr);
 	void Count(TMod &Mod);
-	void Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress, TPressState *Shared = nullptr);
+	bool Call(TMod &Mod, int Handler, const TPush &Push, bool IsPress, TPressState *Shared = nullptr); // true: it failed, and not by a refusal
 	void Limit(TMod &Mod, double Now);
 	void LimitAll(double Now);
 	[[nodiscard]] TMod *Find(std::string_view Id) const;

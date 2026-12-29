@@ -92,6 +92,7 @@ constexpr std::size_t MaxRefusal = 200;
 // Characters of what keys.bind says of a key, and of a menu's entry.
 constexpr std::size_t MaxLabel = 60;
 constexpr int MaxMenuEntries = 40;
+constexpr const char *NotInVersion = "not in this version";
 
 // ---- Values for the mod ----
 
@@ -183,6 +184,10 @@ constexpr TViewField<TCreatureView> CreatureFields[] = {
 	{"skull", TType::Integer, false, nullptr, "The number of its skull; 0 for none.", PushMember<&TCreatureView::Skull>},
 	{"speed", TType::Integer, false, nullptr, "Its walking speed.", PushMember<&TCreatureView::Speed>},
 	{"isPlayer", TType::Boolean, false, nullptr, "True for a player, false for a monster or an NPC.", PushMember<&TCreatureView::IsPlayer>},
+	{"shield", TType::Integer, false, nullptr, "The number of its party shield, 1 to 8; 0 for none.", PushMember<&TCreatureView::Shield>},
+	{"shieldBlinks", TType::Boolean, false, nullptr, "Whether the client blinks its shield.", PushMember<&TCreatureView::ShieldBlinks>},
+	{"skullBlinks", TType::Boolean, false, nullptr, "Whether the client blinks its skull, which is about to go.", PushMember<&TCreatureView::SkullBlinks>},
+	{"emblem", TType::Integer, false, nullptr, "The number of its guild war emblem, 1 to 3; 0 for none.", PushMember<&TCreatureView::Emblem>},
 };
 
 constexpr TViewField<TContainerView> ContainerFields[] = {
@@ -473,6 +478,21 @@ int CreaturesGet(TCallContext &Call)
 	return 1;
 }
 
+int CreaturesOpponents(TCallContext &Call)
+{
+	const std::vector<TCreatureView> &All = Call.Context.Creatures();
+	const std::vector<std::uint32_t> &Order = Call.Context.Opponents();
+	lua_createtable(Call.L, static_cast<int>(Order.size()), 0);
+	int Index = 0;
+	for (const std::uint32_t Id : Order) {
+		const auto Found = std::ranges::find(All, Id, &TCreatureView::Id);
+		if (Found == All.end()) continue;
+		PushView(Call.L, *Found);
+		lua_rawseti(Call.L, -2, ++Index);
+	}
+	return 1;
+}
+
 int ContainersAll(TCallContext &Call)
 {
 	PushValue(Call.L, Call.Context.Containers());
@@ -545,6 +565,8 @@ int ActWalk(TCallContext &Call) { return Done(Call, Call.Context.Game.WalkTo(Cal
 int ActTurn(TCallContext &Call) { return Done(Call, Call.Context.Game.Turn(Call.Text(1))); }
 int ActStop(TCallContext &Call) { return Done(Call, Call.Context.Game.Stop()); }
 int ActAttack(TCallContext &Call) { return Done(Call, Call.Context.Game.Attack(Call.CreatureId(1))); }
+int ActStopAttack(TCallContext &Call) { return Done(Call, Call.Context.Game.StopAttack()); }
+int ActLookAt(TCallContext &Call) { return Done(Call, Call.Context.Game.LookAt(Call.CreatureId(1))); }
 int ActFollow(TCallContext &Call) { return Done(Call, Call.Context.Game.Follow(Call.CreatureId(1))); }
 int ActLook(TCallContext &Call) { return Done(Call, Call.Context.Game.Look(Call.Position(1))); }
 int ActCrosshair(TCallContext &Call) { return Done(Call, Call.Context.Game.Crosshair(Call.Integer(1))); }
@@ -683,6 +705,8 @@ int UiMenu(TCallContext &Call)
 	Call.Fail(Refusal.Text);
 }
 
+int UiCreatureMenu(TCallContext &Call) { return Done(Call, Call.Context.Game.CreatureMenu(Call.CreatureId(1))); }
+
 int UiLoad(TCallContext &Call)
 {
 	lua_settop(Call.L, 2);
@@ -725,6 +749,25 @@ int ClientClaimedBy(TCallContext &Call)
 	else lua_pushlstring(Call.L, Id.data(), Id.size());
 	return 1;
 }
+
+int ClientToggle(TCallContext &Call) { return Checked(Call, Call.Context.Parts()->Toggle(Call.Text(1))); }
+
+int ClientIsOpen(TCallContext &Call)
+{
+	PushValue(Call.L, Call.Context.Parts()->IsOpen(Call.Text(1)));
+	return 1;
+}
+
+// Two are only in some versions. The press last, as for every action.
+std::string CommandProblem(const TCallContext &Call)
+{
+	const std::string_view Command = Call.Text(1);
+	if ((Command == "quests" || Command == "reportOffence") && !Call.Context.Game.Has(Command)) return NotInVersion;
+	Call.Context.Refresh();
+	return Call.Context.TakePress();
+}
+
+int ClientRun(TCallContext &Call) { return Done(Call, Call.Context.Game.Command(Call.Text(1))); }
 
 std::string RoomProblem(const TCallContext &Call)
 {
@@ -918,11 +961,13 @@ std::vector<TApiEntry> MakeTable()
 		MakeEvent("player", "onEquipment", {{"slot", Text, false, SlotWords}, {"now", Item, Optional}, {"before", Item, Optional}}, "Calls handler when the item in a slot changes."),
 
 		MakeFunction("creatures", "all", {}, Creatures, "The creatures the Battle window can list, in a new table.", CreaturesAll),
+		MakeFunction("creatures", "opponents", {}, Creatures, "The creatures of the Battle window in its order, in a new table.", CreaturesOpponents),
 		MakeFunction("creatures", "get", {{"id", Id}}, Creature, "The creature with this id, or nil when you don't see it.", CreaturesGet, MayBeNil),
 		MakeEvent("creatures", "onAppear", {{"creature", Creature}}, "Calls handler when a creature comes into view."),
 		MakeEvent("creatures", "onDisappear", {{"id", Id}}, "Calls handler when a creature has left the view or died."),
 		MakeEvent("creatures", "onHealth", {{"creature", Creature}, {"before", Integer}}, "Calls handler when a creature's healthPercent changes; before is the old one."),
 		MakeEvent("creatures", "onMove", {{"creature", Creature}, {"from", Position}}, "Calls handler when a creature has moved; from is where it stood."),
+		MakeEvent("creatures", "onChange", {}, "Calls handler once for all that has changed: which creatures there are, their order, a name, health, outfit's number (not its colours) or mark. Not for steps."),
 
 		MakeFunction("containers", "all", {}, Containers, "Your open containers, in a new table.", ContainersAll),
 		MakeFunction("containers", "get", {{"number", Integer}}, Container, "The open container with this number, or nil.", ContainersGet, MayBeNil),
@@ -943,15 +988,17 @@ std::vector<TApiEntry> MakeTable()
 		MakeAction("turn", {{"direction", Text, false, DirectionWords}}, "Turns you around.", ActTurn),
 		MakeAction("stop", {}, "Stops walking, attacking and following.", ActStop),
 		MakeAction("attack", {{"creature", Creature}}, "Attacks a creature.", ActAttack),
+		MakeAction("stopAttack", {}, "Stops attacking, and nothing else.", ActStopAttack),
 		MakeAction("follow", {{"creature", Creature}}, "Follows a creature.", ActFollow),
 		MakeAction("look", {{"position", Position}}, "Looks at a field in view.", ActLook),
+		MakeAction("lookAt", {{"creature", Creature}}, "Looks at a creature.", ActLookAt),
 		MakeAction("crosshair", {{"itemId", Integer}}, "Starts the crosshair with an item you have; you click the target.", ActCrosshair),
 		MakeAction("use", {{"itemId", Integer}}, "Uses an item you have. An error unless game.has(\"itemHotkeys\").", ActUse, "itemHotkeys"),
 		MakeAction("useOn", {{"itemId", Integer}, {"on", Text, false, "self target"}},
 			"Uses an item you have on yourself or on the creature you attack. An error unless game.has(\"itemHotkeys\").", ActUseOn, "itemHotkeys"),
 
 		AtAnyTime(MakeFunction("keys", "bind", {{"keys", Text}, {"label", Text}, {"handler", Handler}}, Connection,
-			"Calls handler when you press the keys, such as \"Ctrl+U\" or \"Shift+F5\"; label says what they do, in 60 characters at most.", KeysBind, false, KeyProblem)),
+			"Calls handler when you press the keys, such as \"Shift+F5\"; label, 60 characters at most, says what they do. A module's may come while game.isInside is false.", KeysBind, false, KeyProblem)),
 
 		AtAnyTime(MakeFunction("timers", "after", {{"ms", Number}, {"handler", Handler}}, Connection, "Calls handler once, after so many milliseconds (50 or more).", TimersAdd<false>)),
 		AtAnyTime(MakeFunction("timers", "every", {{"ms", Number}, {"handler", Handler}}, Connection, "Calls handler again and again, every so many milliseconds (50 or more).", TimersAdd<true>)),
@@ -973,6 +1020,8 @@ std::vector<TApiEntry> MakeTable()
 		ForModules(MakeFunction("ui", "create", {{"tag", Text}, {"parent", Element, Optional}}, Element, "Makes one element at the end of parent, or of the screen.", UiCreate)),
 		ForModulesInGame(MakeFunction("ui", "menu", {{"entries", MenuEntries}}, Nothing,
 			"Opens a menu at the mouse, of { text, handler } and \"-\". Only in answer to a press, which it doesn't use up; the chosen handler answers a new one.", UiMenu, false, PressProblem)),
+		ForModulesInGame(MakeFunction("ui", "creatureMenu", {{"creature", Creature}}, Nothing,
+			"Opens the client's menu of a creature at the mouse. Only in answer to a press, which it doesn't use up.", UiCreatureMenu, false, PressProblem)),
 
 		ForModules(MakeFunction("options", "get", {{"name", Text, false, OptionWords}}, Boolean, "Whether one of the player's options is on.", OptionsGet)),
 		ForModules(MakeFunction("options", "isForced", {{"name", Text, false, OptionWords}}, Boolean, "Whether this client leaves the player no choice: then options.set is an error.", OptionsIsForced)),
@@ -989,10 +1038,17 @@ std::vector<TApiEntry> MakeTable()
 		ForModules(MakeEvent("client", "onOpen", {{"part", Part}}, "Calls handler when the client wants a window shown, and for each that is open at the start. At a login after game.onEnter, unless the map is late.")),
 		ForModules(MakeEvent("client", "onChange", {{"part", Part}}, "Calls handler when the title, icon, heights or buttons of an open window have changed; of the map also after a resize to the same size.")),
 		ForModules(MakeEvent("client", "onClose", {{"name", Text}}, "Calls handler when a window is gone. All go with the client's game window: after game.onLeave, or later where the server ended the game.")),
+		ForModules(MakeEvent("client", "onBlink", {{"isOn", Boolean}}, "Calls handler when the client's blinking marks change between shown and hidden; isOn: they are shown.")),
+		ForModules(MakeEvent("client", "onOpenChange", {{"name", Text, false, ToggleWords}, {"isOpen", Boolean}}, "Calls handler when client.isOpen of a window has changed, whoever changed it.")),
+		ForModulesInGame(MakeFunction("client", "run", {{"command", Text, false, CommandWords}}, Nothing,
+			"Runs one of the client's commands. An action: one per key press or click. An error while a dialog is open, or in a version without it.", ClientRun, false, CommandProblem)),
+		ForModules(MakeFunction("client", "toggle", {{"name", Text, false, ToggleWords}}, Nothing,
+			"Opens or closes a window, also one that a module makes. Only in answer to a press, which it doesn't use up.", ClientToggle, false, PressProblem)),
+		ForModules(MakeFunction("client", "isOpen", {{"name", Text, false, ToggleWords}}, Boolean, "Whether a window is open, as its button shows it; also of one that a module makes.", ClientIsOpen)),
 		ForModules(MakeFunction("client", "close", {{"name", Text}}, Nothing,
 			"Closes a window as its close button does. Bags and trades use up a press, one for all of them, unless there is no room for what was opened.", ClientClose)),
 		ForModules(MakeFunction("client", "claim", {{"name", Text}, {"handler", OpenHandler}}, Nothing,
-			"This module makes that window from now on. The client calls handler where it would open or close it, with its place. Only \"skills\" yet.", ClientClaim)),
+			"This module makes that window from now on. The client calls handler where it would open or close it, with its place. Only \"skills\", \"battle\" and \"buttons\" yet.", ClientClaim)),
 		ForModules(MakeFunction("client", "claimedBy", {{"name", Text}}, Text, "The id of the module that has claimed that window, or nil.", ClientClaimedBy, MayBeNil)),
 		ForModules(MakeFunction("client", "setOpen", {{"name", Text}, {"isOpen", Boolean}}, Nothing, "Whether a claimed window is open, for its button and the next login.", ClientSetOpen)),
 		ForModules(MakeFunction("client", "remember", {{"name", Text}, {"place", Place}}, Nothing,
@@ -1013,8 +1069,10 @@ std::vector<TApiEntry> MakeTable()
 std::string FirstProblem(const TCallContext &Call)
 {
 	if (Call.Entry.ModulesOnly && !Call.Context.IsModule()) return "only the client's own modules can use it";
-	if (!Call.Entry.AnyTime && Call.Entry.Kind != TKind::Event && !Call.Context.IsInside()) return "only in the game";
-	if (Call.Entry.Feature != nullptr && !Call.Context.Game.Has(Call.Entry.Feature)) return "not in this version";
+	// The game says itself what of the actions is possible while there is only its window.
+	const bool IsAction = Call.Entry.Acts || Call.Entry.Function == &ClientRun;
+	if (!Call.Entry.AnyTime && Call.Entry.Kind != TKind::Event && !Call.Context.IsInside() && !(IsAction && Call.Context.Game.HasWindow())) return "only in the game";
+	if (Call.Entry.Feature != nullptr && !Call.Context.Game.Has(Call.Entry.Feature)) return NotInVersion;
 	static const std::vector<TArgument> HandlerAlone = {{"handler", TType::Handler}};
 	const std::vector<TArgument> &Arguments = Call.Entry.Kind == TKind::Event ? HandlerAlone : Call.Entry.Arguments;
 	int Index = 0;
@@ -1362,14 +1420,16 @@ std::vector<TFieldText> ElementFields()
 	return {
 		{"text", "string", "Puts this text into it, in place of all that was in it. Set it only: it can't be read.", true},
 		{"find", "(self: Element, id: string) -> Element?", "The element inside it with this id, or nil."},
+		{"parent", "(self: Element) -> Element?", "The element that it is directly in, or nil."},
 		{"remove", "(self: Element) -> ()", "Takes it off the screen, with all that is in it."},
-		{"on", "(self: Element, kind: string, handler: (event: { read x: number, read y: number, read value: any }) -> ()) -> Connection",
-			"Calls handler when this happens to it: click, rightclick, doubleclick, mousedown, mouseup, mouseover, mouseout, dragstart, drag, dragend, partpress, resize, move or change. Of partpress it hears when the client's part in it takes the left button: that is no press."},
+		{"on", "(self: Element, kind: string, handler: (event: { read x: number, read y: number, read shift: boolean, read alt: boolean, read control: boolean, read value: any }) -> ()) -> Connection",
+			"Calls handler when this happens to it: click, rightclick, bothclick, doubleclick, mousedown, mouseup, mouseover, mouseout, dragstart, drag, dragend, partpress, resize, move or change. bothclick is both buttons together, and no other click. Only of click, rightclick, doubleclick, mousedown and mouseup do shift, alt and control tell whether the key was held. Of partpress it hears when the client's part in it takes the left button: that is no press."},
 		{"setClass", "(self: Element, name: string, on: boolean) -> ()", "Gives it a class of the style sheet, or takes it away."},
 		{"setStyle", "(self: Element, name: string, value: (string | number)?) -> ()", "Sets one property of its style; nil gives it back to the style sheet."},
 		{"setAttribute", "(self: Element, name: string, value: string | number) -> ()", "Sets one of its attributes."},
 		{"toFront", "(self: Element) -> ()", "Puts it in front of the others in its parent."},
 		{"box", "(self: Element) -> { read x: number, read y: number, read width: number, read height: number }?", "Its place on the screen at the last layout; nil while it isn't shown."},
+		{"textWidth", "(self: Element, text: string) -> number", "How wide the text is on one line in the element's font, in pixels; 0 before its first layout."},
 		{"isThere", "(self: Element) -> boolean", "Whether it is still on the screen."},
 	};
 }
@@ -1461,6 +1521,12 @@ const std::vector<TCreatureView> &TModContext::Creatures()
 	return *KnownCreatures;
 }
 
+const std::vector<std::uint32_t> &TModContext::Opponents()
+{
+	if (!KnownOpponents) KnownOpponents = Game.Opponents();
+	return *KnownOpponents;
+}
+
 const std::vector<TContainerView> &TModContext::Containers()
 {
 	if (!KnownContainers) KnownContainers = Game.Containers();
@@ -1471,6 +1537,7 @@ void TModContext::Refresh()
 {
 	KnownPlayer.reset();
 	KnownCreatures.reset();
+	KnownOpponents.reset();
 	KnownContainers.reset();
 }
 

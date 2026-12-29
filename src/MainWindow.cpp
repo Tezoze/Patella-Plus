@@ -324,18 +324,15 @@ void TMainWindow::HandleEvent(int Event)
 			Screen->PlaceParts();
 		break;
 	case EVENT_TOGGLE_SKILLS:
-		if (!patella::IsPartClaimed(SKILLS_WINDOW)) break; // without its module nobody could see what the key did
-		if (patella::IsPartOpen(SKILLS_WINDOW))
-			CloseContentWindow(SKILLS_WINDOW);
+	case EVENT_TOGGLE_BATTLE: {
+		const int Identifier = Event == EVENT_TOGGLE_SKILLS ? SKILLS_WINDOW : BATTLE_WINDOW;
+		if (!patella::IsPartClaimed(Identifier)) break; // without its module nobody could see what the key did
+		if (patella::IsPartOpen(Identifier))
+			CloseContentWindow(Identifier);
 		else
-			OpenContentWindow(SKILLS_WINDOW);
+			OpenContentWindow(Identifier);
 		break;
-	case EVENT_TOGGLE_BATTLE:
-		if (patella::IsPartOpen(BATTLE_WINDOW))
-			CloseContentWindow(BATTLE_WINDOW);
-		else
-			OpenContentWindow(BATTLE_WINDOW);
-		break;
+	}
 	case EVENT_TOGGLE_VIP:
 		if (patella::IsPartOpen(BUDDYLIST_WINDOW))
 			CloseContentWindow(BUDDYLIST_WINDOW);
@@ -494,13 +491,16 @@ void TMainWindow::ChangeMode(bool InGame)
 		if (!std::ranges::contains(AtTop, AUTOMAP_WINDOW))
 			AtTop.push_back(AUTOMAP_WINDOW);
 		for (const int Identifier : AtTop | std::views::reverse) {
+			if (Identifier == BUTTONS_WINDOW) {
+				patella::OpenPart(Identifier, nullptr); // Patella-Plus: a module's
+				continue;
+			}
 			TContentWindow *Window = nullptr;
 			switch (Identifier) {
 			case INVENTORY_WINDOW: Window = CreateInventoryWindow(this); break;
 			case SMALL_INVENTORY_WINDOW: Window = CreateSmallInventoryWindow(this); break;
 			case AUTOMAP_WINDOW: Window = new TAutomapWindow; break;
-			case STATUS_WINDOW: Window = new TStatusWindow; break;
-			default: Window = new TButtonsWindow(this); break;
+			default: Window = new TStatusWindow; break;
 			}
 			patella::OpenFixedPart(Identifier, Window, Window->Height);
 		}
@@ -508,42 +508,16 @@ void TMainWindow::ChangeMode(bool InGame)
 			if (Identifier >= SKILLS_WINDOW && (Identifier <= BATTLE_WINDOW || Identifier == BUDDYLIST_WINDOW))
 				OpenContentWindow(Identifier);
 		}
-		// Ctrl+L and Ctrl+Q log out, Ctrl+G asks for another character,
-		// Ctrl+S, Ctrl+B and Ctrl+P toggle the skill, battle and VIP windows,
-		// Ctrl+Z reports a bug, Ctrl+R a rule violation, Ctrl+Y opens the
-		// gamemaster dialog, Ctrl+H the hints, Ctrl+T the channel 7 and
-		// Escape cancels the attack and the walk.
-		GUI().AddHotkey(KEY_CONTROL | 'L', TCallback(this, EVENT_LOGOUT));
-		GUI().AddHotkey(KEY_CONTROL | 'Q', TCallback(this, EVENT_LOGOUT));
-		GUI().AddHotkey(KEY_CONTROL | 'G', TCallback(this, EVENT_CHARACTER_LIST));
-		GUI().AddHotkey(KEY_CONTROL | 'S', TCallback(this, EVENT_TOGGLE_SKILLS));
-		GUI().AddHotkey(KEY_CONTROL | 'B', TCallback(this, EVENT_TOGGLE_BATTLE));
-		GUI().AddHotkey(KEY_CONTROL | 'P', TCallback(this, EVENT_TOGGLE_VIP));
-		GUI().AddHotkey(KEY_CONTROL | 'Z', TCallback(this, EVENT_BUG_REPORT));
-		GUI().AddHotkey(KEY_CONTROL | 'R', TCallback(this, EVENT_REPORT));
-		GUI().AddHotkey(KEY_CONTROL | 'Y', TCallback(this, EVENT_RULE_VIOLATION));
-		GUI().AddHotkey(KEY_CONTROL | 'H', TCallback(this, EVENT_HELP_MODE));
-		GUI().AddHotkey(KEY_CONTROL | 'T', TCallback(this, EVENT_TUTOR_HELP));
-		// Patella-Plus: 8.60's Ctrl+J opens the Report Offence wizard (Tibia.exe 8.60 FUN_004d5590).
-		if (patella::HasReportOffence(Preferences().GetClientVersion()))
-			GUI().AddHotkey(KEY_CONTROL | 'J', TCallback(this, EVENT_REPORT_OFFENCE));
-		GUI().AddHotkey(KEY_ESCAPE, TCallback(this, EVENT_STOP));
+		// Ctrl+L and Ctrl+Q log out, Escape cancels the attack and the walk.
+		// Patella-Plus: the original's other keys are the module game_hotkeys',
+		// which has these three, too; they act here when it doesn't run.
+		for (const TFallbackKey &Its : FallbackKeys)
+			GUI().AddHotkey(Its.Key, TCallback(this, Its.Event));
 	} else {
 		StartWindow = new TStartWindow;
 		InsertChild(StartWindow);
-		GUI().RemoveHotkey(KEY_CONTROL | 'L');
-		GUI().RemoveHotkey(KEY_CONTROL | 'Q');
-		GUI().RemoveHotkey(KEY_CONTROL | 'G');
-		GUI().RemoveHotkey(KEY_CONTROL | 'S');
-		GUI().RemoveHotkey(KEY_CONTROL | 'B');
-		GUI().RemoveHotkey(KEY_CONTROL | 'P');
-		GUI().RemoveHotkey(KEY_CONTROL | 'Z');
-		GUI().RemoveHotkey(KEY_CONTROL | 'R');
-		GUI().RemoveHotkey(KEY_CONTROL | 'Y');
-		GUI().RemoveHotkey(KEY_CONTROL | 'H');
-		GUI().RemoveHotkey(KEY_CONTROL | 'T');
-		GUI().RemoveHotkey(KEY_CONTROL | 'J'); // Patella-Plus
-		GUI().RemoveHotkey(KEY_ESCAPE);
+		for (const TFallbackKey &Its : FallbackKeys)
+			GUI().RemoveHotkey(Its.Key);
 	}
 	SetSize(Width, Height);
 	SetConsoleActive(GUI().ModalWindow == nullptr);
@@ -608,7 +582,8 @@ void TMainWindow::CloseTrade() const
 	CloseContentWindow(TRADE_WINDOW);
 }
 
-// Patella-Plus: one that a module has claimed is made there. Skills has nobody else: without its module it only waits.
+// Patella-Plus: one that a module has claimed is made there. Skills and Battle have nobody else:
+// without their modules they only wait.
 void TMainWindow::OpenContentWindow(int Identifier) const
 {
 	if (patella::FindPart(Identifier) != nullptr)
@@ -617,9 +592,7 @@ void TMainWindow::OpenContentWindow(int Identifier) const
 	if (!patella::IsPartClaimed(Identifier)) {
 		switch (Identifier) {
 		case SKILLS_WINDOW:
-			break;
 		case BATTLE_WINDOW:
-			Window = CreateBattleWindow();
 			break;
 		case TRADE_WINDOW:
 			Window = CreateTradeWindow();

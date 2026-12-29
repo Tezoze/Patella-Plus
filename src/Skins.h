@@ -453,20 +453,6 @@ struct TStatusWindowProperties {
 	TFont ValueFont;
 };
 
-// A row of the battle window (TBattleWindowBody,
-// ContentWindows.cpp).
-struct TBattleWindowProperties {
-	int RowHeight;
-	TRect Outfit;   // the creature's outfit: its position, and its width as the size
-	TRect Name;     // the name: its position, and its width as the longest name
-	int FlagOffset; // the name moves right by this for each picture before it (party shield, skull)
-	TRect HealthBar;
-	TRect Frame; // the frame of the highlighted, attacked or followed creature
-	TRGBColor HealthBarFrameColor;
-	TFont NameFont;
-	TRGBColor OutfitHighlight; // the highlight colour passed to DrawOutfit
-};
-
 // The trade window (TTradeWindowBody and its parts,
 // ContentWindows.cpp).
 struct TTradeWindowProperties {
@@ -789,16 +775,12 @@ struct TSkinProperties {
 	TRect SmallInventoryStates;
 	TRect SmallInventoryDropArea; // where a dragged object is dropped on the small inventory (skin 99)
 	TStatusWindowProperties StatusWindow;
-	int ButtonsWindowHeight;
-	TRect ButtonsWindowSkillsAndBattle; // x, y: the position of "Skills"; width, height: that of "Battle"
-	TRect ButtonsWindowBuddyAndLogout;  // x, y: the position of "VIP"; width, height: that of "Logout"
 	int ContainerSlotsPerRow;
 	TGUIPoint ContainerFirstSlot;
 	TRect ContainerSlotSizeAndObject; // x, y: a slot's width and height; width, height: the object's offset in the row and column
 	int ContainerColumnWidth;
 	int ContainerRowHeight;
 	int ContainerMinimumHeight;
-	TBattleWindowProperties BattleWindow;
 	TTradeWindowProperties TradeWindow;
 	TBuddylistWindowProperties BuddylistWindow;
 	int BuddylistWindowExtraHeight;  // added to the height of the buddies' rows (TBuddylistWindowBody::GetContentHeight)

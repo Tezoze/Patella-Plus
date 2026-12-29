@@ -31,6 +31,7 @@ local isStarting = true -- what is open already is told before any timer runs
 local isSaved = false -- this set of modules came while the game was open: the player has saved a file
 local mapHeight = 0
 local slack = 0 -- what the map had besides: its picture is made for both
+local panelHeight = 0 -- of its rows
 local isLaidOut = false -- this game has had a layout
 local keptHeight: number? = nil -- of the console: the client has it
 
@@ -142,16 +143,17 @@ local function layOut(isAnew: boolean)
 		corelib.put(side.element, math.clamp(leftWidth - WIDTH, 0, (index - 1) * WIDTH), 0, WIDTH, height)
 	end
 	corelib.put(right, width - rightWidth, 0, rightWidth, height)
-	local panelHeight = panel.height() + 2 * PANEL_FRAME
-	corelib.put(panelElement, rightWidth - WIDTH, 0, WIDTH, panelHeight)
+	panelHeight = panel.height()
+	local framed = panelHeight + 2 * PANEL_FRAME
+	corelib.put(panelElement, rightWidth - WIDTH, 0, WIDTH, framed)
 	for index, side in rightSide do
-		local top = if index == 1 then panelHeight else 0
+		local top = if index == 1 then framed else 0
 		corelib.put(side.element, math.max(rightWidth - index * WIDTH, 0), top, WIDTH, height - top)
 	end
 	tellLayout({
 		map = { x = leftWidth, y = 0, width = middleWidth, height = mapHeight },
 		console = { x = leftWidth, y = below, width = middleWidth, height = now },
-		panel = { x = width - WIDTH, y = 0, width = WIDTH, height = panelHeight },
+		panel = { x = width - WIDTH, y = 0, width = WIDTH, height = framed },
 	})
 end
 
@@ -321,6 +323,8 @@ local function showWindow(window: any, place: Place?)
 	local id = if type(window) == "table" then window.id else nil
 	if type(id) ~= "string" or type(window.dock) ~= "function" then
 		error("window must be a window of corelib with an id", 2)
+	elseif not utf8.len(id) then
+		error("the window's id must be valid UTF-8", 2)
 	elseif windows[id] then
 		error(`there is a window "{id}" already`, 2)
 	elseif isClients(id) and (client.claimedBy(id) or "") ~= callingModule() then
@@ -348,13 +352,29 @@ end)
 
 -- ---- What the client tells ----
 
--- Under these numbers the client has them in Patella.ini, for the next login.
+-- Under these numbers the client has its own four in Patella.ini, for the next login.
 local function keepPanel()
 	local order = panel.order()
 	for index, name in order do
-		client.remember(name, { index = index })
+		if PANEL[name] then
+			client.remember(name, { index = index })
+		end
 	end
 	places.notePanel(order)
+end
+
+type RowOptions = { name: string, element: Element, height: number, index: number? }
+
+-- Gives back why there can't be one more.
+local function addRow(its: RowOptions): string?
+	local wanted = if places.hasPanelPlace(its.name) then nil else its.index
+	local isGood, problem = pcall(panel.add, its.name, its.element, its.height, places.panelIndex(its.name, panel.order()), wanted, keepPanel)
+	if not isGood then
+		return tostring(problem)
+	end
+	places.notePanel(panel.order())
+	layOut(false)
+	return nil
 end
 
 client.onOpen(function(part)
@@ -370,7 +390,13 @@ client.onOpen(function(part)
 	elseif part.name == "console" then
 		console = part
 	elseif PANEL[part.name] then
-		panel.add(rows, part, places.panelIndex(part.name, panel.order()), keepPanel)
+		local element = ui.create("part", rows)
+		element:setAttribute("name", part.name)
+		local problem = addRow({ name = part.name, element = element, height = part.height })
+		if problem then
+			error(problem)
+		end
+		return
 	else
 		open(part, places.of(part))
 		return
@@ -393,7 +419,7 @@ client.onChange(function(part)
 		console = part
 		layOut(isAnew)
 	elseif PANEL[part.name] then
-		if panel.change(part) then
+		if panel.change(part.name, part.height) then
 			layOut(true)
 		end
 	end
@@ -416,6 +442,77 @@ client.onClose(function(name)
 	end
 	layOut(false)
 end)
+
+-- ---- The rows that other modules make themselves ----
+
+type PanelRow = { setHeight: (height: number) -> (), remove: () -> () }
+
+local function isSide(value: any): boolean
+	return type(value) == "number" and value >= 0 and value <= 100000 and value % 1 == 0
+end
+
+local function isHeight(value: any): boolean
+	return type(value) == "number" and value >= 1 and value <= 100000
+end
+
+local function isRow(element: any): boolean
+	local isGood, isIts = pcall(function()
+		return type(element) == "userdata" and element:isThere() and element:parent() == rows
+	end)
+	return isGood and isIts
+end
+
+-- A module may take its row's element away itself, and nobody tells.
+local watching: Connection? = nil
+local function addOwnRow(its: RowOptions): string?
+	watching = watching or timers.every(100, function()
+		panel.layOut()
+		if map and panel.height() ~= panelHeight then
+			layOut(false)
+		end
+	end)
+	return addRow(its)
+end
+
+local function addPanelRow(options: RowOptions): PanelRow
+	if type(options) ~= "table" then
+		error("options must be a table", 2)
+	end
+	local name, element, itsHeight, index = options.name, options.element, options.height, options.index
+	if type(name) ~= "string" or name == "" or #name > 200 or not utf8.len(name) then
+		error("name must be a text of 1 to 200 bytes, valid UTF-8", 2)
+	elseif not isHeight(itsHeight) then
+		error("height must be a number from 1 to 100000", 2)
+	elseif index ~= nil and (not isSide(index) or index == 0) then
+		error("index must be a whole number from 1 on", 2)
+	elseif panel.has(name) then
+		error(`there is a row "{name}" already`, 2)
+	elseif isClients(name) and (client.claimedBy(name) or "") ~= callingModule() then
+		error(`"{name}" is a name of the client's windows`, 2)
+	elseif not isRow(element) then
+		error("element must be an element directly inside of panelRows", 2)
+	end
+	-- As this module's own: the mouse's handlers and the places that are kept are its.
+	local problem = modules.call(addOwnRow, { name = name, element = element, height = itsHeight // 1, index = index })
+	if problem then
+		error(problem, 2)
+	end
+	return {
+		setHeight = function(now)
+			if not isHeight(now) then
+				error("height must be a number from 1 to 100000", 2)
+			elseif element:isThere() and panel.change(name, now // 1) then
+				layOut(false)
+			end
+		end,
+		remove = function()
+			if element:isThere() then
+				panel.remove(name)
+				layOut(false)
+			end
+		end,
+	}
+end
 
 -- ---- The screen ----
 
@@ -483,7 +580,7 @@ return {
 		element:setClass("column", true)
 		corelib.column(name, element)
 		table.insert(if side == "left" then leftSide else rightSide, { name = name, element = element })
-		layOut(true)
+		modules.call(layOut, true) -- as this module's own: what it keeps is its
 	end,
 
 	-- Shows a window that you have made with corelib.window, and keeps its place: under its id it opens again in the same column,
@@ -491,6 +588,13 @@ return {
 	-- start of the client. "Floating Windows" of the player's options says whether it can be pulled out of its column. place: where
 	-- the client has kept it, for one that you claim; its name must be the id then. No other window of the client's can lend its name.
 	showWindow = showWindow,
+
+	-- Puts a row of your own into the panel, between the client's. Make its element directly inside of panelRows; it gets its place
+	-- and its width there, and with "drag: block" in its style a button in it doesn't move the row. A row comes where one of its name
+	-- stood last; a new one at index, from 1 at the top, or below the others. The mouse can move it as the others. remove
+	-- takes its element away, too.
+	addPanelRow = addPanelRow,
+	panelRows = rows,
 
 	-- Over the map and the columns' background, below the windows. See screen.rcss.
 	layer = layer,

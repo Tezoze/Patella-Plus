@@ -38,14 +38,6 @@
 
 namespace {
 
-// Patella-Plus: 8.60's tutorial frame, orange and one pixel wide, drawn while Interaction's blink state is on
-// (Tibia.exe 8.60 FUN_0046c4b0, FUN_004472e0, FUN_00433d50).
-void DrawTutorialFrame(int Surface, TRect Rect)
-{
-	if (Interaction().GetBlinkState())
-		GraphicsEngine().GetSurface()->DrawFrame(Surface, Rect, 1, TRGBColor(255, 160, 0));
-}
-
 // The texts of the user interface that this file shows. The numbers are their places in the original's table of
 // texts, a header every file included.
 const char *TextPoisoned = "You are poisoned";                             // 0
@@ -74,13 +66,6 @@ const char *TextGuildWar = "You are involved in a guild war";
 const char *TextKilledTooMany = "You have killed too many unmarked players";    // 11
 const char *TextMaximiseInventory = "Maximise inventory";                       // 20
 const char *TextMinimiseInventory = "Minimise inventory";                       // 21
-const char *TextOpenSkillsWindow = "Open skills window (Ctrl+S)";               // 25
-const char *TextCloseSkillsWindow = "Close skills window (Ctrl+S)";             // 26
-const char *TextOpenBattleWindow = "Open battle window (Ctrl+B)";               // 27
-const char *TextCloseBattleWindow = "Close battle window (Ctrl+B)";             // 28
-const char *TextOpenVIPWindow = "Open VIP window (Ctrl+P)";                     // 29
-const char *TextCloseVIPWindow = "Close VIP window (Ctrl+P)";                   // 30
-const char *TextLeaveGame = "Leave the game (Ctrl+Q or Ctrl+L)";                // 31
 const char *TextCentreAroundPlayer = "Centre around player";                    // 32
 const char *TextShowHigherFloor = "Show higher floor (Alt+PageUp)";             // 33
 const char *TextShowLowerFloor = "Show lower floor (Alt+PageDown)";             // 34
@@ -118,6 +103,12 @@ namespace {
 TCallback NoCallback(nullptr, 0);
 
 } // namespace
+
+void DrawTutorialFrame(int Surface, TRect Rect)
+{
+	if (Interaction().GetBlinkState())
+		GraphicsEngine().GetSurface()->DrawFrame(Surface, Rect, 1, TRGBColor(255, 160, 0));
+}
 
 // --- The creators -----------------------------------------------------------------
 
@@ -168,11 +159,6 @@ TSubWindow *CreateContainerWindow(int Container)
 	return new TSubWindow(Container + CONTAINER_WINDOW, new TContainerWindowBody(Container));
 }
 
-TSubWindow *CreateBattleWindow()
-{
-	return new TSubWindow(BATTLE_WINDOW, new TBattleWindowBody, "Battle");
-}
-
 // The cancel button closes the window (event 10).
 TSubWindow *CreateTradeWindow()
 {
@@ -187,42 +173,6 @@ TSubWindow *CreateTradeWindow()
 TSubWindow *CreateBuddylistWindow()
 {
 	return new TSubWindow(BUDDYLIST_WINDOW, new TBuddylistWindowBody, "VIP");
-}
-
-// --- TButtonsWindow ---------------------------------------------------------------
-
-TButtonsWindow::TButtonsWindow(TWindow *Receiver)
-	: TContentWindow(BUTTONS_WINDOW, true)
-{
-	SetSize(SkinProperties().SideBarWidth, SkinProperties().ButtonsWindowHeight);
-	SkillsButton = new TTextToggleButton(SkinProperties().ButtonsWindowSkillsAndBattle.x, SkinProperties().ButtonsWindowSkillsAndBattle.y, "Skills", SKIN_SMALL_BUTTON_UP, SKIN_SMALL_BUTTON_DOWN,
-		TCallback(Receiver, EVENT_TOGGLE_SKILLS), TextOpenSkillsWindow, TextCloseSkillsWindow, false);
-	InsertChild(SkillsButton);
-	BattleButton = new TTextToggleButton(SkinProperties().ButtonsWindowSkillsAndBattle.width, SkinProperties().ButtonsWindowSkillsAndBattle.height, "Battle", SKIN_SMALL_BUTTON_UP,
-		SKIN_SMALL_BUTTON_DOWN, TCallback(Receiver, EVENT_TOGGLE_BATTLE), TextOpenBattleWindow, TextCloseBattleWindow, false);
-	InsertChild(BattleButton);
-	BuddyButton = new TTextToggleButton(SkinProperties().ButtonsWindowBuddyAndLogout.x, SkinProperties().ButtonsWindowBuddyAndLogout.y, "VIP", SKIN_SMALL_BUTTON_UP, SKIN_SMALL_BUTTON_DOWN,
-		TCallback(Receiver, EVENT_TOGGLE_VIP), TextOpenVIPWindow, TextCloseVIPWindow, false);
-	InsertChild(BuddyButton);
-	LogoutButton = new TTextButton(SkinProperties().ButtonsWindowBuddyAndLogout.width, SkinProperties().ButtonsWindowBuddyAndLogout.height, "Logout",
-		TCallback(Receiver, EVENT_LEAVE_QUESTION), TextLeaveGame);
-	InsertChild(LogoutButton);
-}
-
-// A button shows as pressed while its window is open.
-void TButtonsWindow::Draw(int Surface, int x, int y)
-{
-	SkillsButton->State = patella::IsPartOpen(SKILLS_WINDOW);
-	BattleButton->State = patella::IsPartOpen(BATTLE_WINDOW);
-	BuddyButton->State = patella::IsPartOpen(BUDDYLIST_WINDOW);
-	TContentWindow::Draw(Surface, x, y);
-}
-
-bool TButtonsWindow::HelpMouseMove([[maybe_unused]] int x, [[maybe_unused]] int y)
-{
-	Help().SetHandle(HELP_CONTROL_BUTTONS);
-	Help().SetSize(Width, Height);
-	return true;
 }
 
 // --- TAutomapWindow ---------------------------------------------------------------
@@ -1858,373 +1808,33 @@ void UpdateContainerUpButton(TSubWindowBody *Body)
 	(static_cast<TContainerWindowBody *>(Body))->UpdateUpButton();
 }
 
-// --- TBattleWindowBody ------------------------------------------------------------
-
-// The scroll bar moves by a third of a row.
-TBattleWindowBody::TBattleWindowBody()
-{
-	ScrollBar = new TScrollBar(TRect(0, 0, SkinProperties().ScrollBarMinimumWidth, SkinProperties().ScrollBarMinimumHeight), 0, 0, 0, 0,
-		SkinProperties().BattleWindow.RowHeight / 3);
-	InsertChild(ScrollBar);
-	MouseOverText[0] = 0;
-	NumberOfOpponents = -1;
-	Arrange();
-}
-
-// No creature is highlighted any more; then the children.
-void TBattleWindowBody::OnClose()
-{
-	try {
-		Creatures().SetHighlightID(0);
-	} catch (...) {
-		CloseWhileUnwinding([this] { TSubWindowBody::OnClose(); });
-		throw;
-	}
-	TSubWindowBody::OnClose();
-}
-
-// One row per opponent: a frame in the colour of the mouse (the opponent
-// under it becomes the highlighted creature), the attack or the follow
-// target, the outfit, the party shield (248-251; 248 only while the player
-// is in no party) and the skull (240-243, blinking for four seconds after
-// SkullTime), the name (shortened to the width) and the health bar. The
-// children are drawn before the background.
-void TBattleWindowBody::Draw(int Surface, int x, int y)
-{
-	Creatures().SetHighlightID(0);
-	const int Opponents = Creatures().GetNumberOfOpponents();
-	if (NumberOfOpponents != Opponents) {
-		NumberOfOpponents = Opponents;
-		Arrange();
-	}
-	TWindow::Draw(Surface, x, y);
-	const int ScrollY = ScrollBar->Range->Value;
-	const int Bottom = Height - 1;
-	PATELLA_ASSERT_VALUES(x>=0, x);
-	PATELLA_ASSERT_VALUES(y>=0, y);
-	DrawSkin(Surface, x, y, Width - ScrollBar->Width, Height, SKIN_BACKGROUND, 0, ScrollY % Skins()[SKIN_BACKGROUND].height);
-	// Patella-Plus: 8.60's tutorial hint 7 blinks a frame around the list (Tibia.exe 8.60 FUN_004472e0).
-	if (Help().IsBattleHighlighted())
-		DrawTutorialFrame(Surface, TRect(x, y, Width - ScrollBar->Width, Height));
-	const int ClipWidth = Width - ScrollBar->Width;
-	for (int i = 0; i < Opponents; i++) {
-		TCreature *Creature = Creatures().GetOpponent(i);
-		const int RowY = SkinProperties().BattleWindow.RowHeight * i - ScrollY;
-		int Offset = 0;
-		if (SkinProperties().BattleWindow.RowHeight + RowY <= 0)
-			continue;
-		if (RowY > Bottom)
-			return;
-		int ClipY = RowY;
-		int ClipHeight = SkinProperties().BattleWindow.RowHeight;
-		if (RowY < 0) {
-			ClipY = 0;
-			ClipHeight = SkinProperties().BattleWindow.RowHeight + RowY;
-		}
-		if (ClipHeight + ClipY > Bottom)
-			ClipHeight = Bottom - ClipY + 1;
-		ClipY += y;
-		bool Framed = false;
-		TRGBColor Color = SkinProperties().BattleWindow.NameFont.Color;
-		// GetOpponentAt's arguments in the original's order, right to left (MSVC; GCC and Clang may differ).
-		const auto OpponentAtMouse = [&] {
-			const int MouseY = Interaction().GetMouseY();
-			return GetOpponentAt(Interaction().GetMouseX() - x, MouseY - y);
-		};
-		if (In(Interaction().GetMouseY(), ClipY, ClipY + ClipHeight) && In(Interaction().GetMouseX(), x, ClipWidth + x) && i == OpponentAtMouse()) {
-			Creatures().SetHighlightID(Creature->CreatureID);
-			Color = SkinProperties().HighlightColor;
-			Framed = true;
-		}
-		if (Creature->CreatureID == Creatures().GetAttackID()) {
-			if (Framed)
-				Color = SkinProperties().HighlightedAttackColor;
-			else
-				Color = SkinProperties().AttackColor;
-			Framed = true;
-		} else if (Creature->CreatureID == Creatures().GetFollowID()) {
-			if (Framed)
-				Color = SkinProperties().HighlightedFollowColor;
-			else
-				Color = SkinProperties().FollowColor;
-			Framed = true;
-		}
-		if (Framed)
-			GraphicsEngine().GetSurface()->DrawFrameClipped(Surface,
-				TRect(SkinProperties().BattleWindow.Frame.x + x,
-					SkinProperties().BattleWindow.Frame.y + RowY + y, SkinProperties().BattleWindow.Frame.width,
-					SkinProperties().BattleWindow.Frame.height),
-				1, Color, TRect(x, ClipY, ClipWidth, ClipHeight));
-		GraphicsEngine().GetSurface()->Flag26 = true;
-		Graphics().DrawOutfit(Surface, SkinProperties().BattleWindow.Outfit.x + x, SkinProperties().BattleWindow.Outfit.y + RowY + y,
-			SkinProperties().BattleWindow.Outfit.width, Creature->OutfitType, Creature->Colors,
-			SkinProperties().BattleWindow.OutfitHighlight, TRect(x, ClipY, ClipWidth, ClipHeight), SkinProperties().ObjectCountFont,
-			Creature->Addons);
-		GraphicsEngine().GetSurface()->Flag26 = false;
-		// Patella-Plus: 8.60's shields 5-10 (7 and 8 blink, keeping their place), black skull and guild war emblem
-		// after the skull (Tibia.exe 8.60 FUN_004472e0).
-		const bool Marks860 = patella::HasCreatureMarks860(Preferences().GetClientVersion());
-		if (Creature->PARTYFlag > PARTY_NONE) {
-			int Skin = SKIN_NONE; // none: no shield in the party (flag 1) or an unknown flag
-			bool Visible = true;
-			switch (Creature->PARTYFlag) {
-			case PARTY_INVITER:
-				if (!PlayerState().IsInParty())
-					Skin = SKIN_BATTLE_SHIELD_1;
-				break;
-			case PARTY_INVITEE:
-				Skin = SKIN_BATTLE_SHIELD_2;
-				break;
-			case PARTY_MEMBER:
-				Skin = SKIN_BATTLE_SHIELD_3;
-				break;
-			case PARTY_LEADER:
-				Skin = SKIN_BATTLE_SHIELD_4;
-				break;
-			default:
-				if (Marks860 && In(Creature->PARTYFlag, 5, 10)) {
-					static constexpr std::array<int, 6> Shields860{SKIN_BATTLE_SHIELD_5, SKIN_BATTLE_SHIELD_6,
-						SKIN_BATTLE_SHIELD_7, SKIN_BATTLE_SHIELD_8, SKIN_BATTLE_SHIELD_7, SKIN_BATTLE_SHIELD_8};
-					Skin = Shields860[static_cast<std::size_t>(Creature->PARTYFlag - 5)];
-					if (Creature->PARTYFlag == 7 || Creature->PARTYFlag == 8)
-						Visible = Interaction().GetBlinkState();
-				}
-				break;
-			}
-			if (Skin != SKIN_NONE) {
-				if (Visible)
-					DrawSkinClipped(Surface, SkinProperties().BattleWindow.Name.x + x, SkinProperties().BattleWindow.Name.y + RowY + y,
-						Skins()[Skin].width, Skins()[Skin].height, Skin, x, ClipY, ClipWidth, ClipHeight, 0, 0);
-				Offset = SkinProperties().BattleWindow.FlagOffset;
-			}
-		}
-		if (Creature->PKFlag > PK_NONE) {
-			int Skin = SKIN_NONE; // none: an unknown flag
-			switch (Creature->PKFlag) {
-			case PK_YELLOW:
-				Skin = SKIN_BATTLE_SKULL_1;
-				break;
-			case PK_GREEN:
-				Skin = SKIN_BATTLE_SKULL_2;
-				break;
-			case PK_WHITE:
-				Skin = SKIN_BATTLE_SKULL_3;
-				break;
-			case PK_RED:
-				Skin = SKIN_BATTLE_SKULL_4;
-				break;
-			case PK_BLACK:
-				if (Marks860)
-					Skin = SKIN_BATTLE_SKULL_5;
-				break;
-			default:
-				break;
-			}
-			if (Skin != SKIN_NONE) {
-				if (Creature->SkullTime == 0 || !Creature->SkullKept(patella::platform::Platform().Clock.WallSeconds()) || Interaction().GetBlinkState())
-					DrawSkinClipped(Surface, SkinProperties().BattleWindow.Name.x + Offset + x,
-						SkinProperties().BattleWindow.Name.y + RowY + y, Skins()[Skin].width, Skins()[Skin].height, Skin, x,
-						ClipY, ClipWidth, ClipHeight, 0, 0);
-				Offset += SkinProperties().BattleWindow.FlagOffset;
-			}
-		}
-		if (Marks860 && In(Creature->WarEmblem, 1, 3)) {
-			const int Skin = SKIN_BATTLE_WAR_EMBLEM_1 + Creature->WarEmblem - 1;
-			DrawSkinClipped(Surface, SkinProperties().BattleWindow.Name.x + Offset + x,
-				SkinProperties().BattleWindow.Name.y + RowY + y, Skins()[Skin].width, Skins()[Skin].height, Skin, x,
-				ClipY, ClipWidth, ClipHeight, 0, 0);
-			Offset += SkinProperties().BattleWindow.FlagOffset;
-		}
-		const char *Name = Creature->Name;
-		const int MaxLength = Graphics().GetFittingTextLength(SkinProperties().BattleWindow.NameFont.FontNumber,
-			Name, SkinProperties().BattleWindow.Name.width);
-		TFixedString<32> Shortened;
-		if (MaxLength < (int)strlen(Name)) {
-			Shortened.Assign(Name);
-			ShortenString(Shortened, MaxLength);
-			Name = Shortened;
-		}
-		if (Framed)
-			Graphics().PrintTextClipped(Surface, SkinProperties().BattleWindow.Name.x + Offset + x,
-				SkinProperties().BattleWindow.Name.y + RowY + y, SkinProperties().BattleWindow.NameFont.FontNumber, Color, Name,
-				SkinProperties().BattleWindow.NameFont.Alignment, TRect(x, ClipY, ClipWidth, ClipHeight));
-		else
-			Graphics().PrintFormattedTextClipped(Surface, SkinProperties().BattleWindow.Name.x + Offset + x,
-				SkinProperties().BattleWindow.Name.y + RowY + y, SkinProperties().BattleWindow.NameFont, Name,
-				TRect(x, ClipY, ClipWidth, ClipHeight));
-		GraphicsEngine().GetSurface()->DrawFrameClipped(Surface,
-			TRect(SkinProperties().BattleWindow.HealthBar.x + x,
-				SkinProperties().BattleWindow.HealthBar.y + RowY + y, SkinProperties().BattleWindow.HealthBar.width,
-				SkinProperties().BattleWindow.HealthBar.height),
-			1, SkinProperties().BattleWindow.HealthBarFrameColor,
-			TRect(x, ClipY, ClipWidth, ClipHeight));
-		GraphicsEngine().GetSurface()->FillRectangleClipped(Surface,
-			TRect(SkinProperties().BattleWindow.HealthBar.x + x + 1,
-				SkinProperties().BattleWindow.HealthBar.y + RowY + y + 1,
-				Creature->Health * (SkinProperties().BattleWindow.HealthBar.width - 2) / 100,
-				SkinProperties().BattleWindow.HealthBar.height - 2),
-			Creature->GetHealthColor(),
-			TRect(x, ClipY, ClipWidth, ClipHeight));
-	}
-}
-
-void TBattleWindowBody::SetSize(int Width, int Height)
-{
-	const int ScrollbarX = Width - ScrollBar->Width;
-	PATELLA_ASSERT_VALUES(ScrollbarX>0, ScrollbarX);
-	TWindow::SetSize(Width, Height);
-	ScrollBar->SetPosition(ScrollbarX, 0);
-	ScrollBar->SetSize(ScrollBar->Width, Height);
-	Arrange();
-}
-
-void TBattleWindowBody::Arrange()
-{
-	int ContentHeight = GetContentHeight();
-	if (ContentHeight <= Height)
-		ContentHeight = Height;
-	ScrollBar->Range->SetRange(0, ContentHeight - Height, ScrollBar->Range->Value, Height);
-}
-
-// A press is taken even where no child takes it.
-bool TBattleWindowBody::LeftButtonDown(int x, int y, int Flags)
-{
-	TWindow::LeftButtonDown(x, y, Flags);
-	return true;
-}
-
 // Action state 7 uses the use object on a monster (not on players), 8
-// offers a trade to a player; a plain click is a right click with 0x800
-// (attack, RightButtonUp).
-bool TBattleWindowBody::LeftButtonUp(int x, int y, int Flags)
+// offers a trade to a player.
+bool ReleaseOnCreature(const TCreature &Creature)
 {
-	if (!TWindow::LeftButtonUp(x, y, Flags)) {
-		const int Position = GetOpponentAt(x, y);
-		if (Position != -1) {
-			const TCreature *Creature = Creatures().GetOpponent(Position);
-			if (Creature != nullptr) {
-				if (Interaction().GetActionState() == ACTIONSTATE_USE_WITH) {
-					int SrcIndex, SrcX, SrcY, SrcZ;
-					const TObject &SrcObj = *Interaction().GetUseObject(&SrcIndex, &SrcX, &SrcY, &SrcZ);
-					PATELLA_ASSERT(SrcObj!=0);
-					PATELLA_ASSERT(SrcObj.Type!=CREATURE);
-					// Patella-Plus: 8.00 uses it on players too (Tibia.exe 8.00 FUN_0043eb1b).
-					if (!Creatures().IsPlayer(Creature->CreatureID) || patella::UsesObjectsOnPlayers(Preferences().GetClientVersion())) {
-						Communication().SendUseObjectOnCreature(SrcX, SrcY, SrcZ, SrcObj.Type, SrcIndex,
-							Creature->CreatureID);
-						return true;
-					}
-					Talk().SetStatusMessage("You are not allowed to shoot directly on players.", false);
-				} else if (Interaction().GetActionState() == ACTIONSTATE_TRADE_WITH) {
-					int TradeIndex, TradeX, TradeY, TradeZ;
-					const TObject &Obj = *Interaction().GetTradeObject(&TradeIndex, &TradeX, &TradeY, &TradeZ);
-					PATELLA_ASSERT(Obj!=0);
-					if (Creatures().IsPlayer(Creature->CreatureID)) {
-						Communication().SendRequestTrade(TradeX, TradeY, TradeZ, Obj.Type, TradeIndex,
-							Creature->CreatureID);
-						return true;
-					}
-					Talk().SetStatusMessage("Select a player to trade with.", false);
-				} else if (Interaction().GetActionState() != ACTIONSTATE_DRAGGING) {
-					if (Flags != 0)
-						RightButtonUp(x, y, Flags);
-					else
-						RightButtonUp(x, y, KEY_ALT);
-				}
-			}
-		}
+	if (Interaction().GetActionState() == ACTIONSTATE_USE_WITH) {
+		int SrcIndex, SrcX, SrcY, SrcZ;
+		const TObject &SrcObj = *Interaction().GetUseObject(&SrcIndex, &SrcX, &SrcY, &SrcZ);
+		PATELLA_ASSERT(SrcObj!=0);
+		PATELLA_ASSERT(SrcObj.Type!=CREATURE);
+		// Patella-Plus: 8.00 uses it on players too (Tibia.exe 8.00 FUN_0043eb1b).
+		if (!Creatures().IsPlayer(Creature.CreatureID) || patella::UsesObjectsOnPlayers(Preferences().GetClientVersion()))
+			Communication().SendUseObjectOnCreature(SrcX, SrcY, SrcZ, SrcObj.Type, SrcIndex, Creature.CreatureID);
+		else
+			Talk().SetStatusMessage("You are not allowed to shoot directly on players.", false);
+		return true;
 	}
-	return true;
-}
-
-// 0x800 (a left click) attacks the opponent or stops attacking it, Shift
-// looks at it, otherwise its menu opens (message 53).
-bool TBattleWindowBody::RightButtonUp(int x, int y, int Flags)
-{
-	if (!TWindow::RightButtonUp(x, y, Flags)) {
-		const int Position = GetOpponentAt(x, y);
-		if (Position != -1) {
-			const TCreature *Creature = Creatures().GetOpponent(Position);
-			if (Creature != nullptr) {
-				if ((Flags & KEY_ALT) != 0) {
-					const uint32 AttackID = Creatures().GetAttackID();
-					Creatures().SetAttackID(Creature->CreatureID == AttackID ? 0 : Creature->CreatureID);
-					Communication().SendAttack(Creatures().GetAttackID());
-				} else if ((Flags & SHIFT_OR_BOTH_BUTTONS) != 0) {
-					Communication().SendLook(Creature->RealX, Creature->RealY, Creature->RealZ, CREATURE, 0);
-				} else {
-					Interaction().AddMessage(MESSAGE_CREATURE_MENU, Creature->CreatureID, 0);
-				}
-			}
-		}
+	if (Interaction().GetActionState() == ACTIONSTATE_TRADE_WITH) {
+		int TradeIndex, TradeX, TradeY, TradeZ;
+		const TObject &Obj = *Interaction().GetTradeObject(&TradeIndex, &TradeX, &TradeY, &TradeZ);
+		PATELLA_ASSERT(Obj!=0);
+		if (Creatures().IsPlayer(Creature.CreatureID))
+			Communication().SendRequestTrade(TradeX, TradeY, TradeZ, Obj.Type, TradeIndex, Creature.CreatureID);
+		else
+			Talk().SetStatusMessage("Select a player to trade with.", false);
+		return true;
 	}
-	return true;
-}
-
-// A shortened name in full.
-void TBattleWindowBody::MouseHover(int x, int y)
-{
-	const int Position = GetOpponentAt(x, y);
-	if (Position != -1) {
-		TCreature *Creature = Creatures().GetOpponent(Position);
-		if (Creature != nullptr) {
-			const int MaxLength = Graphics().GetFittingTextLength(SkinProperties().BattleWindow.NameFont.FontNumber, Creature->Name,
-				SkinProperties().BattleWindow.Name.width);
-			if (MaxLength < (int)strlen(Creature->Name)) {
-				MouseOverText.Assign(Creature->Name);
-				Interaction().SetMouseOverText(MouseOverText);
-			}
-		}
-	}
-}
-
-bool TBattleWindowBody::MouseWheel(int x, int y, int Code)
-{
-	if (!TWindow::MouseWheel(x, y, Code) && (Code == 1 || Code == 2))
-		return ScrollBar->MouseWheel(x, y, Code);
-	return true;
-}
-
-bool TBattleWindowBody::HelpMouseMove([[maybe_unused]] int x, [[maybe_unused]] int y)
-{
-	Help().SetHandle(HELP_BATTLE);
-	const TComponent *Parent = GetParent();
-	PATELLA_ASSERT(Parent!=nullptr);
-	Help().SetSize(Parent->Width, Parent->Height);
-	Help().MovePosition(-OffsetX, -OffsetY);
-	return true;
-}
-
-// At least one row.
-int TBattleWindowBody::GetMinimumHeight()
-{
-	return (std::max)(ScrollBar->GetMinimumHeight(), SkinProperties().BattleWindow.RowHeight);
-}
-
-// The stored height ("ContentWindow" 7) or the content.
-int TBattleWindowBody::GetInitialHeight()
-{
-	int Height = Preferences().GetContentWindowSize(BATTLE_WINDOW);
-	if (Height == 0)
-		Height = GetContentHeight();
-	if (Height < GetMinimumHeight())
-		Height = GetMinimumHeight();
-	return Height;
-}
-
-int TBattleWindowBody::GetContentHeight()
-{
-	return Creatures().GetNumberOfOpponents() * SkinProperties().BattleWindow.RowHeight + 1;
-}
-
-// The row under x, y; -1 for none.
-int TBattleWindowBody::GetOpponentAt(int x, int y)
-{
-	y += ScrollBar->Range->Value;
-	const int Position = y / SkinProperties().BattleWindow.RowHeight;
-	if (y >= 0 && x >= 0 && x <= Width - ScrollBar->Width && Position < Creatures().GetNumberOfOpponents())
-		return Position;
-	return -1;
+	return false;
 }
 
 // --- TTradeOffers -----------------------------------------------------------------

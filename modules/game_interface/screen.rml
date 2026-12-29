@@ -16,7 +16,7 @@
 			<part id="console" name="console"/>
 		</div>
 		<div id="right">
-			<!-- the minimap, the bars, the inventory and the buttons: panel.luau -->
+			<!-- the minimap, the bars, the inventory, the buttons and the rows of other modules: panel.luau -->
 			<div id="panel">
 				<div id="rows"/>
 			</div>

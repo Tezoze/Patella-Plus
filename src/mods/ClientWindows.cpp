@@ -93,6 +93,11 @@ ui::TArea Inside(const ui::TArea &Its, const TRect &Size)
 
 ui::TSkinParts Alone(int Skin) { return SkinFrame(SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_NONE, Skin, SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_NONE); }
 
+// The marks beside a creature's name, from 1 on; shield-5 to shield-8, skull-5 and the emblems are only in 8.60's files.
+constexpr std::array Skulls{SKIN_BATTLE_SKULL_1, SKIN_BATTLE_SKULL_2, SKIN_BATTLE_SKULL_3, SKIN_BATTLE_SKULL_4, SKIN_BATTLE_SKULL_5};
+constexpr std::array Shields{SKIN_BATTLE_SHIELD_1, SKIN_BATTLE_SHIELD_2, SKIN_BATTLE_SHIELD_3, SKIN_BATTLE_SHIELD_4, SKIN_BATTLE_SHIELD_5, SKIN_BATTLE_SHIELD_6, SKIN_BATTLE_SHIELD_7, SKIN_BATTLE_SHIELD_8};
+constexpr std::array Emblems{SKIN_BATTLE_WAR_EMBLEM_1, SKIN_BATTLE_WAR_EMBLEM_2, SKIN_BATTLE_WAR_EMBLEM_3};
+
 std::uint32_t OutfitColor(int Color)
 {
 	int R = 0, G = 0, B = 0;
@@ -198,6 +203,7 @@ public:
 	{
 		return Try([&] {
 			using TParts = ui::TSkinParts;
+			const auto Numbered = [Name](const auto &Skins) { return Alone(Skins.at(static_cast<std::size_t>(Name.back() - '1'))); };
 			if (Name == "window")
 				Out = SkinFrame(SKIN_DIALOG_CORNER_TOPLEFT, SKIN_DIALOG_EDGE_TOP, SKIN_DIALOG_CORNER_TOPRIGHT, SKIN_DIALOG_EDGE_LEFT, SKIN_DIALOG_BACKGROUND, SKIN_DIALOG_EDGE_RIGHT,
 					SKIN_DIALOG_CORNER_BOTTOMLEFT, SKIN_DIALOG_EDGE_BOTTOM, SKIN_DIALOG_CORNER_BOTTOMRIGHT);
@@ -226,6 +232,14 @@ public:
 				Out = Alone(Name == "up" ? SKIN_HIGHER_CONTAINER_BUTTON_UP : SKIN_HIGHER_CONTAINER_BUTTON_DOWN);
 			else if (Name == "button" || Name == "button-down")
 				Out = Cut(AreaOf(Name == "button" ? SKIN_BUTTON_UP : SKIN_BUTTON_DOWN), 3);
+			else if (Name == "small-button" || Name == "small-button-down")
+				Out = Alone(Name == "small-button" ? SKIN_SMALL_BUTTON_UP : SKIN_SMALL_BUTTON_DOWN);
+			else if (Name.starts_with("skull-"))
+				Out = Numbered(Skulls);
+			else if (Name.starts_with("shield-"))
+				Out = Numbered(Shields);
+			else if (Name.starts_with("emblem-"))
+				Out = Numbered(Emblems);
 			else if (Name == "field") {
 				Out = SkinFrame(SKIN_NONE, SKIN_FRAME_EDGE_TOP, SKIN_NONE, SKIN_FRAME_EDGE_LEFT, SKIN_NONE, SKIN_FRAME_EDGE_RIGHT, SKIN_NONE, SKIN_FRAME_EDGE_BOTTOM, SKIN_NONE);
 				Out.Fill = 0xFF363636U;
@@ -268,19 +282,10 @@ public:
 	{
 		return Try([&] { return ReadOutfit(Outfit, Out); });
 	}
-	// The player's own or one of the Battle window's.
 	bool Creature(std::uint32_t Id, ui::TThing &Out) override
 	{
 		return Try([&] {
-			const TCreature *Its = nullptr;
-			if (Id != 0 && Id == ::PlayerState().GetID()) {
-				Its = ::Creatures().GetCreature(Id);
-			} else {
-				std::vector<const TCreature *> Opponents;
-				::Creatures().ListOpponents(Opponents);
-				const auto Found = std::ranges::find(Opponents, Id, [](const TCreature *Creature) { return Creature->CreatureID; });
-				if (Found != Opponents.end()) Its = *Found;
-			}
+			const TCreature *const Its = ::Creatures().SeenCreature(Id);
 			if (Its == nullptr) return false;
 			const auto &Colors = Its->Colors;
 			return Its->OutfitType == 0 ? ReadItem(Colors[0], 1, Out) : ReadOutfit({Its->OutfitType, Colors[0], Colors[1], Colors[2], Colors[3], Its->Addons}, Out);
@@ -573,7 +578,7 @@ private:
 	// would fight for the place.
 	[[nodiscard]] bool HasDialog() const
 	{
-		return ::GUI().ModalWindow != nullptr || HasModMenu() || std::ranges::any_of(Windows, [](const TWindow &Window) { return Window.Kind == TWindowRequest::TKind::Dialog && Window.IsOpen; });
+		return ::GUI().ModalWindow != nullptr || HasModMenu() || ::Interaction().PeekMessageType() == MESSAGE_CREATURE_MENU || std::ranges::any_of(Windows, [](const TWindow &Window) { return Window.Kind == TWindowRequest::TKind::Dialog && Window.IsOpen; });
 	}
 
 	void Ask(TWindow &Window, const TWindowRequest &Request)

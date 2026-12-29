@@ -46,6 +46,7 @@ public:
 	virtual void Close() noexcept = 0;                                                              // after Stop: the client ends, and its surfaces go next
 	virtual void Abandon() noexcept = 0;                                                            // a fatal error: no mod code runs again
 	virtual bool TakeKey(int Code, bool Repeat) = 0;                                                // letters in upper case; true: the key was a mod's
+	virtual bool TakeModuleKey(int Code, bool Repeat) = 0;                                          // as TakeKey, but only for the client's own modules
 	virtual void Talk(int Mode, const char *Speaker, int Level, int Channel, const char *Text) = 0; // Mode is of Talk.h; Level 0 and Channel -1: none
 	virtual void ServerText(int Mode, const char *Text) = 0;                                        // Mode is of Talk.h
 	virtual std::vector<TModInfo> List() = 0;                                                       // reads the folder again

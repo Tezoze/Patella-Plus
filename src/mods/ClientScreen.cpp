@@ -17,6 +17,7 @@
 #include "ScreenWindow.h"
 #include "Skins.h"
 #include "graphics.h"
+#include "mods/ModGame.h"
 #include "mods/Mods.h"
 #include "types/Cp1252.h"
 
@@ -76,6 +77,7 @@ constexpr TPartName PartNames[] = {
 
 bool IsBag(int Identifier) { return Identifier >= CONTAINER_WINDOW; }
 bool IsFixed(int Identifier) { return Identifier < SKILLS_WINDOW; }
+bool MayBeClaimed(int Identifier) { return !IsFixed(Identifier) || Identifier == BUTTONS_WINDOW; }
 bool KeepsHeight(int Identifier) { return Identifier == SKILLS_WINDOW || Identifier == BATTLE_WINDOW || Identifier == BUDDYLIST_WINDOW; }
 
 std::string NameOf(int Identifier)
@@ -91,8 +93,6 @@ std::string ToClient(std::string_view Utf8) { return text::Utf8ToCp1252(Utf8); }
 std::string IconOf(int Identifier)
 {
 	switch (Identifier) {
-	case SKILLS_WINDOW: return "icon-skills";
-	case BATTLE_WINDOW: return "icon-battle";
 	case BUDDYLIST_WINDOW: return "icon-vip";
 	case TRADE_WINDOW:
 	case NPC_TRADE_WINDOW: return "icon-trade";
@@ -193,10 +193,12 @@ public:
 		TComponent *const Its = Part.Its;
 		const std::string Name = Part.Name;
 		// Unclaimed again it has its old place in the order.
-		if (const auto Old = std::ranges::find(Parts, Name, &TOpenPart::Name); Old != Parts.end())
+		if (const auto Old = std::ranges::find(Parts, Name, &TOpenPart::Name); Old != Parts.end()) {
+			Part.Index = Old->Index;
 			*Old = std::move(Part);
-		else
+		} else {
 			Parts.push_back(std::move(Part));
+		}
 		Window->AddPart(Name, Its, LeastWidth, LeastHeight);
 	}
 
@@ -245,13 +247,13 @@ public:
 			Claims = Names;
 			for (const std::string &Name : Names) {
 				const auto Part = std::ranges::find(Parts, Name, &TOpenPart::Name);
-				if (Part == Parts.end() || Part->Its == nullptr || IsFixed(Part->Identifier)) continue;
+				if (Part == Parts.end() || Part->Its == nullptr || !MayBeClaimed(Part->Identifier)) continue;
 				Part->Number = 0;
 				Window->DeleteChild(std::exchange(Part->Its, nullptr));
 			}
 			std::vector<int> Unclaimed;
 			for (const TOpenPart &Part : Parts)
-				if (Part.Its == nullptr && !std::ranges::contains(Names, Part.Name)) Unclaimed.push_back(Part.Identifier);
+				if (Part.Its == nullptr && Part.Identifier != BUTTONS_WINDOW && !std::ranges::contains(Names, Part.Name)) Unclaimed.push_back(Part.Identifier);
 			for (const int Identifier : Unclaimed) GUI().MainWindow->OpenContentWindow(Identifier);
 		});
 	}
@@ -280,6 +282,16 @@ public:
 				GUI().MainWindow->HandleEvent(EVENT_MINIMISE_INVENTORY);
 			else if (Button == "large" && Part->Identifier == SMALL_INVENTORY_WINDOW)
 				GUI().MainWindow->HandleEvent(EVENT_MAXIMISE_INVENTORY);
+		});
+	}
+
+	void Toggle(std::string_view Name) override
+	{
+		Try([&] {
+			if (Window == nullptr) return;
+			constexpr int Toggles[] = {EVENT_TOGGLE_SKILLS, EVENT_TOGGLE_BATTLE, EVENT_TOGGLE_VIP};
+			static_assert(std::size(Toggles) == mods::WordCount(mods::ToggleWords) && mods::Word(mods::ToggleWords, 1) == "battle");
+			if (const auto Its = mods::WordIndex(mods::ToggleWords, Name)) GUI().MainWindow->HandleEvent(Toggles[*Its]);
 		});
 	}
 

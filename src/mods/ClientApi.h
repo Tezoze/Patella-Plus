@@ -92,11 +92,14 @@ public:
 	[[nodiscard]] std::string Close(TModContext &Caller, std::string_view Name);
 	[[nodiscard]] std::string Press(TModContext &Caller, std::string_view Name, std::string_view Button);
 	[[nodiscard]] std::string Remember(std::string_view Name, const TPartPlace &Place);
-	[[nodiscard]] std::string SetOpen(std::string_view Name, bool IsOpen);
+	[[nodiscard]] std::string SetOpen(std::string_view Name, bool Opens);
+	[[nodiscard]] std::string Toggle(std::string_view Name); // of ToggleWords
+	[[nodiscard]] bool IsOpen(std::string_view Name) const;  // as its button shows it
 	void SetRoom(int Pixels);
 
 	[[nodiscard]] THearing Hear(const TPartsBook::TNews &News);
 	[[nodiscard]] THearing HearOpen(const TPartsBook::TOpen &Part); // while it starts: this one is open already
+	void StartWith(TPartsBook &InBook) { Book = &InBook; }          // what is open until it takes over
 	void TakeOver(IClientParts &InClient, TPartsBook &InBook);      // both outlive it; the book has read all
 	// What the client keeps of the window, with what this set has remembered while it started; or nothing.
 	[[nodiscard]] std::optional<TPartPlace> PlaceOf(IClientParts &InClient, std::string_view Name) const;
@@ -120,7 +123,7 @@ private:
 	void TellClaims(const std::vector<std::string> &Names);
 	[[nodiscard]] std::deque<TPartsBook::TNews> NewsWith(const TClaim &Its);
 	void Take(TClaim &Its, std::deque<TPartsBook::TNews> &News) noexcept; // these news, which it takes
-	void Tell(std::string_view Name, bool IsOpen);
+	void Tell(std::string_view Name, bool Opens);
 	void Keep(std::string_view Name, const TPartPlace &Place);
 
 	std::vector<THeard> Heard; // and not heard that they are closed

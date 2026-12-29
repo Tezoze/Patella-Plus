@@ -14,9 +14,10 @@
 
 namespace patella::ui {
 
-inline constexpr std::array<std::string_view, 31> SkinNames{
-	"background", "border", "button", "button-down", "check-off", "check-on", "close", "close-down", "field", "frame", "icon-battle", "icon-mod", "icon-skills", "icon-trade", "icon-vip", "minimize", "minimize-down",
-	"panel", "resizer", "restore", "restore-down", "scroll-back", "scroll-bar", "scroll-down", "scroll-down-down", "scroll-up", "scroll-up-down", "splitter", "up", "up-down", "window"};
+inline constexpr std::array<std::string_view, 49> SkinNames{
+	"background", "border", "button", "button-down", "check-off", "check-on", "close", "close-down", "emblem-1", "emblem-2", "emblem-3", "field", "frame", "icon-battle", "icon-mod", "icon-skills", "icon-trade", "icon-vip", "minimize", "minimize-down",
+	"panel", "resizer", "restore", "restore-down", "scroll-back", "scroll-bar", "scroll-down", "scroll-down-down", "scroll-up", "scroll-up-down", "shield-1", "shield-2", "shield-3", "shield-4", "shield-5", "shield-6", "shield-7", "shield-8",
+	"skull-1", "skull-2", "skull-3", "skull-4", "skull-5", "small-button", "small-button-down", "splitter", "up", "up-down", "window"};
 
 // False: there is none, and it is told.
 bool HasSkin(std::string_view Name);

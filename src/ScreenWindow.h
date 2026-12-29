@@ -14,6 +14,8 @@
 #include <string_view>
 #include <vector>
 
+class TCreature;
+
 namespace patella {
 
 // The main window's only child in the game.
@@ -69,6 +71,7 @@ private:
 	std::map<std::string, ui::TArea, std::less<>> Areas; // of all that the page places, also before there is such a part
 	std::string Tooltip;
 	bool IsReady = false;
+	bool HasHighlight = false; // this has marked a creature on the map
 
 	[[nodiscard]] bool IsSeen() const { return Screen != nullptr && IsReady; }
 	void PlacePart(TPart &Part);
@@ -77,7 +80,10 @@ private:
 	// Each nullptr: an element of the page.
 	[[nodiscard]] TComponent *PartAt(int x, int y) { return PartNamed(Screen->PartAt(x, y)); }
 	[[nodiscard]] TComponent *PartBelowGrip(int x, int y) { return PartNamed(Screen->PartBelowGrip(x, y)); } // for the right button and the wheel
-	bool PressPage(int x, int y);
+	// That the element there stands for; nullptr: none, one that the player doesn't see (any more), or a part of the client is there.
+	[[nodiscard]] const TCreature *CreatureAt(int x, int y);
+	void Highlight(int x, int y); // the creature at the mouse; x, y: the window's place
+	bool PressPage(int x, int y, int Flags);
 	void TellPress(int x, int y);
 	static void LetGoOfMouse();
 };

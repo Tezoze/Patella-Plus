@@ -41,6 +41,7 @@ struct TNodeEvent {
 	std::string Kind; // one of Screen.cpp's Kinds
 	int MouseX = 0, MouseY = 0;
 	TPageAction Action; // Name is empty unless data-event-... named one. Of a change that is listened to: the new value as argument
+	TModifiers Held;    // only of click, rightclick, doubleclick, mousedown and mouseup; a move and both buttons don't tell
 };
 
 // Of an element with the attribute "help": what the client's help explains there, such as "skills", and where the element is.
@@ -67,6 +68,7 @@ public:
 	virtual std::string Listen(TNode Node, std::string_view Kind) = 0;
 	virtual std::string ToFront(TNode Node) = 0;                             // by z-index; it stays where it is in the tree
 	[[nodiscard]] virtual TNode Find(TNode Inside, std::string_view Id) = 0; // Inside 0: anywhere
+	[[nodiscard]] virtual TNode Parent(TNode Node) = 0;                      // 0: the screen itself
 	[[nodiscard]] virtual bool IsThere(TNode Node) = 0;
 	[[nodiscard]] virtual bool HasMap() const = 0; // a <map/>, shown or not
 
@@ -76,7 +78,12 @@ public:
 	// The same for the right button and the wheel, which an element with the attribute "grip" leaves to what is below it.
 	[[nodiscard]] virtual std::string PartBelowGrip(int x, int y) = 0;
 	[[nodiscard]] virtual std::optional<THelpArea> HelpAt(int x, int y) = 0; // of the nearest that has it; below a grip, too
-	[[nodiscard]] virtual std::string Cursor() = 0;                          // the style of the element that had the last MouseMove: "ns-resize"
+	// The first that is shown and has help="Name", without its scroll bar.
+	[[nodiscard]] virtual std::optional<TArea> HelpArea(std::string_view Name) = 0;
+	// Of the nearest element with creature="...", which stands for that creature with all that is in it. None: it is no number, or 0.
+	[[nodiscard]] virtual std::optional<std::uint32_t> CreatureAt(int x, int y) = 0;
+	[[nodiscard]] virtual int TextWidth(TNode Node, std::string_view Text) = 0; // in pixels, on one line in that element's font
+	[[nodiscard]] virtual std::string Cursor() = 0;                             // the style of the element that had the last MouseMove: "ns-resize"
 
 	// The left button was pressed there on a part, which has the mouse now. The page only hears of it: the event "partpress" goes to
 	// the part's element and those around it, and is no press.

@@ -5,14 +5,13 @@
 // fixed contents: the inventory (identifier 1, a plain TContentWindow with a
 // TInventoryView and a TCombatControls, made by CreateInventoryWindow), the
 // small inventory (2, TSmallInventoryWindow), the automap (3,
-// TAutomapWindow: a TAutomapView, a TCompassRose and buttons), the status
-// bars (4, TStatusWindow) and the buttons that open the skill, battle and
-// VIP windows (5, TButtonsWindow). The dialog column holds TSubWindows with a
-// body (TSubWindowBody): the containers (0x40 plus the container number), the
-// battle list (7), the trade (8, TRADE_WINDOW) and the VIP list (9). The
-// Create* functions build those windows before MainWindow.cpp opens them as
-// parts of the modules' screen (mods/ClientScreen.h). The skills (6) are a
-// module's.
+// TAutomapWindow: a TAutomapView, a TCompassRose and buttons) and the status
+// bars (4, TStatusWindow). The dialog column holds TSubWindows with a body
+// (TSubWindowBody): the containers (0x40 plus the container number), the trade
+// (8, TRADE_WINDOW) and the VIP list (9). The Create* functions build those
+// windows before MainWindow.cpp opens them as parts of the modules' screen
+// (mods/ClientScreen.h). The buttons that open windows (5), the skills (6) and
+// the battle list (7) are modules'.
 
 #pragma once
 
@@ -21,25 +20,11 @@
 #include "DialogWindow.h"
 #include "Map.h" // TMark
 #include "DialogElements.h"
-#include "types/FixedString.h"
 #include <memory>
 
+class TCreature;
+
 // --- The side-bar windows -------------------------------------------------------
-
-// Identifier 5: the buttons that open and close the skill, battle and VIP
-// windows (pressed while the window is open) and "Logout". Their events go to the main window (14 skills, 15
-// battle, 22 VIP, 507 logout).
-class TButtonsWindow : public TContentWindow {
-public:
-	TButtonsWindow(TWindow *Receiver);
-	void Draw(int Surface, int x, int y) override;
-	bool HelpMouseMove(int x, int y) override;
-
-	TTextToggleButton *SkillsButton;
-	TTextToggleButton *BattleButton;
-	TTextToggleButton *BuddyButton;
-	TTextButton *LogoutButton;
-};
 
 // The map of the automap window: 106x106 pixels around ViewX/ViewY/ViewZ of
 // its parent, one automap point per Zoom/2 pixels.
@@ -241,34 +226,15 @@ protected:
 	void OnClose() override; // SendCloseContainer
 };
 
-// The battle list: the opponents (Creatures.cpp) with outfit, name, health
-// bar and marks.
-class TBattleWindowBody final : public TSubWindowBody {
-public:
-	TBattleWindowBody();
-	// Its SetHighlightID(0) is the close's (OnClose).
-	~TBattleWindowBody() override { CheckClosed("TBattleWindowBody"); }
-	void Draw(int Surface, int x, int y) override;
-	void SetSize(int Width, int Height) override;
-	void Arrange() override;
-	bool LeftButtonDown(int x, int y, int Flags) override;
-	bool LeftButtonUp(int x, int y, int Flags) override;
-	bool RightButtonUp(int x, int y, int Flags) override;
-	void MouseHover(int x, int y) override;
-	bool MouseWheel(int x, int y, int Code) override;
-	bool HelpMouseMove(int x, int y) override;
-	int GetMinimumHeight() override;
-	int GetInitialHeight() override;
-	int GetContentHeight() override;
-	int GetOpponentAt(int x, int y);
+// Patella-Plus, not in the original: the left button was let go on something that stands for the creature. While an object looks
+// for its target or for someone to trade it with, that is what the click is for, and the answer is true, also when this creature
+// can't be one.
+bool ReleaseOnCreature(const TCreature &Creature);
 
-	TScrollBar *ScrollBar;
-	int NumberOfOpponents;          // at the last Draw; -1 at first
-	TFixedString<32> MouseOverText; // a shortened name in full
+// Patella-Plus: 8.60's tutorial frame, orange and one pixel wide, drawn while Interaction's blink state is on
+// (Tibia.exe 8.60 FUN_0046c4b0, FUN_004472e0, FUN_00433d50).
+void DrawTutorialFrame(int Surface, TRect Rect);
 
-protected:
-	void OnClose() override; // SetHighlightID(0)
-};
 // The parts of the trade body: the two offers (TTradeOffers), the names
 // above them (TTradeNames) and the buttons below (TTradeButtons).
 class TTradeOffers final : public TWindow {
@@ -375,13 +341,12 @@ public:
 
 // --- The creators ------------------------------------------------------------------
 
-// The inventory windows' Receiver (and TButtonsWindow's, TInventoryView's, TCombatControls'), the main window
+// The inventory windows' Receiver (and TInventoryView's, TCombatControls'), the main window
 // (MainWindow.cpp passes this): only their buttons' TCallback receiver, so a TWindow (ContentWindows.cpp then does not
 // include MainWindow.h, which would make ContentWindows and MainWindow a cycle).
 
 TContentWindow *CreateInventoryWindow(TWindow *Receiver);
 TContentWindow *CreateSmallInventoryWindow(TWindow *Receiver);
 TSubWindow *CreateContainerWindow(int Container);
-TSubWindow *CreateBattleWindow();
 TSubWindow *CreateTradeWindow();
 TSubWindow *CreateBuddylistWindow();

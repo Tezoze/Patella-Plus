@@ -556,9 +556,9 @@ void patella::TGUI::NoteKey(bool Repeat, bool IsModifier, bool IsLetter)
 		ModHoldsKey = false;
 }
 
-// Patella-Plus, not in the original: whether a mod takes the key. Only in the game and without a dialog, but the repeats of
-// a key that a mod took go nowhere else, whatever has opened or whichever modifier was let go since: Ctrl+Shift+Q would
-// become the client's Ctrl+Q.
+// Patella-Plus, not in the original: whether a mod takes the key. Only with the game's window and without a dialog, but the
+// repeats of a key that a mod took go nowhere else, whatever has opened or whichever modifier was let go since:
+// Ctrl+Shift+Q would become the client's Ctrl+Q.
 bool patella::TGUI::TakeModKey(int Key)
 {
 	const bool IsModifier = (Key & ~(KEY_SHIFT | KEY_CONTROL | KEY_ALT)) == 0;
@@ -568,14 +568,23 @@ bool patella::TGUI::TakeModKey(int Key)
 	const bool IsLetter = Code >= 'a' && Code <= 'z';
 	// Return with Ctrl makes the character of Ctrl+J, which nobody pressed.
 	const bool IsOtherKey = IsLetter && !KeyIsLetter && (Key & KEY_CONTROL) != 0;
-	if (IsOtherKey || ModalWindow != nullptr || Session().GetConnectionState() != CONNECTION_IN_GAME) {
+	if (IsOtherKey || ModalWindow != nullptr || !MainWindow->IsOfGame()) {
 		if (!KeyRepeats)
 			Mods().TakeKey(0, false); // no mod's key, but it ends the one held before
 		return false;
 	}
+	// The WASD walking's keys are nobody else's, but with Shift a mod may have one.
+	const bool Walks = MainWindow->WasdKey(Key) != 0;
+	const bool IsShifted = (Key & KEY_SHIFT) != 0;
 	if (IsLetter)
 		Key -= 'a' - 'A';
-	if (!Mods().TakeKey(Key, KeyRepeats))
+	if (Walks && !IsShifted) {
+		if (!KeyRepeats)
+			Mods().TakeKey(0, false);
+		return false;
+	}
+	// A module's key does the same with Shift, as every key of the client (CheckHotkey), unless that is bound itself.
+	if (!Mods().TakeKey(Key, KeyRepeats) && (Walks || !IsShifted || Code >= KEY_F1 || !Mods().TakeModuleKey(Key & ~KEY_SHIFT, KeyRepeats)))
 		return false;
 	ModHoldsKey = true;
 	if (!KeyRepeats && Interaction.GetActionState() == ACTIONSTATE_HELP) // as every key ends it (KeyPress)
@@ -596,6 +605,14 @@ void patella::TGUI::KeyPress(int Key)
 	KeyFlags = Key & (KEY_SHIFT | KEY_CONTROL | KEY_ALT);
 	if (Key == (KEY_ALT | KEY_F8)) {
 		ShowFPS = !ShowFPS;
+		return;
+	}
+	// Patella-Plus: a mod's page that has the keyboard gets Escape before a module's key does.
+	if ((Key & KEY_CODE_MASK) == KEY_ESCAPE && !(KeyRepeats && ModHoldsKey) && patella::PressPageKey(Key, KeyRepeats)) {
+		if (!KeyRepeats)
+			Mods().TakeKey(0, false);
+		LastMouseMove = 0;
+		Interaction.SetMouseOverText(nullptr);
 		return;
 	}
 	if (TakeModKey(Key)) {

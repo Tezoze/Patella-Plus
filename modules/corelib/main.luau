@@ -8,9 +8,34 @@ local newWindow = require("window")
 
 export type Window = newWindow.Window
 
+-- "Floating Windows" of the player's options is for these, too.
+local alone: { [any]: boolean } = {}
+options.onChange(function(name, now)
+	if name == "floatingWindows" then
+		for window in alone do
+			window:setCanFloat(now)
+		end
+	end
+end)
+
 return {
 	-- See window.luau for the options, and for what the window can do.
 	window = newWindow,
+
+	-- Shows a window that stands for one of the client's and has its name as id, on a screen without game_interface's showWindow.
+	-- That keeps no places: at least the height is kept.
+	showAlone = function(window: Window)
+		alone[window] = true
+		window:onClose(function()
+			alone[window] = nil
+		end)
+		window:onPlace(function(now)
+			client.remember(window.id :: string, { height = now.height })
+		end)
+		if not pcall(window.dock :: any, window) then
+			window:float(0, 0) -- it has no column
+		end
+	end,
 
 	-- The box of the element is a column with this name.
 	column = function(name: string, element: Element)

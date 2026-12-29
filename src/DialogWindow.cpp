@@ -44,10 +44,10 @@ TSubWindow::TSubWindow(int _Identifier, TSubWindowBody *_Body, const char *_Titl
 	TSubWindow::SetSize(Body->Width, Body->Height);
 }
 
-// The battle and VIP windows store their body's height in the preferences ("ContentWindow").
+// The VIP window stores its body's height in the preferences ("ContentWindow").
 void TSubWindow::OnClose()
 {
-	if (Identifier == BATTLE_WINDOW || Identifier == BUDDYLIST_WINDOW)
+	if (Identifier == BUDDYLIST_WINDOW)
 		Preferences().SetContentWindowSize(Identifier, Body->Height);
 	TContentWindow::OnClose();
 }

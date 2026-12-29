@@ -427,6 +427,13 @@ patella_edit(Source/Core/Elements/ElementImage.cpp 1
 "			source_url.SetURL(PatellaFileOf(this, document->GetSourceURL())); // Patella
 ")
 
+# ev.shift_key and the like as true and false: they were 1 and 0, and in Luau 0 is true.
+patella_edit(Source/Core/Context.cpp 1
+"		parameters[property_names[i]] = (int)((key_modifier_state & (1 << i)) > 0);
+"
+"		parameters[property_names[i]] = (key_modifier_state & (1 << i)) != 0; // Patella
+")
+
 # ---- Without memory ----
 
 # A copy that can't be made left the variant with the type of what it doesn't hold; its end then read whatever was there.

@@ -5,6 +5,7 @@
 
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/ElementText.h>
+#include <RmlUi/Core/ElementUtilities.h>
 #include <RmlUi/Core/EventListener.h>
 #include <RmlUi/Core/Math.h>
 #include <RmlUi/Core/PropertyDefinition.h>
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <format>
 #include <functional>
@@ -54,13 +56,27 @@ constexpr std::size_t MaxWrongs = 100;  // problems of what had waited; not take
 struct TKind {
 	std::string_view Name, Its;
 };
-constexpr std::array<TKind, 14> Kinds{{{"click", "click"}, {"rightclick", "rightclick"}, {"doubleclick", "dblclick"}, {"mousedown", "mousedown"}, {"mouseup", "mouseup"}, {"mouseover", "mouseover"},
+constexpr std::array<TKind, 15> Kinds{{{"click", "click"}, {"rightclick", "rightclick"}, {"bothclick", "bothclick"}, {"doubleclick", "dblclick"}, {"mousedown", "mousedown"}, {"mouseup", "mouseup"}, {"mouseover", "mouseover"},
 	{"mouseout", "mouseout"}, {"dragstart", "dragstart"}, {"drag", "drag"}, {"dragend", "dragend"}, {"partpress", "partpress"}, {"resize", ""}, {"move", ""}, {"change", "change"}}}; // RmlUi tells a new box to documents only
 
 std::string KindOf(const Rml::Event &Event)
 {
 	const auto Found = std::ranges::find(Kinds, std::string_view(Event.GetType()), &TKind::Its);
 	return Found != Kinds.end() ? std::string(Found->Name) : Event.GetType();
+}
+
+TModifiers HeldIn(const Rml::Event &Event)
+{
+	return {.Shift = Event.GetParameter("shift_key", false), .Alt = Event.GetParameter("alt_key", false), .Control = Event.GetParameter("ctrl_key", false)};
+}
+
+// The first of Its and all in it, in the order of the tree, that Test is true for; null: none.
+template <typename TTest> Rml::Element *FirstIn(Rml::Element &Its, const TTest &Test)
+{
+	if (Test(Its)) return &Its;
+	for (int Index = 0; Index < Its.GetNumChildren(); ++Index)
+		if (Rml::Element *const Found = FirstIn(*Its.GetChild(Index), Test)) return Found;
+	return nullptr;
 }
 
 bool IsPart(const Rml::Element &Its) { return Its.GetTagName() == "part" || Its.GetTagName() == "map"; }
@@ -131,11 +147,15 @@ public:
 	std::string Listen(TNode Node, std::string_view Kind);
 	std::string ToFront(TNode Node);
 	[[nodiscard]] TNode Find(TNode Inside, std::string_view Id);
+	[[nodiscard]] TNode Parent(TNode Node);
 	[[nodiscard]] bool IsThere(TNode Node) const { return ElementOf(Node) != nullptr; }
 	[[nodiscard]] bool HasMap() const { return !PartIsThere("map").empty(); }
 	[[nodiscard]] std::optional<TArea> Box(TNode Node) const;
 	[[nodiscard]] std::string PartAt(int x, int y, bool IsBelowGrip);
 	[[nodiscard]] std::optional<THelpArea> HelpAt(int x, int y);
+	[[nodiscard]] std::optional<TArea> HelpArea(std::string_view Which) const;
+	[[nodiscard]] std::optional<std::uint32_t> CreatureAt(int x, int y);
+	[[nodiscard]] int TextWidth(TNode Node, std::string_view Text) const;
 	[[nodiscard]] std::string Cursor() const { return CursorName; }
 	void PartPressed(int x, int y);
 	std::vector<TNodeEvent> TakeNodeEvents() { return std::exchange(Events, {}); }
@@ -290,20 +310,20 @@ TNode TScreenCore::Give(Rml::Element &Its, TNode Number)
 
 TNode TScreenCore::Find(TNode Inside, std::string_view Id)
 {
-	const auto Search = [Id](const auto &Again, Rml::Element &Its) -> Rml::Element * {
-		if (Its.GetId() == Id) return &Its;
-		for (int Index = 0; Index < Its.GetNumChildren(); ++Index)
-			if (Rml::Element *const Found = Again(Again, *Its.GetChild(Index))) return Found;
-		return nullptr;
-	};
 	Rml::Element *const First = Inside == 0 ? Document : ElementOf(Inside);
 	if (First == nullptr || Id.empty()) return 0;
 	std::vector<Rml::Element *> Places{First};
 	const auto Load = std::ranges::find(Loads, Inside, [](const auto &Its) { return Its.second; });
 	if (Load != Loads.end() && First->GetParentNode() != nullptr) Places = ElementsOf(*Files.at(Load->first), *First->GetParentNode());
 	for (Rml::Element *const Place : Places)
-		if (Rml::Element *const Found = Search(Search, *Place)) return Give(*Found);
+		if (Rml::Element *const Found = FirstIn(*Place, [Id](const Rml::Element &Its) { return Its.GetId() == Id; })) return Give(*Found);
 	return 0;
+}
+
+TNode TScreenCore::Parent(TNode Node)
+{
+	Rml::Element *const Its = ElementOf(Node), *const Outer = Its == nullptr ? nullptr : Its->GetParentNode();
+	return Outer == nullptr || Outer == Document ? 0 : Give(*Outer);
 }
 
 std::optional<TArea> TScreenCore::Box(TNode Node) const
@@ -327,6 +347,35 @@ std::optional<THelpArea> TScreenCore::HelpAt(int x, int y)
 		return Area ? std::optional(THelpArea{Its->GetAttribute<Rml::String>("help", ""), *Area}) : std::nullopt;
 	}
 	return std::nullopt;
+}
+
+std::optional<TArea> TScreenCore::HelpArea(std::string_view Which) const
+{
+	if (Document == nullptr || !Problem.empty()) return std::nullopt;
+	std::optional<TArea> Result;
+	(void)FirstIn(*Document, [&](Rml::Element &Its) {
+		if (Its.HasAttribute("help") && Its.GetAttribute<Rml::String>("help", "") == Which) Result = AreaOf(Its, Rml::BoxArea::Border);
+		if (Result) Result->Width -= static_cast<int>(Its.GetElementScroll()->GetScrollbarSize(Rml::ElementScroll::VERTICAL));
+		return Result.has_value();
+	});
+	return Result;
+}
+
+std::optional<std::uint32_t> TScreenCore::CreatureAt(int x, int y)
+{
+	const Rml::Element *Its = ElementAt(x, y);
+	while (Its != nullptr && !Its->HasAttribute("creature")) Its = Its->GetParentNode();
+	if (Its == nullptr) return std::nullopt;
+	const std::string Text = Its->GetAttribute<Rml::String>("creature", "");
+	std::uint32_t Id = 0;
+	const auto [End, Error] = std::from_chars(Text.data(), Text.data() + Text.size(), Id);
+	return Error == std::errc() && End == Text.data() + Text.size() && Id != 0 ? std::optional(Id) : std::nullopt;
+}
+
+int TScreenCore::TextWidth(TNode Node, std::string_view Its) const
+{
+	Rml::Element *const Element = ElementOf(Node);
+	return Element != nullptr && Problem.empty() ? Rml::ElementUtilities::GetStringWidth(Element, Rml::String(Its)) : 0;
 }
 
 void TScreenCore::PartPressed(int x, int y)
@@ -692,7 +741,7 @@ void TScreenCore::Answer(const TPageFile &File, const std::string &Action, Rml::
 	Answered = Event.GetId();
 	AnsweredFor = For;
 	AnsweredBy = By;
-	TNodeEvent Its{Load->second, KindOf(Event), Event.GetParameter<int>("mouse_x", 0), Event.GetParameter<int>("mouse_y", 0), {Action, {}, false, false}};
+	TNodeEvent Its{Load->second, KindOf(Event), Event.GetParameter<int>("mouse_x", 0), Event.GetParameter<int>("mouse_y", 0), {Action, {}, false, false}, HeldIn(Event)};
 	for (const Rml::Variant &Argument : Arguments) Its.Action.Arguments.push_back(FromVariant(Argument));
 	MarkPress(Its.Action, Event);
 	AddEvent(std::move(Its));
@@ -708,7 +757,7 @@ void TScreenCore::ProcessEvent(Rml::Event &Event)
 		// The mouse is still over it when it goes to another element inside; and what is dragged inside, such as a scroll bar, isn't it.
 		constexpr std::array OfOneAlone{Rml::EventId::Mouseover, Rml::EventId::Mouseout, Rml::EventId::Dragstart, Rml::EventId::Drag, Rml::EventId::Dragend};
 		if (std::ranges::contains(OfOneAlone, Id) && Event.GetTargetElement() != Event.GetCurrentElement()) return;
-		TNodeEvent Its{Node, KindOf(Event), Event.GetParameter<int>("mouse_x", 0), Event.GetParameter<int>("mouse_y", 0), {}};
+		TNodeEvent Its{Node, KindOf(Event), Event.GetParameter<int>("mouse_x", 0), Event.GetParameter<int>("mouse_y", 0), {}, HeldIn(Event)};
 		if (const auto Value = Event.GetParameters().find("value"); Id == Rml::EventId::Change && Value != Event.GetParameters().end()) Its.Action.Arguments.push_back(FromVariant(Value->second));
 		MarkPress(Its.Action, Event);
 		AddEvent(std::move(Its));
@@ -728,8 +777,8 @@ void TScreenCore::TellBoxes()
 			continue;
 		}
 		const TArea Before = std::exchange(Entry.Box, *Now);
-		if (WantsSize && (Now->Width != Before.Width || Now->Height != Before.Height)) AddEvent({Node, "resize", 0, 0, {}});
-		if (WantsPlace && (Now->x != Before.x || Now->y != Before.y)) AddEvent({Node, "move", 0, 0, {}});
+		if (WantsSize && (Now->Width != Before.Width || Now->Height != Before.Height)) AddEvent({Node, "resize", 0, 0, {}, {}});
+		if (WantsPlace && (Now->x != Before.x || Now->y != Before.y)) AddEvent({Node, "move", 0, 0, {}, {}});
 	}
 }
 
@@ -913,17 +962,21 @@ public:
 	{
 		return Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.MouseMove(x, y); });
 	}
-	bool LeftButtonDown(int x, int y) override
+	bool LeftButtonDown(int x, int y, TModifiers Held) override
 	{
-		return Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.LeftButtonDown(x, y); });
+		return Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.LeftButtonDown(x, y, Held); });
 	}
-	bool LeftButtonUp(int x, int y) override
+	bool LeftButtonUp(int x, int y, TModifiers Held) override
 	{
-		return Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.LeftButtonUp(x, y); });
+		return Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.LeftButtonUp(x, y, Held); });
 	}
-	bool RightButtonUp(int x, int y) override
+	bool RightButtonUp(int x, int y, TModifiers Held) override
 	{
-		return Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.RightButtonUp(x, y); });
+		return Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.RightButtonUp(x, y, Held); });
+	}
+	void BothButtonsUp(int x, int y) override
+	{
+		(void)Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.BothButtonsUp(x, y), true; });
 	}
 	bool MouseWheel(int x, int y, int Direction) override
 	{
@@ -994,6 +1047,10 @@ public:
 	{
 		return Look<TNode>([=](TScreenCore &Its) { return Its.Find(Inside, Id); });
 	}
+	TNode Parent(TNode Node) override
+	{
+		return Look<TNode>([=](TScreenCore &Its) { return Its.Parent(Node); });
+	}
 	bool IsThere(TNode Node) override { return Core->IsThere(Node); }
 	[[nodiscard]] bool HasMap() const override { return Core->HasMap(); }
 	std::optional<TArea> Box(TNode Node) override
@@ -1011,6 +1068,18 @@ public:
 	std::optional<THelpArea> HelpAt(int x, int y) override
 	{
 		return Look<std::optional<THelpArea>>([=](TScreenCore &Its) { return Its.HelpAt(x, y); });
+	}
+	std::optional<TArea> HelpArea(std::string_view Name) override
+	{
+		return Look<std::optional<TArea>>([=](TScreenCore &Its) { return Its.HelpArea(Name); });
+	}
+	std::optional<std::uint32_t> CreatureAt(int x, int y) override
+	{
+		return Look<std::optional<std::uint32_t>>([=](TScreenCore &Its) { return Its.CreatureAt(x, y); });
+	}
+	int TextWidth(TNode Node, std::string_view Text) override
+	{
+		return Look<int>([=](TScreenCore &Its) { return Its.TextWidth(Node, Text); });
 	}
 	std::string Cursor() override
 	{

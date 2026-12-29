@@ -97,9 +97,10 @@ public:
 	void Draw(IPainter &Painter, int x, int y, patella::platform::TEdgeRect Clip) override;
 
 	bool MouseMove(int x, int y) override;
-	bool LeftButtonDown(int x, int y) override;
-	bool LeftButtonUp(int x, int y) override;
-	bool RightButtonUp(int x, int y) override;
+	bool LeftButtonDown(int x, int y, TModifiers Held = {}) override;
+	bool LeftButtonUp(int x, int y, TModifiers Held = {}) override;
+	bool RightButtonUp(int x, int y, TModifiers Held = {}) override;
+	void BothButtonsUp(int x, int y) override;
 	bool MouseWheel(int x, int y, int Direction) override;
 	void MouseLeave() override;
 	std::string TooltipAt(int x, int y) override;
@@ -216,6 +217,10 @@ protected:
 private:
 	void Break(const std::exception &Error) noexcept;
 	void Again();
+	// Both inside of Do. The mouse goes, and with it a button that is held.
+	void EndMouse();
+	// A click that RmlUi doesn't know, to what is there now; sent as those that it knows are.
+	void SendClick(const char *Kind, int x, int y, int Button, TModifiers Held);
 
 	bool WasDrawnLate = false;
 	double NextUpdate = 0; // for what moves by itself

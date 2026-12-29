@@ -95,7 +95,9 @@ const char *const DialogIsOpen = "a dialog is open";
 const char *const NotInGame = "there is no character in the game";
 const char *const OutOfView = "this place is not in view on your floor";
 const char *const NoSuchItem = "there is no item with this number";
+const char *const NoSuchCreature = "there is no such creature in view";
 const char *const ButtonIsHeld = "a mouse button is held";
+const char *const MenuIsOpen = "another menu or dialog is open";
 const char *const TooManyLines = "[Mods] the mods write too many lines: some are left out";
 
 // ---- Reading ----
@@ -110,6 +112,8 @@ bool IsInGame()
 {
 	return ::Session().GetConnectionState() == CONNECTION_IN_GAME && PlayerCreature() != nullptr;
 }
+
+bool HasGameWindow() { return ::GUI().MainWindow != nullptr && ::GUI().MainWindow->IsOfGame(); }
 
 TPosition PlayerPosition() // the server's: not the step that it hasn't confirmed
 {
@@ -148,24 +152,21 @@ TCreatureView CreatureView(const TCreature &Creature)
 	View.HealthPercent = Creature.Health;
 	View.Position = {Creature.RealX, Creature.RealY, Creature.RealZ};
 	View.Outfit = Creature.OutfitType;
-	View.Skull = Creature.PKFlag;
 	View.Speed = Creature.Speed;
 	View.IsPlayer = patella::TCreatures::IsPlayer(Creature.CreatureID);
+	const TCreatureMarks Marks = ::PlayerState().GetMarks(Creature);
+	View.Shield = Marks.Shield;
+	View.ShieldBlinks = Marks.ShieldBlinks;
+	View.Skull = Marks.Skull;
+	View.SkullBlinks = Marks.SkullBlinks;
+	View.Emblem = Marks.Emblem;
 	return View;
 }
 
-// A creature that a mod may know: the Battle window's.
-const TCreature *FindOpponent(std::uint32_t Id)
-{
-	std::vector<const TCreature *> Opponents;
-	::Creatures().ListOpponents(Opponents);
-	const auto Found = std::ranges::find(Opponents, Id, [](const TCreature *Creature) { return Creature->CreatureID; });
-	return Found == Opponents.end() ? nullptr : *Found;
-}
-
+// A mod may know the creatures of the Battle window.
 std::optional<TCreatureView> OpponentView(std::uint32_t Id)
 {
-	const TCreature *Creature = Id == 0 ? nullptr : FindOpponent(Id);
+	const TCreature *Creature = Id == 0 ? nullptr : ::Creatures().FindOpponent(Id);
 	if (Creature == nullptr) return std::nullopt;
 	return CreatureView(*Creature);
 }
@@ -257,6 +258,11 @@ const TOption *FindOption(std::string_view Name)
 	return Found == std::end(Options) ? nullptr : Found;
 }
 
+// The main window's events, in the order of CommandWords.
+constexpr int CommandEvents[] = {EVENT_LOGOUT, EVENT_LEAVE_QUESTION, EVENT_CHARACTER_LIST, EVENT_OPTIONS, EVENT_QUESTS, EVENT_TOGGLE_FULLSCREEN, EVENT_BUG_REPORT, EVENT_HELP, EVENT_HELP_MODE, EVENT_TUTOR_HELP, EVENT_REPORT,
+	EVENT_RULE_VIOLATION, EVENT_REPORT_OFFENCE};
+static_assert(std::size(CommandEvents) == WordCount(CommandWords));
+
 class TClientGame final : public IModGame {
 public:
 	// Before each pass: what is asked for once in each game.
@@ -271,6 +277,7 @@ public:
 	}
 
 	bool InGame() override { return IsInGame(); }
+	bool HasWindow() override { return HasGameWindow(); }
 	bool Ready() override { return IsInGame() && ::PlayerState().HasStatsAndSkills(); }
 
 	// The one noted: the character list names the next character while a logout is still to be granted.
@@ -287,6 +294,7 @@ public:
 		if (Feature == "quests") return HasQuestLog(Client);
 		if (Feature == "npcTrade") return HasNpcTrade(Client);
 		if (Feature == "addons") return HasAddons(Client);
+		if (Feature == "reportOffence") return HasReportOffence(Client);
 		return Feature == "experienceBar" && HasExperienceBar(Client);
 	}
 
@@ -327,12 +335,24 @@ public:
 	std::vector<TCreatureView> Creatures() override
 	{
 		if (!IsInGame()) return {};
-		std::vector<const TCreature *> Opponents;
-		::Creatures().ListOpponents(Opponents);
+		std::vector<const TCreature *> Found;
+		::Creatures().ListOpponents(Found);
 		std::vector<TCreatureView> Views;
-		Views.reserve(Opponents.size());
-		for (const TCreature *Creature : Opponents) Views.push_back(CreatureView(*Creature));
+		Views.reserve(Found.size());
+		for (const TCreature *Creature : Found) Views.push_back(CreatureView(*Creature));
 		return Views;
+	}
+
+	// Brings the client's list up to date, as each picture of the Battle window does.
+	std::vector<std::uint32_t> Opponents() override
+	{
+		if (!IsInGame()) return {};
+		const int Number = ::Creatures().GetNumberOfOpponents();
+		std::vector<std::uint32_t> Ids;
+		Ids.reserve(static_cast<std::size_t>(Number));
+		for (int Index = 0; Index < Number; ++Index)
+			if (const TCreature *Creature = ::Creatures().GetOpponent(Index)) Ids.push_back(Creature->CreatureID);
+		return Ids;
 	}
 
 	std::vector<TContainerView> Containers() override
@@ -367,8 +387,9 @@ public:
 	}
 
 	// Asked at each press: the player may have given an F-key something since.
-	bool KeyTaken(int Code) override
+	bool KeyTaken(int Code, bool IsModule) override
 	{
+		if (IsModule && std::ranges::contains(FallbackKeys, Code, &TFallbackKey::Key)) return false;
 		if ((Code & KEY_SHIFT) == 0) { // with it the client has no keys of its own, only those without it
 			if (::GUI().HasHotkey(Code)) return true;
 			for (const char Letter : {'A', 'C', 'V', 'X'}) // the edit line's
@@ -469,7 +490,8 @@ public:
 	// As the key Escape (TMainWindow::HandleEvent).
 	std::string Stop() override
 	{
-		if (const char *Reason = Obstacle()) return Reason;
+		// As the client's Escape did: also with the game's window alone.
+		if (const char *Reason = Obstacle(); Reason != nullptr && (!HasGameWindow() || ::GUI().ModalWindow != nullptr)) return Reason;
 		::PlayerState().ClearSteps();
 		::Creatures().SetAttackID(0);
 		::Communication().SendStopAttackAndWalk();
@@ -479,17 +501,37 @@ public:
 	std::string Attack(std::uint32_t Id) override
 	{
 		if (const char *Reason = Obstacle()) return Reason;
-		if (FindOpponent(Id) == nullptr) return "there is no such creature in view";
+		if (::Creatures().FindOpponent(Id) == nullptr) return NoSuchCreature;
 		if (::Creatures().GetAttackID() == Id) return {}; // a second time would end the attack
 		::Creatures().SetAttackID(Id);
 		::Communication().SendAttack(Id);
 		return {};
 	}
 
+	// As a click on the attacked creature in the Battle window.
+	std::string StopAttack() override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		if (::Creatures().GetAttackID() == 0) return {};
+		::Creatures().SetAttackID(0);
+		::Communication().SendAttack(0);
+		return {};
+	}
+
+	// As a click with Shift in the Battle window.
+	std::string LookAt(std::uint32_t Id) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		const TCreature *Creature = ::Creatures().FindOpponent(Id);
+		if (Creature == nullptr) return NoSuchCreature;
+		::Communication().SendLook(Creature->RealX, Creature->RealY, Creature->RealZ, CREATURE, 0);
+		return {};
+	}
+
 	std::string Follow(std::uint32_t Id) override
 	{
 		if (const char *Reason = Obstacle()) return Reason;
-		if (FindOpponent(Id) == nullptr) return "there is no such creature in view";
+		if (::Creatures().FindOpponent(Id) == nullptr) return NoSuchCreature;
 		if (::Creatures().GetFollowID() == Id) return {};
 		::Creatures().SetFollowID(Id);
 		::Communication().SendFollow(Id);
@@ -564,6 +606,38 @@ public:
 		return {};
 	}
 
+	std::string Command(std::string_view Name) override
+	{
+		if (!HasGameWindow()) return NotInGame;
+		if (::GUI().ModalWindow != nullptr) return DialogIsOpen;
+		const std::optional<std::size_t> Index = WordIndex(CommandWords, Name);
+		if (!Index) return "there is no such command";
+		if (CommandEvents[*Index] == EVENT_TOGGLE_FULLSCREEN)
+			WantsFullscreen = true;
+		else
+			::GUI().MainWindow->HandleEvent(CommandEvents[*Index]);
+		return {};
+	}
+
+	bool RunOwnKey(int Code) override
+	{
+		const auto *const Its = std::ranges::find(FallbackKeys, Code, &TFallbackKey::Key);
+		if (Its == std::end(FallbackKeys)) return false;
+		if (!HasGameWindow() || ::GUI().ModalWindow != nullptr) return true; // a dialog has all keys
+		try {
+			::GUI().MainWindow->HandleEvent(Its->Event);
+		} catch (...) {
+			KeepException();
+		}
+		return true;
+	}
+
+	// Once no script runs any more: the change takes longer than a script may, and draws the window anew.
+	void ToggleFullscreen()
+	{
+		if (std::exchange(WantsFullscreen, false)) ::GUI().MainWindow->HandleEvent(EVENT_TOGGLE_FULLSCREEN);
+	}
+
 	double Milliseconds() override
 	{
 		return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -594,6 +668,18 @@ public:
 		if (IsInGame()) ::PlayerState().ResetExperienceCounter();
 	}
 
+	// It opens before the next pass. One at a time: what already waits in the queue is a dialog or a menu, too.
+	std::string CreatureMenu(std::uint32_t Id) override
+	{
+		if (!IsInGame()) return NotInGame;
+		if (::GUI().ModalWindow != nullptr || ::Interaction().PeekMessageType() != 0) return MenuIsOpen;
+		if (::Creatures().FindOpponent(Id) == nullptr) return NoSuchCreature;
+		::Interaction().AddMessage(MESSAGE_CREATURE_MENU, static_cast<std::intptr_t>(Id), 0);
+		return {};
+	}
+
+	bool BlinkState() override { return ::Interaction().GetBlinkState(); }
+
 	std::optional<std::string> CaughtException() override
 	{
 		try {
@@ -614,6 +700,7 @@ private:
 	double Second = 0; // when the count of Lines began
 	int Lines = 0;     // that were written in it
 	bool ToldOfLines = false;
+	bool WantsFullscreen = false;
 	std::optional<std::string> GameWorld; // while a character is in the game
 
 	static std::string CharacterWorld()
@@ -751,6 +838,11 @@ public:
 		}
 		Used->Update();
 		ShowScreen();
+		try {
+			Game.ToggleFullscreen();
+		} catch (...) {
+			KeepException();
+		}
 	}
 	void Settle() override
 	{
@@ -774,6 +866,7 @@ public:
 		if (Windows) Windows->Abandon();
 	}
 	bool TakeKey(int Code, bool Repeat) override { return Host && Host->TakeKey(Code, Repeat); }
+	bool TakeModuleKey(int Code, bool Repeat) override { return Host && Host->TakeModuleKey(Code, Repeat); }
 	void Talk(int Mode, const char *Speaker, int Level, int Channel, const char *Text) override
 	{
 		if (Host) Host->Talk(Mode, Speaker, Level, Channel, Text);

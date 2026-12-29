@@ -23,6 +23,12 @@ namespace patella {
 class TScreenWindow; // ScreenWindow.h
 }
 
+// Patella-Plus: the keys of the game that a module may have (game_hotkeys), and the main window's events that they are without one.
+struct TFallbackKey {
+	int Key, Event;
+};
+inline constexpr TFallbackKey FallbackKeys[] = {{KEY_CONTROL | 'L', EVENT_LOGOUT}, {KEY_CONTROL | 'Q', EVENT_LOGOUT}, {KEY_ESCAPE, EVENT_STOP}};
+
 // TRADE_WINDOW is DialogWindow.h's (ContentWindows.cpp does not include this header).
 
 class TMainWindow : public TWindow {
@@ -45,6 +51,7 @@ public:
 	void OpenTrade() const;
 	void UpdateTrade() const;
 	void CloseTrade() const;
+	[[nodiscard]] bool IsOfGame() const { return InGame; } // Patella-Plus: not the start window's
 	void OpenContentWindow(int Identifier) const;
 	void CloseContentWindow(int Identifier) const;
 	void SetConsoleActive(bool Active) const;

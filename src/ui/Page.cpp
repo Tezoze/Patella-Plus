@@ -44,6 +44,12 @@ constexpr float WheelPixels = 42, RmlWheelPixels = 80; // three lines, and RmlUi
 constexpr const char *ModelName = "m";
 constexpr std::size_t MaxTooltip = 255; // characters
 
+int KeysOf(const TModifiers &Held)
+{
+	using namespace Rml::Input;
+	return (Held.Shift ? KM_SHIFT : 0) | (Held.Alt ? KM_ALT : 0) | (Held.Control ? KM_CTRL : 0);
+}
+
 double Now()
 {
 	static const auto Start = std::chrono::steady_clock::now();
@@ -847,31 +853,44 @@ bool TRmlPage::MouseMove(int x, int y)
 	return Takes;
 }
 
-bool TRmlPage::LeftButtonUp(int x, int y)
+bool TRmlPage::LeftButtonUp(int x, int y, TModifiers Held)
 {
 	bool Takes = false;
 	Do([&] {
-		Takes = !Context->ProcessMouseMove(x, y, 0);
+		Takes = !Context->ProcessMouseMove(x, y, KeysOf(Held));
 		if (!IsHeld) return;
 		IsHeld = false;
 		Press = TPress::Fresh;
-		Takes = !Context->ProcessMouseButtonUp(0, 0);
+		Takes = !Context->ProcessMouseButtonUp(0, KeysOf(Held));
 	});
 	return Takes;
 }
 
-// RmlUi knows no click of the right button; it is an event of ours, sent as the left one's is.
-bool TRmlPage::RightButtonUp(int x, int y)
+void TRmlPage::SendClick(const char *Kind, int x, int y, int Button, TModifiers Held)
+{
+	Rml::Element *const Its = BelowGrip(Context->GetHoverElement(), x, y);
+	if (Its == nullptr) return;
+	Press = TPress::Fresh;
+	(void)Its->DispatchEvent(Kind, {{"mouse_x", Rml::Variant(x)}, {"mouse_y", Rml::Variant(y)}, {"button", Rml::Variant(Button)}, {"shift_key", Rml::Variant(Held.Shift)}, {"alt_key", Rml::Variant(Held.Alt)}, {"ctrl_key", Rml::Variant(Held.Control)}});
+}
+
+bool TRmlPage::RightButtonUp(int x, int y, TModifiers Held)
 {
 	bool Takes = false;
 	Do([&] {
-		Takes = !Context->ProcessMouseMove(x, y, 0);
-		Rml::Element *const Its = BelowGrip(Context->GetHoverElement(), x, y);
-		if (Its == nullptr) return;
-		Press = TPress::Fresh;
-		(void)Its->DispatchEvent("rightclick", {{"mouse_x", Rml::Variant(x)}, {"mouse_y", Rml::Variant(y)}, {"button", Rml::Variant(1)}});
+		Takes = !Context->ProcessMouseMove(x, y, KeysOf(Held));
+		SendClick("rightclick", x, y, 1, Held);
 	});
 	return Takes;
+}
+
+void TRmlPage::BothButtonsUp(int x, int y)
+{
+	Do([&] {
+		if (IsHeld) EndMouse();
+		(void)Context->ProcessMouseMove(x, y, 0);
+		SendClick("bothclick", x, y, 0, {});
+	});
 }
 
 bool TRmlPage::MouseWheel(int x, int y, int Direction)
@@ -894,15 +913,18 @@ bool TRmlPage::MouseWheel(int x, int y, int Direction)
 	return Takes;
 }
 
+void TRmlPage::EndMouse()
+{
+	(void)Context->ProcessMouseLeave();
+	if (!IsHeld) return;
+	IsHeld = false;
+	(void)Context->ProcessMouseButtonUp(0, 0);
+	(void)Context->ProcessMouseLeave();
+}
+
 void TRmlPage::MouseLeave()
 {
-	Do([this] {
-		(void)Context->ProcessMouseLeave();
-		if (!IsHeld) return;
-		IsHeld = false;
-		(void)Context->ProcessMouseButtonUp(0, 0);
-		(void)Context->ProcessMouseLeave();
-	});
+	Do([this] { EndMouse(); });
 }
 
 // Not with Do: it only looks, in every picture, and the picture stays as it is.
@@ -956,13 +978,13 @@ void TRmlPage::LeaveText()
 	});
 }
 
-bool TRmlPage::LeftButtonDown(int x, int y)
+bool TRmlPage::LeftButtonDown(int x, int y, TModifiers Held)
 {
 	bool Takes = false;
 	Do([&] {
-		(void)Context->ProcessMouseMove(x, y, 0);
+		(void)Context->ProcessMouseMove(x, y, KeysOf(Held));
 		Rml::Element *const Field = TextField();
-		Takes = !Context->ProcessMouseButtonDown(0, 0);
+		Takes = !Context->ProcessMouseButtonDown(0, KeysOf(Held));
 		IsHeld = true;
 		if (Field == nullptr || TextField() != nullptr) return;
 		// A button doesn't end the typing.
@@ -1000,7 +1022,7 @@ void TRmlPage::KeyPress(TPageKey Key, bool Shift, bool Control)
 void TRmlPage::MarkPress(TPageAction &Its, const Rml::Event &Event)
 {
 	const Rml::EventId Id = Event.GetId();
-	const bool IsAnswer = Id == Rml::EventId::Click || Id == Rml::EventId::Change || Id == Rml::EventId::Submit || Event.GetType() == "rightclick";
+	const bool IsAnswer = Id == Rml::EventId::Click || Id == Rml::EventId::Change || Id == Rml::EventId::Submit || Event.GetType() == "rightclick" || Event.GetType() == "bothclick";
 	Its.IsPress = IsAnswer && Press != TPress::None;
 	Its.IsSame = IsAnswer && Press == TPress::Answered;
 	if (Its.IsPress) Press = TPress::Answered;
@@ -1077,7 +1099,7 @@ bool StartPages(IPictures &Pictures)
 			Rml::Factory::RegisterElementInstancer("item", &Shared->Things);
 			Rml::Factory::RegisterElementInstancer("outfit", &Shared->Things);
 			for (const char *Tag : {"part", "map"}) Rml::Factory::RegisterElementInstancer(Tag, &PartInstancer());
-			for (const char *Event : {"rightclick", "partpress"}) (void)Rml::RegisterEventType(Event, true, true);
+			for (const char *Event : {"rightclick", "bothclick", "partpress"}) (void)Rml::RegisterEventType(Event, true, true);
 			const TOwnStyles Own;
 			Shared->OverlayRules = Rml::Factory::InstanceStyleSheetString(OverlayStyle);
 			Shared->ScreenRules = Rml::Factory::InstanceStyleSheetString(ScreenStyle);

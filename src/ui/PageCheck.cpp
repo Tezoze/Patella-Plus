@@ -18,7 +18,7 @@ namespace patella::ui {
 namespace {
 
 constexpr std::array<std::string_view, 4> Functions{"format", "round", "to_lower", "to_upper"};
-constexpr std::array<std::string_view, 42> Events{"animationend", "blur", "change", "click", "dblclick", "drag", "dragdrop", "dragend", "dragmove", "dragout", "dragover", "dragstart", "focus", "handledrag",
+constexpr std::array<std::string_view, 43> Events{"animationend", "blur", "bothclick", "change", "click", "dblclick", "drag", "dragdrop", "dragend", "dragmove", "dragout", "dragover", "dragstart", "focus", "handledrag",
 	"hide", "keydown", "keyup", "load", "mousedown", "mousemove", "mouseout", "mouseover", "mousescroll", "mouseup", "rebuild", "resize", "rightclick", "scroll", "scrollchange", "show", "submit", "tabchange", "textinput",
 	"touchcancel", "touchend", "touchmove", "touchstart", "transitionend", "unload", "rowadd", "rowremove", "rowupdate"};
 

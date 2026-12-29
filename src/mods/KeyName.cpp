@@ -27,13 +27,15 @@ bool IsLetterOrDigit(int Code)
 std::string PlainKeyText(int Code)
 {
 	if (IsLetterOrDigit(Code)) return {static_cast<char>(Code)};
+	if (Code == platform::KeyCodeEscape) return "Escape";
 	return std::format("F{}", Code - platform::KeyCodeF1 + 1);
 }
 
-// "U", "5" or "F12" in upper case, or nothing.
+// "U", "5", "F12" or "ESCAPE", or nothing.
 std::optional<int> PlainKeyCode(std::string_view Name)
 {
 	if (Name.size() == 1 && IsLetterOrDigit(Name.front())) return Name.front();
+	if (Name == "ESCAPE") return platform::KeyCodeEscape;
 	for (int Code = platform::KeyCodeF1; Code <= platform::KeyCodeF12; ++Code)
 		if (Name == PlainKeyText(Code)) return Code;
 	return std::nullopt;
@@ -68,7 +70,9 @@ std::optional<int> KeyCode(std::string_view Name, std::string &Problem)
 	if (Key == "CTRL" || Key == "SHIFT" || Key == "ALT") return Refuse("a key is missing, as in Ctrl+U");
 	const std::optional<int> Code = PlainKeyCode(Key);
 	if (!Code) return Refuse(std::format("there is no key \"{}\"", Rest));
-	if (IsLetterOrDigit(*Code)) {
+	if (*Code == platform::KeyCodeEscape) {
+		if (Flags != 0) return Refuse("Escape goes without Ctrl and Shift");
+	} else if (IsLetterOrDigit(*Code)) {
 		if ((Flags & platform::KeyFlagControl) == 0) return Refuse("letters and digits need Ctrl");
 	} else if (Flags == (platform::KeyFlagControl | platform::KeyFlagShift))
 		return Refuse("F1 to F12 go with Ctrl or Shift, not with both");
