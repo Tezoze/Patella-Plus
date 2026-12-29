@@ -5,9 +5,12 @@
 // their range or outside the game, so everything is checked before they are called. An action may end the connection and with
 // it the game (a send that fails calls LeaveGame): the send is always the last thing it does.
 
+#include "BuildConfig.h"
 #include "ClientVersion.h"
 #include "Communication.h"
 #include "ConsoleWindow.h"
+#include "ContentWindows.h"
+#include "ContextMenus.h"
 #include "Creatures.h"
 #include "GUI.h"
 #include "Inventory.h"
@@ -21,10 +24,12 @@
 #include "Talk.h"
 #include "Utils.h"
 #include "common.h"
+#include "mods/ClientScreen.h"
 #include "mods/ClientWindows.h"
 #include "mods/Host.h"
 #include "mods/ModGame.h"
 #include "mods/Mods.h"
+#include "mods/OwnModules.h"
 #include "platform/KeyInput.h"
 #include "platform/Process.h"
 #include "sysinc.h"
@@ -90,7 +95,9 @@ const char *const DialogIsOpen = "a dialog is open";
 const char *const NotInGame = "there is no character in the game";
 const char *const OutOfView = "this place is not in view on your floor";
 const char *const NoSuchItem = "there is no item with this number";
+const char *const NoSuchCreature = "there is no such creature in view";
 const char *const ButtonIsHeld = "a mouse button is held";
+const char *const MenuIsOpen = "another menu or dialog is open";
 const char *const TooManyLines = "[Mods] the mods write too many lines: some are left out";
 
 // ---- Reading ----
@@ -105,6 +112,8 @@ bool IsInGame()
 {
 	return ::Session().GetConnectionState() == CONNECTION_IN_GAME && PlayerCreature() != nullptr;
 }
+
+bool HasGameWindow() { return ::GUI().MainWindow != nullptr && ::GUI().MainWindow->IsOfGame(); }
 
 TPosition PlayerPosition() // the server's: not the step that it hasn't confirmed
 {
@@ -143,24 +152,21 @@ TCreatureView CreatureView(const TCreature &Creature)
 	View.HealthPercent = Creature.Health;
 	View.Position = {Creature.RealX, Creature.RealY, Creature.RealZ};
 	View.Outfit = Creature.OutfitType;
-	View.Skull = Creature.PKFlag;
 	View.Speed = Creature.Speed;
 	View.IsPlayer = patella::TCreatures::IsPlayer(Creature.CreatureID);
+	const TCreatureMarks Marks = ::PlayerState().GetMarks(Creature);
+	View.Shield = Marks.Shield;
+	View.ShieldBlinks = Marks.ShieldBlinks;
+	View.Skull = Marks.Skull;
+	View.SkullBlinks = Marks.SkullBlinks;
+	View.Emblem = Marks.Emblem;
 	return View;
 }
 
-// A creature that a mod may know: the Battle window's.
-const TCreature *FindOpponent(std::uint32_t Id)
-{
-	std::vector<const TCreature *> Opponents;
-	::Creatures().ListOpponents(Opponents);
-	const auto Found = std::ranges::find(Opponents, Id, [](const TCreature *Creature) { return Creature->CreatureID; });
-	return Found == Opponents.end() ? nullptr : *Found;
-}
-
+// A mod may know the creatures of the Battle window.
 std::optional<TCreatureView> OpponentView(std::uint32_t Id)
 {
-	const TCreature *Creature = Id == 0 ? nullptr : FindOpponent(Id);
+	const TCreature *Creature = Id == 0 ? nullptr : ::Creatures().FindOpponent(Id);
 	if (Creature == nullptr) return std::nullopt;
 	return CreatureView(*Creature);
 }
@@ -214,6 +220,49 @@ int ItemData(int ItemId)
 	return Place ? Place->Object.Data : 0;
 }
 
+// ---- The options for the modules ----
+
+struct TOption {
+	std::string_view Name;
+	bool IsForced;
+	bool (*Get)();
+	void (*Set)(bool Value);
+};
+
+template <int Skill>
+constexpr TOption SkillOption(std::string_view Name)
+{
+	return {Name, buildconfig::IsForced(buildconfig::OptionSkillBars), [] { return ::Preferences().GetSkillBar(Skill); }, [](bool Value) { ::Preferences().SetSkillBar(Skill, Value); }};
+}
+
+constexpr TOption Options[] = {
+	{"experienceBar", buildconfig::IsForced(buildconfig::OptionExperienceBar), [] { return ::Preferences().GetExperienceBar(); }, [](bool Value) { ::Preferences().SetExperienceBar(Value); }},
+	{"levelBar", buildconfig::IsForced(buildconfig::OptionLevelBar), [] { return ::Preferences().GetLevelBar(); }, [](bool Value) { ::Preferences().SetLevelBar(Value); }},
+	{"magicLevelBar", buildconfig::IsForced(buildconfig::OptionMagLevelBar), [] { return ::Preferences().GetMagLevelBar(); }, [](bool Value) { ::Preferences().SetMagLevelBar(Value); }},
+	{"staminaBar", buildconfig::IsForced(buildconfig::OptionStaminaBar), [] { return ::Preferences().GetStaminaBar(); }, [](bool Value) { ::Preferences().SetStaminaBar(Value); }},
+	SkillOption<0>("fistBar"),
+	SkillOption<1>("clubBar"),
+	SkillOption<2>("swordBar"),
+	SkillOption<3>("axeBar"),
+	SkillOption<4>("distanceBar"),
+	SkillOption<5>("shieldingBar"),
+	SkillOption<6>("fishingBar"),
+	{"floatingWindows", buildconfig::IsForced(buildconfig::OptionFloatingWindows), [] { return ::Preferences().GetFloatingWindows(); }, [](bool Value) { ::Preferences().SetFloatingWindows(Value); }},
+};
+static_assert(std::size(Options) == WordCount(OptionWords));
+static_assert(std::ranges::all_of(Options, [](const TOption &Its) { return WordIndex(OptionWords, Its.Name) == static_cast<std::size_t>(&Its - Options); }));
+
+const TOption *FindOption(std::string_view Name)
+{
+	const TOption *const Found = std::ranges::find(Options, Name, &TOption::Name);
+	return Found == std::end(Options) ? nullptr : Found;
+}
+
+// The main window's events, in the order of CommandWords.
+constexpr int CommandEvents[] = {EVENT_LOGOUT, EVENT_LEAVE_QUESTION, EVENT_CHARACTER_LIST, EVENT_OPTIONS, EVENT_QUESTS, EVENT_TOGGLE_FULLSCREEN, EVENT_BUG_REPORT, EVENT_HELP, EVENT_HELP_MODE, EVENT_TUTOR_HELP, EVENT_REPORT,
+	EVENT_RULE_VIOLATION, EVENT_REPORT_OFFENCE};
+static_assert(std::size(CommandEvents) == WordCount(CommandWords));
+
 class TClientGame final : public IModGame {
 public:
 	// Before each pass: what is asked for once in each game.
@@ -228,6 +277,7 @@ public:
 	}
 
 	bool InGame() override { return IsInGame(); }
+	bool HasWindow() override { return HasGameWindow(); }
 	bool Ready() override { return IsInGame() && ::PlayerState().HasStatsAndSkills(); }
 
 	// The one noted: the character list names the next character while a logout is still to be granted.
@@ -243,7 +293,9 @@ public:
 		if (Feature == "itemHotkeys") return HasObjectHotkeys(Client);
 		if (Feature == "quests") return HasQuestLog(Client);
 		if (Feature == "npcTrade") return HasNpcTrade(Client);
-		return Feature == "addons" && HasAddons(Client);
+		if (Feature == "addons") return HasAddons(Client);
+		if (Feature == "reportOffence") return HasReportOffence(Client);
+		return Feature == "experienceBar" && HasExperienceBar(Client);
 	}
 
 	TPlayerView Player() override
@@ -283,12 +335,24 @@ public:
 	std::vector<TCreatureView> Creatures() override
 	{
 		if (!IsInGame()) return {};
-		std::vector<const TCreature *> Opponents;
-		::Creatures().ListOpponents(Opponents);
+		std::vector<const TCreature *> Found;
+		::Creatures().ListOpponents(Found);
 		std::vector<TCreatureView> Views;
-		Views.reserve(Opponents.size());
-		for (const TCreature *Creature : Opponents) Views.push_back(CreatureView(*Creature));
+		Views.reserve(Found.size());
+		for (const TCreature *Creature : Found) Views.push_back(CreatureView(*Creature));
 		return Views;
+	}
+
+	// Brings the client's list up to date, as each picture of the Battle window does.
+	std::vector<std::uint32_t> Opponents() override
+	{
+		if (!IsInGame()) return {};
+		const int Number = ::Creatures().GetNumberOfOpponents();
+		std::vector<std::uint32_t> Ids;
+		Ids.reserve(static_cast<std::size_t>(Number));
+		for (int Index = 0; Index < Number; ++Index)
+			if (const TCreature *Creature = ::Creatures().GetOpponent(Index)) Ids.push_back(Creature->CreatureID);
+		return Ids;
 	}
 
 	std::vector<TContainerView> Containers() override
@@ -323,8 +387,9 @@ public:
 	}
 
 	// Asked at each press: the player may have given an F-key something since.
-	bool KeyTaken(int Code) override
+	bool KeyTaken(int Code, bool IsModule) override
 	{
+		if (IsModule && std::ranges::contains(FallbackKeys, Code, &TFallbackKey::Key)) return false;
 		if ((Code & KEY_SHIFT) == 0) { // with it the client has no keys of its own, only those without it
 			if (::GUI().HasHotkey(Code)) return true;
 			for (const char Letter : {'A', 'C', 'V', 'X'}) // the edit line's
@@ -425,7 +490,8 @@ public:
 	// As the key Escape (TMainWindow::HandleEvent).
 	std::string Stop() override
 	{
-		if (const char *Reason = Obstacle()) return Reason;
+		// As the client's Escape did: also with the game's window alone.
+		if (const char *Reason = Obstacle(); Reason != nullptr && (!HasGameWindow() || ::GUI().ModalWindow != nullptr)) return Reason;
 		::PlayerState().ClearSteps();
 		::Creatures().SetAttackID(0);
 		::Communication().SendStopAttackAndWalk();
@@ -435,17 +501,37 @@ public:
 	std::string Attack(std::uint32_t Id) override
 	{
 		if (const char *Reason = Obstacle()) return Reason;
-		if (FindOpponent(Id) == nullptr) return "there is no such creature in view";
+		if (::Creatures().FindOpponent(Id) == nullptr) return NoSuchCreature;
 		if (::Creatures().GetAttackID() == Id) return {}; // a second time would end the attack
 		::Creatures().SetAttackID(Id);
 		::Communication().SendAttack(Id);
 		return {};
 	}
 
+	// As a click on the attacked creature in the Battle window.
+	std::string StopAttack() override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		if (::Creatures().GetAttackID() == 0) return {};
+		::Creatures().SetAttackID(0);
+		::Communication().SendAttack(0);
+		return {};
+	}
+
+	// As a click with Shift in the Battle window.
+	std::string LookAt(std::uint32_t Id) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		const TCreature *Creature = ::Creatures().FindOpponent(Id);
+		if (Creature == nullptr) return NoSuchCreature;
+		::Communication().SendLook(Creature->RealX, Creature->RealY, Creature->RealZ, CREATURE, 0);
+		return {};
+	}
+
 	std::string Follow(std::uint32_t Id) override
 	{
 		if (const char *Reason = Obstacle()) return Reason;
-		if (FindOpponent(Id) == nullptr) return "there is no such creature in view";
+		if (::Creatures().FindOpponent(Id) == nullptr) return NoSuchCreature;
 		if (::Creatures().GetFollowID() == Id) return {};
 		::Creatures().SetFollowID(Id);
 		::Communication().SendFollow(Id);
@@ -520,10 +606,79 @@ public:
 		return {};
 	}
 
+	std::string Command(std::string_view Name) override
+	{
+		if (!HasGameWindow()) return NotInGame;
+		if (::GUI().ModalWindow != nullptr) return DialogIsOpen;
+		const std::optional<std::size_t> Index = WordIndex(CommandWords, Name);
+		if (!Index) return "there is no such command";
+		if (CommandEvents[*Index] == EVENT_TOGGLE_FULLSCREEN)
+			WantsFullscreen = true;
+		else
+			::GUI().MainWindow->HandleEvent(CommandEvents[*Index]);
+		return {};
+	}
+
+	bool RunOwnKey(int Code) override
+	{
+		const auto *const Its = std::ranges::find(FallbackKeys, Code, &TFallbackKey::Key);
+		if (Its == std::end(FallbackKeys)) return false;
+		if (!HasGameWindow() || ::GUI().ModalWindow != nullptr) return true; // a dialog has all keys
+		try {
+			::GUI().MainWindow->HandleEvent(Its->Event);
+		} catch (...) {
+			KeepException();
+		}
+		return true;
+	}
+
+	// Once no script runs any more: the change takes longer than a script may, and draws the window anew.
+	void ToggleFullscreen()
+	{
+		if (std::exchange(WantsFullscreen, false)) ::GUI().MainWindow->HandleEvent(EVENT_TOGGLE_FULLSCREEN);
+	}
+
 	double Milliseconds() override
 	{
 		return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 	}
+
+	bool Option(std::string_view Name) override
+	{
+		const TOption *const Its = FindOption(Name);
+		return Its != nullptr && Its->Get();
+	}
+
+	bool IsOptionForced(std::string_view Name) override
+	{
+		const TOption *const Its = FindOption(Name);
+		return Its != nullptr && Its->IsForced;
+	}
+
+	void SetOption(std::string_view Name, bool Value) override
+	{
+		const TOption *const Its = FindOption(Name);
+		if (Its == nullptr || Its->IsForced) return;
+		Its->Set(Value);
+	}
+
+	int ExperiencePerHour() override { return IsInGame() ? ::PlayerState().GetExperiencePerHour() : 0; }
+	void ResetExperiencePerHour() override
+	{
+		if (IsInGame()) ::PlayerState().ResetExperienceCounter();
+	}
+
+	// It opens before the next pass. One at a time: what already waits in the queue is a dialog or a menu, too.
+	std::string CreatureMenu(std::uint32_t Id) override
+	{
+		if (!IsInGame()) return NotInGame;
+		if (::GUI().ModalWindow != nullptr || ::Interaction().PeekMessageType() != 0) return MenuIsOpen;
+		if (::Creatures().FindOpponent(Id) == nullptr) return NoSuchCreature;
+		::Interaction().AddMessage(MESSAGE_CREATURE_MENU, static_cast<std::intptr_t>(Id), 0);
+		return {};
+	}
+
+	bool BlinkState() override { return ::Interaction().GetBlinkState(); }
 
 	std::optional<std::string> CaughtException() override
 	{
@@ -545,6 +700,7 @@ private:
 	double Second = 0; // when the count of Lines began
 	int Lines = 0;     // that were written in it
 	bool ToldOfLines = false;
+	bool WantsFullscreen = false;
 	std::optional<std::string> GameWorld; // while a character is in the game
 
 	static std::string CharacterWorld()
@@ -604,6 +760,8 @@ private:
 
 class TClientSettings final : public THostSettings {
 public:
+	explicit TClientSettings(TClientGame &InGame) : Game(InGame) {}
+
 	bool Allowed() override { return ::Preferences().GetModsAllowed(); }
 	bool Developer() override { return ::Preferences().GetModDeveloper(); }
 	std::vector<std::string> Mods() override { return ::Preferences().GetMods(); }
@@ -611,7 +769,24 @@ public:
 	void SetMods(const std::vector<std::string> &Entries) override
 	{
 		if (!::Preferences().SetMods(Entries)) throw std::runtime_error("Patella.ini can't hold this list of mods");
-		::Preferences().SavePreferences(::Talk());
+		Save();
+	}
+
+	bool OwnModulesOnly() override { return !::Preferences().GetModulesInFolder() || platform::HasArgument("--own-modules"); }
+	std::vector<std::string> ModulesOff() override { return ::Preferences().GetModulesOff(); }
+
+	void SetModulesOff(const std::vector<std::string> &Ids) override
+	{
+		if (!::Preferences().SetModulesOff(Ids)) throw std::runtime_error("Patella.ini can't hold this list of modules");
+		Save();
+	}
+
+private:
+	TClientGame &Game;
+
+	void Save()
+	{
+		if (!::Preferences().SavePreferences(::Talk())) Game.Print("[Mods] Patella.ini can't be read or written: your choice holds until the client ends", true);
 	}
 };
 
@@ -649,8 +824,7 @@ bool RunOnDeepStack(void (*Job)(void *), void *Data)
 
 // ---- The one IMods ----
 
-// The host is made where it is first needed, so that a client whose developer forbade mods has nothing of it, and never by the
-// functions that only pass something on.
+// The host is made where it is first needed, never by the functions that only pass something on.
 class TClientMods final : public IMods {
 public:
 	void Update() override
@@ -663,6 +837,16 @@ public:
 			return; // no memory: the next pass tries again
 		}
 		Used->Update();
+		ShowScreen();
+		try {
+			Game.ToggleFullscreen();
+		} catch (...) {
+			KeepException();
+		}
+	}
+	void Settle() override
+	{
+		if (Host) Host->Settle();
 	}
 	void Stop() override
 	{
@@ -671,15 +855,18 @@ public:
 	void Close() noexcept override
 	{
 		IsOver = true;
+		if (Host) Host->Close(); // the modules' screen goes before the library that draws it
 		if (Windows) Windows->End();
 	}
 	void Abandon() noexcept override
 	{
 		IsOver = true;
 		if (Host) Host->Abandon();
+		static_cast<void>(Host.release()); // NOLINT(bugprone-unused-return-value): as the windows, all of it is left
 		if (Windows) Windows->Abandon();
 	}
 	bool TakeKey(int Code, bool Repeat) override { return Host && Host->TakeKey(Code, Repeat); }
+	bool TakeModuleKey(int Code, bool Repeat) override { return Host && Host->TakeModuleKey(Code, Repeat); }
 	void Talk(int Mode, const char *Speaker, int Level, int Channel, const char *Text) override
 	{
 		if (Host) Host->Talk(Mode, Speaker, Level, Channel, Text);
@@ -710,10 +897,14 @@ public:
 	{
 		if (Host) Host->ShowWindows(Id);
 	}
+	void Restore(const std::string &Id) override
+	{
+		if (THost *Used = MakeHost()) Used->Restore(Id);
+	}
 
 private:
 	TClientGame Game;
-	TClientSettings Settings;
+	TClientSettings Settings{Game};
 	std::unique_ptr<IClientWindows> Windows;
 	std::unique_ptr<THost> Host;
 	bool IsOver = false;
@@ -722,10 +913,10 @@ private:
 	{
 		if (Host || IsOver) return Host.get();
 		try {
-			if (!Settings.Allowed()) return nullptr;
 			const std::filesystem::path Folder = platform::SystemFileSystem().SettingsFolder();
 			Windows = MakeClientWindows(Game, Folder / "mod-data");
-			Host = std::make_unique<THost>(Game, *Windows, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data"}, Settings);
+			TModuleParts Parts{OwnFiles(), [this] { return Windows->MakeScreen(); }, [this](std::string_view Text) { return Windows->SetBaseStyle(Text); }, &ClientParts()};
+			Host = std::make_unique<THost>(Game, *Windows, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data", Folder / "modules"}, Settings, std::move(Parts));
 		} catch (...) {
 			return nullptr; // no memory: the next pass tries again
 		}

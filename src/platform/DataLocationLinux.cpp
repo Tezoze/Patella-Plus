@@ -11,10 +11,13 @@
 #include "log/Log.h"
 #include "settings/Settings.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <vector>
 
 namespace patella::platform {
 
@@ -36,20 +39,18 @@ std::filesystem::path ExecutableFolder()
 	return Self.parent_path();
 }
 
-bool WantsXdg()
-{
-	for (const std::string &Argument : Arguments())
-		if (Argument == "--xdg-config")
-			return true;
-	return false;
-}
-
 const char *Environment(const char *Name)
 {
 	return std::getenv(Name); // NOLINT(concurrency-mt-unsafe): read at the start, before any thread
 }
 
 } // namespace
+
+bool HasArgument(std::string_view Word)
+{
+	const std::vector<std::string> &Words = Arguments();
+	return std::find(Words.begin(), Words.end(), Word) != Words.end();
+}
 
 void ConfigureDataFiles()
 {
@@ -61,7 +62,7 @@ void ConfigureDataFiles()
 			return; // the working folder's files, as before
 		Inputs.Executable = ExecutableFolder();
 		Inputs.DataOption = settings::DataOption(Arguments());
-		Inputs.Xdg = WantsXdg();
+		Inputs.Xdg = HasArgument("--xdg-config");
 		Inputs.XdgFolder = settings::XdgSettingsFolder(Environment("XDG_CONFIG_HOME"), Environment("HOME"));
 		Inputs.CaseInsensitive = true;
 		Chosen() = settings::ChooseLocations(Inputs);

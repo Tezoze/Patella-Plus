@@ -13,13 +13,14 @@ features are added one at a time. Patella-Plus has no automated tests, because f
 
 This repository contains **no CipSoft files**: no `Tibia.exe`, `Tibia.dat`, `Tibia.spr`, `Tibia.pic` or
 `Tibia.cfg`, no data derived from them and no game server. Nothing built from it (packages, releases) contains them
-either. To build or run the client, you need **your own copy of the Tibia 7.72 client files**. The build expects them
-in the repository root, where they are gitignored.
+either. To run the client, you need **your own copy of the Tibia 7.72 client files**. The build looks for `Tibia.exe` in
+the repository root, where these files are gitignored, and does without it.
 
 ## Building
 
 The build is CMake with Ninja, one workflow preset per platform. On Windows it needs Visual Studio 2026 with the C++
-workload, Python 3.13 on PATH, and `Tibia.exe` in the root (the resource pictures are extracted from it). The MSVC
+workload and Python 3.13 on PATH. The two cursors and the icon are extracted from the `Tibia.exe` in the root; without one
+the client gets neutral placeholder pictures, and the next build after it is put there has the real ones. The MSVC
 presets need the compiler set up (`vcvarsall.bat`); `tools/build.py` does that and runs the workflow from any shell (a
 developer prompt is not needed). It uses CMake 4.4.5 from `C:\Servers\Software\cmake`, or from the folder named by
 `PATELLA_CMAKE_DIR`; `python -I tools/build.py --install-cmake <folder>` installs that version.

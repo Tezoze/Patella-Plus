@@ -1,0 +1,91 @@
+// ScreenWindow.h (Patella-Plus, not in the original): the game's screen. The modules' page (ui/Screen.h) says where everything
+// is; the client's own windows, the parts, are the children here, placed and drawn when the page asks for it. Which parts there
+// are belongs to mods/ClientScreen.cpp.
+
+#pragma once
+
+#include "GUI.h"
+#include "ModFrames.h"
+#include "ui/Screen.h"
+
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+class TCreature;
+
+namespace patella {
+
+// The main window's only child in the game.
+class TScreenWindow final : public TWindow, public ui::IParts {
+public:
+	using TToClient = std::string (*)(std::string_view Utf8);
+	TScreenWindow(TPageBody::TToUtf8 ItsToUtf8, TToClient ItsToClient) : ToUtf8(ItsToUtf8), ToClient(ItsToClient) {}
+	~TScreenWindow() override;
+
+	// None: nothing of the game is drawn, and the mouse finds nothing. The one before must still be there.
+	void SetScreen(ui::IScreen *Its);
+	// From now on it is drawn. Until then all is black.
+	void Show() { IsReady = true; }
+
+	// Takes the part, which isn't shown before the page has a place for it. It isn't shown either where the page gives it less
+	// than the least size, or less than its GetMinimumHeight.
+	void AddPart(std::string_view Name, TComponent *Part, int LeastWidth, int LeastHeight);
+	void ExchangePart(TComponent *Old, TComponent *New, int LeastHeight); // under the same name; Old is deleted
+	void PlaceParts();                                                    // once more, where they are
+
+	// ui::IParts
+	void Place(std::string_view Name, std::optional<ui::TArea> Area) override;
+	void Draw(std::string_view Name, ui::TArea Area, platform::TEdgeRect Clip) override;
+
+	// TWindow
+	void RemoveChild(TComponent *Child) override; // tells mods/ClientScreen.cpp
+	void Draw(int Surface, int x, int y) override;
+	bool MouseMove(int x, int y) override;
+	bool LeftButtonDown(int x, int y, int Flags) override;
+	bool LeftButtonUp(int x, int y, int Flags) override;
+	bool LeftButtonDoubleClick(int x, int y, int Flags) override;
+	bool RightButtonUp(int x, int y, int Flags) override;
+	bool MouseWheel(int x, int y, int Direction) override;
+	void MouseHover(int x, int y) override;
+	bool HelpMouseMove(int x, int y) override;
+	void ReleaseCapture(TComponent *Component) override;
+	void StopDragging() override;
+
+private:
+	struct TPart {
+		std::string Name;
+		TComponent *Its;
+		int LeastWidth, LeastHeight;
+		bool IsShown = false;
+		std::optional<ui::TArea> Covered = {}; // of the map and the console: where the last picture had all of it
+	};
+
+	TPageBody::TToUtf8 ToUtf8;
+	TToClient ToClient;
+	ui::IScreen *Screen = nullptr;
+	std::optional<TPageBody> Page;                       // Screen's, for the mouse and the keyboard
+	std::vector<TPart> Parts;                            // each is a child
+	std::map<std::string, ui::TArea, std::less<>> Areas; // of all that the page places, also before there is such a part
+	std::string Tooltip;
+	bool IsReady = false;
+	bool HasHighlight = false; // this has marked a creature on the map
+
+	[[nodiscard]] bool IsSeen() const { return Screen != nullptr && IsReady; }
+	void PlacePart(TPart &Part);
+	void Blacken(int Surface, int x, int y); // before a picture
+	[[nodiscard]] TComponent *PartNamed(std::string_view Name);
+	// Each nullptr: an element of the page.
+	[[nodiscard]] TComponent *PartAt(int x, int y) { return PartNamed(Screen->PartAt(x, y)); }
+	[[nodiscard]] TComponent *PartBelowGrip(int x, int y) { return PartNamed(Screen->PartBelowGrip(x, y)); } // for the right button and the wheel
+	// That the element there stands for; nullptr: none, one that the player doesn't see (any more), or a part of the client is there.
+	[[nodiscard]] const TCreature *CreatureAt(int x, int y);
+	void Highlight(int x, int y); // the creature at the mouse; x, y: the window's place
+	bool PressPage(int x, int y, int Flags);
+	void TellPress(int x, int y);
+	static void LetGoOfMouse();
+};
+
+} // namespace patella

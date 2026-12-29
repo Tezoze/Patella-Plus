@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdarg>
+#include "ClientVersion.h"
 #include "Status.h"
 #include "Surface.h"
 #include "Utils.h"
@@ -42,79 +43,6 @@ void TSeparator::Arrange()
 		DrawingList[0] = TDrawing(SKIN_FRAME_EDGE_TOP, 0, 0, Width, Skins()[SKIN_FRAME_EDGE_TOP].height, 0, 0);
 		DrawingList[1] = TDrawing(SKIN_FRAME_EDGE_BOTTOM, 0, Skins()[SKIN_FRAME_EDGE_TOP].height, Width, Skins()[SKIN_FRAME_EDGE_BOTTOM].height, 0, 0);
 	}
-}
-
-// --- TResizer ---------------------------------------------------------------------
-
-TResizer::TResizer(TComponent *_ToResize, bool _ResizeWidth, bool _ResizeHeight, bool _Invisible)
-{
-	PATELLA_ASSERT(_ToResize!=nullptr);
-	ToResize = _ToResize;
-	Invisible = _Invisible;
-	DrawingListLength = 1;
-	DrawingList.reset(new TDrawing[1]);
-	Dragging = false;
-	StartY = 0;
-	StartX = 0;
-	ResizeWidth = _ResizeWidth;
-	ResizeHeight = _ResizeHeight;
-}
-
-void TResizer::SetSize(int Width, int Height)
-{
-	TComponent::SetSize(Width, Height);
-	Arrange();
-}
-
-void TResizer::Arrange()
-{
-	if (!Invisible)
-		DrawingList[0] = TDrawing(SKIN_RESIZER, 0, 0, Width, Height, 0, 0);
-	else
-		DrawingList[0] = TDrawing(SKIN_NONE, 0, 0, 0, 0, 0, 0);
-}
-
-// The cursor is set before the assertion.
-bool TResizer::MouseMove(int x, int y)
-{
-	Interaction().SetMouseCursor(CURSOR_SIZENS);
-	PATELLA_ASSERT(ToResize!=nullptr);
-	if (Dragging) {
-		int NewWidth = ToResize->Width;
-		if (ResizeWidth)
-			NewWidth = ToResize->Width - StartX + x;
-		int NewHeight = ToResize->Height;
-		if (ResizeHeight)
-			NewHeight = ToResize->Height - StartY + y;
-		ToResize->SetSize(NewWidth, NewHeight);
-	}
-	return true;
-}
-
-bool TResizer::LeftButtonDown(int x, int y, [[maybe_unused]] int Flags)
-{
-	PATELLA_ASSERT(ToResize!=nullptr);
-	Dragging = true;
-	SetCapture(nullptr);
-	StartX = x;
-	StartY = y;
-	return true;
-}
-
-bool TResizer::LeftButtonUp(int x, int y, [[maybe_unused]] int Flags)
-{
-	PATELLA_ASSERT(ToResize!=nullptr);
-	if (Dragging) {
-		int NewWidth = ToResize->Width;
-		if (ResizeWidth)
-			NewWidth = ToResize->Width - StartX + x;
-		int NewHeight = ToResize->Height;
-		if (ResizeHeight)
-			NewHeight = ToResize->Height - StartY + y;
-		ToResize->SetSize(NewWidth, NewHeight);
-		ReleaseCapture(nullptr);
-	}
-	return true;
 }
 
 // --- TBorder ----------------------------------------------------------------------
@@ -684,9 +612,12 @@ void TOutfitIcon::Draw(int Surface, int x, int y)
 	PATELLA_ASSERT_VALUES(GetWidth()==GetHeight(), GetWidth()-GetHeight());
 	if (Sized800 && Outfit != 0) {
 		// Patella-Plus: Tibia.exe 8.00 FUN_0045dc90: the outfit's exact size times the width over 64, its corner 16
-		// pixels short of the icon's lower right one.
-		const int DrawSize = ObjectTypes().GetOutfitExactSize(Outfit) * Size / 64;
-		const int Offset = Size - DrawSize - 16;
+		// pixels short of the icon's lower right one. 8.60's (Tibia.exe 8.60 FUN_0046ab50) is twice the exact size and 32
+		// pixels short: its sprites are 64 pixels wide, as much as STRETCH_SURFACE holds.
+		const bool Is860 = patella::HasOutfitArrows(Preferences().GetClientVersion());
+		const int ExactSize = ObjectTypes().GetOutfitExactSize(Outfit);
+		const int DrawSize = Is860 ? ExactSize * 2 : ExactSize * Size / 64;
+		const int Offset = Size - DrawSize - (Is860 ? 32 : 16);
 		Graphics().DrawOutfit(Surface, x + Offset, y + Offset, DrawSize, Outfit, Colors, Highlight, TRect(x, y, Size, Height),
 			SkinProperties().ObjectCountFont, Addons);
 		return;

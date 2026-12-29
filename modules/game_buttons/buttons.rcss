@@ -1,0 +1,12 @@
+/* The styles of all modules are of one screen: each rule here begins with .buttons, or it would be for the other windows, too. */
+.buttons { decorator: skin(background); }
+/* As large as the picture. The mouse doesn't move the row with a button. */
+.buttons button {
+	position: absolute; width: 34px; height: 20px; padding: 3px 0; overflow: hidden; drag: block;
+	decorator: skin(small-button);
+}
+.buttons button:active { decorator: skin(small-button); padding: 3px 0; }
+.buttons button.pressed, .buttons button:active:hover { decorator: skin(small-button-down); padding: 4px 0 2px 2px; }
+/* Logout has the picture of the client's usual button. */
+.buttons button.wide, .buttons button.wide:active { width: 43px; decorator: skin(button); }
+.buttons button.wide:active:hover { decorator: skin(button-down); }

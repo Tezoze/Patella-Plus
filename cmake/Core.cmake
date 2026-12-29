@@ -24,8 +24,8 @@
 #	Preferences.cpp, Status.cpp, Talk.cpp, Help.cpp, Script.cpp, sysinc.cpp, graphics.cpp, Client.cpp
 #	                      the preferences, the session and the messages, the consoles, the hints, the script and
 #	                      binary files, the error texts, the sprite and picture caches, the one TClient
-#	GUI.cpp, DialogWindow.cpp, DialogElements.cpp, Dialogs.cpp, ContentWindows.cpp, ModFrames.cpp, NpcTradeWindow.cpp,
-#	ContextMenus.cpp, ConsoleWindow.cpp, MapWindow.cpp, MainWindow.cpp, Control.cpp
+#	GUI.cpp, DialogWindow.cpp, DialogElements.cpp, Dialogs.cpp, ContentWindows.cpp, ModFrames.cpp, ScreenWindow.cpp,
+#	NpcTradeWindow.cpp, ContextMenus.cpp, ConsoleWindow.cpp, MapWindow.cpp, MainWindow.cpp, Control.cpp
 #	                      the GUI's logic, the windows and the dialogs, and the main loop's control
 #
 # The platform layer is the rest: SdlFrame.cpp (the SDL3 window and event loop), Player.cpp (the application),
@@ -40,6 +40,7 @@
 
 include("${PROJECT_SOURCE_DIR}/cmake/Warnings.cmake")
 include("${PROJECT_SOURCE_DIR}/cmake/Hardening.cmake")
+include("${PROJECT_SOURCE_DIR}/cmake/Miniz.cmake")
 
 set(patella_core_sources
 	src/vlong.cpp
@@ -57,6 +58,7 @@ list(APPEND patella_core_sources
 	src/Network.cpp
 	src/Communication.cpp
 	src/Objects.cpp
+	src/AutomapFile.cpp
 	src/Map.cpp
 	src/Creatures.cpp
 	src/Inventory.cpp)
@@ -76,6 +78,7 @@ list(APPEND patella_core_sources
 	src/Dialogs.cpp
 	src/ContentWindows.cpp
 	src/ModFrames.cpp
+	src/ScreenWindow.cpp
 	src/NpcTradeWindow.cpp
 	src/ContextMenus.cpp
 	src/ConsoleWindow.cpp
@@ -87,6 +90,7 @@ list(TRANSFORM patella_core_sources PREPEND "${PROJECT_SOURCE_DIR}/")
 add_library(patella_core STATIC ${patella_core_sources})
 target_include_directories(patella_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_compile_definitions(patella_core PUBLIC PATELLA_CORE)
+target_link_libraries(patella_core PUBLIC patella_miniz)
 patella_target_language(patella_core)
 patella_target_warnings(patella_core)
 patella_target_hardening(patella_core)

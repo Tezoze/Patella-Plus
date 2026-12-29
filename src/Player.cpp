@@ -296,7 +296,7 @@ BOOL CPlayerApp::InitInstance()
 	patella::platform::LogDataFiles();
 #if defined(PATELLA_PLACEHOLDER_RESOURCES)
 	// The build-without-Tibia.exe's neutral pictures (cmake/WindowsX64.cmake); never a release's.
-	patella::log::Warn("this build has placeholder cursors and icon, not the original's (hosted CI's build)");
+	patella::log::Warn("this build has placeholder cursors and icon, not the original's (built without Tibia.exe)");
 #endif
 	try {
 		try {

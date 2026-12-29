@@ -24,7 +24,12 @@ inline constexpr const char *TalkWords = "say whisper yell private channel npc m
 inline constexpr const char *SayWords = "say whisper yell private channel npc"; // the talk that a player can send
 inline constexpr const char *TextWords = "admin event eventStatus status info statusOnly red blue";
 inline constexpr const char *DirectionWords = "north east south west";
-inline constexpr const char *FeatureWords = "soul stamina itemHotkeys quests npcTrade addons";
+inline constexpr const char *FeatureWords = "soul stamina itemHotkeys quests npcTrade addons experienceBar reportOffence";
+// Of the client's own modules: the client's commands, the windows that a key or button opens and closes, and the player's
+// options that they show and set.
+inline constexpr const char *CommandWords = "logout askLogout characterList options quests fullscreen bugReport help helpMode tutorChannel report ruleViolation reportOffence";
+inline constexpr const char *ToggleWords = "skills battle vip";
+inline constexpr const char *OptionWords = "experienceBar levelBar magicLevelBar staminaBar fistBar clubBar swordBar axeBar distanceBar shieldingBar fishingBar floatingWindows";
 
 // The word at Index, counted from 0; empty behind the last.
 [[nodiscard]] constexpr std::string_view Word(std::string_view Words, std::size_t Index)
@@ -80,6 +85,10 @@ struct TCreatureView {
 	int Skull = 0;
 	int Speed = 0;
 	bool IsPlayer = false;
+	int Shield = 0;            // the number of its picture, 1 to 8; 0: none
+	bool ShieldBlinks = false; // from 8.60 on
+	bool SkullBlinks = false;  // the skull is about to go
+	int Emblem = 0;            // 1 to 3, from 8.60 on; 0: none
 };
 
 struct TContainerView {
@@ -128,14 +137,16 @@ public:
 
 	virtual bool InGame() = 0;                      // state 8 and the player's creature is known; false stops the mods
 	virtual bool Ready() = 0;                       // InGame, and stats and skills have arrived; the mods start
+	virtual bool HasWindow() = 0;                   // the game's window is there: from the login until the player leaves, also after an error of the server
 	virtual std::string World() = 0;                // for the storage's file name
 	virtual int Version() = 0;                      // 772
 	virtual bool Has(std::string_view Feature) = 0; // of FeatureWords
 	virtual TPlayerView Player() = 0;
 	virtual std::vector<TCreatureView> Creatures() = 0; // what the Battle window would list
+	virtual std::vector<std::uint32_t> Opponents() = 0; // the same creatures' ids in the Battle window's order
 	virtual std::vector<TContainerView> Containers() = 0;
 	virtual std::optional<std::vector<TItem>> Tile(TPosition Position) = 0;
-	virtual bool KeyTaken(int Code) = 0;                         // the client's, or an F-key with the player's hotkey
+	virtual bool KeyTaken(int Code, bool IsModule) = 0;          // the client's, or an F-key with the player's hotkey; for a module Ctrl+L, Ctrl+Q and Escape are free
 	virtual void Print(std::string_view Text, bool IsError) = 0; // a line of the "Mods" tab
 	virtual void ShowLine(std::string_view Text) = 0;            // chat.print: a line only the player sees
 	// The actions; an empty result means done, else a text saying why not.
@@ -144,11 +155,23 @@ public:
 	virtual std::string Turn(std::string_view Direction) = 0; // of DirectionWords
 	virtual std::string Stop() = 0;
 	virtual std::string Attack(std::uint32_t Id) = 0;
+	virtual std::string StopAttack() = 0;             // nothing is sent when nobody is attacked
+	virtual std::string LookAt(std::uint32_t Id) = 0; // at a creature
 	virtual std::string Follow(std::uint32_t Id) = 0;
 	virtual std::string Look(TPosition Position) = 0;
 	virtual std::string UseItem(int ItemId, std::string_view On) = 0; // On: "", "self", "target"
 	virtual std::string Crosshair(int ItemId) = 0;
 	virtual double Milliseconds() = 0;
+	// For the client's own modules.
+	virtual std::string Command(std::string_view Name) = 0; // of CommandWords; answers as an action
+	virtual bool RunOwnKey(int Code) = 0;                   // of the three keys of KeyTaken: does what the client's own does; false: it is none
+	virtual bool Option(std::string_view Name) = 0;         // of OptionWords
+	virtual bool IsOptionForced(std::string_view Name) = 0; // by who built the client: SetOption does nothing
+	virtual void SetOption(std::string_view Name, bool Value) = 0;
+	virtual int ExperiencePerHour() = 0; // 0: not known yet
+	virtual void ResetExperiencePerHour() = 0;
+	virtual std::string CreatureMenu(std::uint32_t Id) = 0; // the client's menu of a creature, at the mouse; answers as an action
+	virtual bool BlinkState() = 0;                          // whether blinking marks are shown now
 
 	// Called inside a catch block: the text of the exception being handled when it is of the client's own kinds, which are
 	// no std::exception and whose types the mods' code doesn't know. Nothing for every other: it is passed on.

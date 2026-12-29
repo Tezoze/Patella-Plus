@@ -42,31 +42,6 @@ public:
 	bool Horizontal;
 };
 
-// The resize handle of a window: dragging it changes ToResize's width
-// and/or height by the mouse movement.
-class TResizer : public TElement {
-public:
-	TResizer(TComponent *_ToResize, bool _ResizeWidth, bool _ResizeHeight, bool _Invisible);
-	void SetSize(int Width, int Height) override;
-	void Arrange() override;
-	bool MouseMove(int x, int y) override;
-	bool LeftButtonDown(int x, int y, int Flags) override;
-	bool LeftButtonUp(int x, int y, int Flags) override;
-	void ReleaseCapture(TComponent *Component) override
-	{
-		Dragging = false;
-		TElement::ReleaseCapture(Component);
-	}
-
-	TComponent *ToResize;
-	bool Dragging;
-	int StartX; // where the drag started
-	int StartY;
-	bool ResizeWidth;
-	bool ResizeHeight;
-	bool Invisible; // no skin
-};
-
 // A frame of nine skins (corners, edges and an optional background) around one
 // window.
 class TBorder : public TWindow {
@@ -377,8 +352,7 @@ public:
 	const char *Tooltip2;
 };
 
-// A text button with a state: ContentWindows.cpp's TButtonsWindow sets State
-// while it draws.
+// A text button with a state: the NPC trade window's (NpcTradeWindow.cpp).
 class TTextToggleButton : public TTextButton {
 public:
 	TTextToggleButton(int x, int y, const char *_Text, int _ButtonUp, int _ButtonDown, TCallback _Callback,

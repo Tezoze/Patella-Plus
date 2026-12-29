@@ -1,0 +1,21 @@
+<rml>
+<head>
+	<title>Skills</title>
+	<link type="text/rcss" href="skills.rcss"/>
+</head>
+<body>
+	<!-- The client counts the 10 pixels above and below the lines out of what is seen: scroll-margin, for the length of its slider. -->
+	<div class="skills" id="skills" help="skills" scroll-step="7" scroll-margin="20">
+		<div class="lines" data-style-height="height + 'px'">
+			<div class="line" data-for="line : lines" data-class-with-bar="line.hasBar" data-attr-tooltip="line.tooltip">
+				<div class="name" data-if="!line.isSeparator">{{line.name}}</div>
+				<div class="value" data-if="!line.isSeparator">{{line.value}}</div>
+				<div class="separator" data-if="line.isSeparator"/>
+				<div class="bar" data-if="line.hasBar">
+					<div class="fill" data-style-width="line.length + 'px'" data-style-background-color="line.color"/>
+				</div>
+			</div>
+		</div>
+	</div>
+</body>
+</rml>

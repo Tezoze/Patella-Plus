@@ -33,7 +33,7 @@
 		{
 			"name": "windows-x64",
 			"displayName": "windows-x64: the Windows product (MSVC x64, SDL3): the client",
-			"description": "Needs MSVC for x64 set up (vcvarsall.bat x64): python -I tools/build.py windows-x64 does it. Needs Tibia.exe in the root (or PATELLA_TIBIA_EXE) for the client's resources, and Python; PATELLA_CLIENT=OFF builds only the portable libraries; without Tibia.exe PATELLA_PLACEHOLDER_RESOURCES=ON builds the client with neutral pictures (the hosted CI's build).",
+			"description": "Needs MSVC for x64 set up (vcvarsall.bat x64): python -I tools/build.py windows-x64 does it. Needs Python. The client's pictures are those of the Tibia.exe in the root (or PATELLA_TIBIA_EXE), or neutral ones without it; PATELLA_CLIENT=OFF builds only the portable libraries.",
 			"inherits": "windows-base",
 			"architecture": {
 				"value": "x64",

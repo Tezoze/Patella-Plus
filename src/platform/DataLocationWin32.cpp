@@ -9,13 +9,16 @@
 
 #include "log/Log.h"
 #include "platform/FileSystem.h"
+#include "platform/Process.h"
 #include "settings/Settings.h"
 #include "types/Cp1252.h"
 
 #include <shellapi.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -65,6 +68,12 @@ std::vector<std::wstring> Arguments()
 		Result.emplace_back(List[i]); // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): CommandLineToArgvW's array of Count
 	::LocalFree(static_cast<HLOCAL>(List));
 	return Result;
+}
+
+bool HasArgument(std::string_view Word)
+{
+	const std::vector<std::wstring> Words = Arguments();
+	return std::find(Words.begin(), Words.end(), std::wstring(Word.begin(), Word.end())) != Words.end();
 }
 
 void ConfigureDataFiles()

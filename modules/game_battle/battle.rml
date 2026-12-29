@@ -1,0 +1,27 @@
+<rml>
+<head>
+	<title>Battle</title>
+	<link type="text/rcss" href="battle.rcss"/>
+</head>
+<body>
+	<!-- creature="...": the client itself marks the creature under the mouse on the map, and ends a crosshair or a trade on it. -->
+	<div class="battle" id="list" help="battle" scroll-step="7">
+		<div class="rows" data-style-height="height + 'px'">
+			<div class="row" data-for="row : rows" data-attr-creature="row.id" data-attr-tooltip="row.tooltip"
+				data-class-followed="row.isFollowed" data-class-attacked="row.isAttacked"
+				data-event-click="leftClick(row.id, ev.shift_key, ev.alt_key, ev.ctrl_key)"
+				data-event-rightclick="rightClick(row.id, ev.shift_key, ev.alt_key)" data-event-bothclick="bothClick(row.id)">
+				<div class="frame"/>
+				<outfit data-attr-creature="row.id"/>
+				<div data-for="mark : row.marks">
+					<div class="mark" data-class-blinks="mark.blinks" data-style-left="mark.left + 'px'" data-style-decorator="mark.picture"/>
+				</div>
+				<div class="name" data-style-left="row.left + 'px'">{{row.name}}</div>
+				<div class="bar">
+					<div class="fill" data-style-width="row.length + 'px'" data-style-background-color="row.color"/>
+				</div>
+			</div>
+		</div>
+	</div>
+</body>
+</rml>

@@ -323,6 +323,18 @@ bool TPreferences::GetHeldKeyWalking() const
 	return patella::buildconfig::Enforce(patella::buildconfig::OptionHeldKeyWalking, HeldKeyWalking);
 }
 
+// Patella-Plus, not in the original: the client's own windows can leave their column. The modules hear of it with their next turn.
+void TPreferences::SetFloatingWindows(bool Value)
+{
+	FloatingWindows = Value;
+}
+
+// Patella-Plus, not in the original.
+bool TPreferences::GetFloatingWindows() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionFloatingWindows, FloatingWindows);
+}
+
 // Patella-Plus, not in the original: W, A, S and D walk and the console's edit line takes no keys (ConsoleWindow.cpp).
 void TPreferences::SetWasdWalking(bool Value)
 {
@@ -651,6 +663,26 @@ bool TPreferences::SetMods(std::vector<std::string> Value)
 	return true;
 }
 
+// As GetModsAllowed: the developer's choice, without a key.
+bool TPreferences::GetModulesInFolder() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionModules, true);
+}
+
+const std::vector<std::string> &TPreferences::GetModulesOff() const
+{
+	static const std::vector<std::string> None;
+	return GetModulesInFolder() ? ModulesOff : None; // the page doesn't show them then
+}
+
+bool TPreferences::SetModulesOff(std::vector<std::string> Value)
+{
+	if (!patella::settings::ModsValue(Value))
+		return false;
+	ModulesOff = std::move(Value);
+	return true;
+}
+
 void TPreferences::SetMagLevelBar(bool Value)
 {
 	MagLevelBar = Value;
@@ -695,6 +727,7 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	AutoChaseOff = true;
 	DragFullStacks = false;
 	HeldKeyWalking = true;
+	FloatingWindows = true;
 	Antialiasing = false;
 	WalkFrameTime = 0;
 	ClientVersion = patella::CLIENT_VERSION_772;
@@ -723,6 +756,7 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	IgnoreCapacity = false;
 	SellEquipped = false;
 	Mods.clear(); // Patella-Plus
+	ModulesOff.clear();
 	ModDeveloper = false;
 	for (int i = 0; i < SKILLS; i++)
 		SkillBars[i] = true;
@@ -1216,6 +1250,7 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.AutoChaseOff = AutoChaseOff;
 	Values.DragFullStacks = DragFullStacks;
 	Values.HeldKeyWalking = HeldKeyWalking;
+	Values.FloatingWindows = FloatingWindows;
 	Values.Antialiasing = Antialiasing;
 	Values.WalkFrameTime = WalkFrameTime;
 	Values.ClientVersion = ClientVersion;
@@ -1265,6 +1300,7 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.IgnoreCapacity = IgnoreCapacity;
 	Values.SellEquipped = SellEquipped;
 	Values.Mods = Mods; // Patella-Plus
+	Values.ModulesOff = ModulesOff;
 	Values.ModDeveloper = ModDeveloper;
 	for (std::size_t i = 0; i < SKILLS; i++)
 		Values.SkillBars[i] = SkillBars[i];
@@ -1333,6 +1369,7 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	AutoChaseOff = Values.AutoChaseOff;
 	DragFullStacks = Values.DragFullStacks;
 	HeldKeyWalking = Values.HeldKeyWalking;
+	FloatingWindows = Values.FloatingWindows;
 	Antialiasing = Values.Antialiasing;
 	// Patella-Plus: a WalkFrameTime outside 0 to MaxWalkFrameTime is taken as the nearer end.
 	WalkFrameTime = std::clamp(Values.WalkFrameTime, 0, patella::buildconfig::MaxWalkFrameTime);
@@ -1374,6 +1411,7 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	IgnoreCapacity = Values.IgnoreCapacity;
 	SellEquipped = Values.SellEquipped;
 	Mods = Values.Mods; // Patella-Plus
+	ModulesOff = Values.ModulesOff;
 	ModDeveloper = Values.ModDeveloper;
 	for (std::size_t i = 0; i < SKILLS; i++)
 		SkillBars[i] = Values.SkillBars[i];
@@ -1401,6 +1439,7 @@ void TPreferences::ApplyFixedOptions()
 	AutoChaseOff = Enforce(OptionAutoChaseOff, AutoChaseOff);
 	DragFullStacks = Enforce(OptionDragFullStacks, DragFullStacks);
 	HeldKeyWalking = Enforce(OptionHeldKeyWalking, HeldKeyWalking);
+	FloatingWindows = Enforce(OptionFloatingWindows, FloatingWindows);
 	Antialiasing = Enforce(OptionAntialiasing, Antialiasing);
 	WalkFrameTime = Enforce(OptionWalkFrameTime, WalkFrameTime);
 	ClientVersion = Enforce(OptionClientVersion, ClientVersion);
@@ -1478,20 +1517,22 @@ void TPreferences::Init(TTalkLists &Lists)
 
 // Writes the options into Patella.ini (its other keys and lines stay), only after TPreferences::Init loaded them; a
 // failure is reported in the log.
-void TPreferences::SavePreferences(TTalkLists &Lists)
+bool TPreferences::SavePreferences(TTalkLists &Lists)
 {
 	using namespace patella::settings;
 	if (!PreferencesLoaded)
-		return;
+		return true;
 	std::optional<TSettingsFile> File = LoadForUpdate(FileSystem, FileName);
 	if (!File) {
 		patella::log::Warn("{} cannot be read: the options are not saved", FileName);
-		return;
+		return false;
 	}
 	WritePreferences(*File, GetValues(Lists));
 	WriteServerValues(*File, ServerValues); // Patella-Plus
-	if (!Save(FileSystem, FileName, *File))
-		patella::log::Warn("{} cannot be written: the options are not saved", FileName);
+	if (Save(FileSystem, FileName, *File))
+		return true;
+	patella::log::Warn("{} cannot be written: the options are not saved", FileName);
+	return false;
 }
 
 // Frees the message of the day and saves the options (Patella.ini; Tibia.cfg in the original).

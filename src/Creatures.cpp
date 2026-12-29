@@ -927,6 +927,29 @@ int patella::TPlayerState::GetPartyFlag() const
 	return Player != nullptr ? static_cast<int>(Player->PARTYFlag) : static_cast<int>(PARTY_NONE);
 }
 
+// Patella-Plus: 8.60 has shields 5-10 (7 and 8 blink), the black skull and the guild war emblem besides (Tibia.exe 8.60
+// FUN_004472e0). An unknown flag is none.
+TCreatureMarks patella::TPlayerState::GetMarks(const TCreature &Creature) const
+{
+	TCreatureMarks Marks;
+	const bool Marks860 = patella::HasCreatureMarks860(Preferences().GetClientVersion());
+	const int Flag = Creature.PARTYFlag;
+	if (In(Flag, PARTY_INVITER, PARTY_LEADER)) {
+		if (Flag != PARTY_INVITER || !IsInParty())
+			Marks.Shield = Flag;
+	} else if (Marks860 && In(Flag, 5, 10)) {
+		Marks.Shield = Flag > 8 ? Flag - 2 : Flag;
+		Marks.ShieldBlinks = Flag == 7 || Flag == 8;
+	}
+	if (In(Creature.PKFlag, PK_YELLOW, Marks860 ? PK_BLACK : PK_RED)) {
+		Marks.Skull = Creature.PKFlag;
+		Marks.SkullBlinks = Creature.SkullTime != 0 && Creature.SkullKept(patella::platform::Platform().Clock.WallSeconds());
+	}
+	if (Marks860 && In(Creature.WarEmblem, 1, 3))
+		Marks.Emblem = Creature.WarEmblem;
+	return Marks;
+}
+
 // Patella-Plus: 8.60's experience counter (Tibia.exe 8.60 FUN_0045d980): a gain goes into its minute's slot, which a
 // gain of another minute takes over.
 void patella::TPlayerState::AddExperienceGain(int Gain)
@@ -1040,6 +1063,24 @@ void patella::TCreatures::ListOpponents(std::vector<const TCreature *> &Result)
 		if (IsOpponent(&Creature))
 			Result.push_back(&Creature);
 	}
+}
+
+const TCreature *patella::TCreatures::FindOpponent(uint32 CreatureID)
+{
+	std::vector<const TCreature *> Opponents;
+	ListOpponents(Opponents);
+	for (const TCreature *Creature : Opponents) {
+		if (Creature->CreatureID == CreatureID)
+			return Creature;
+	}
+	return nullptr;
+}
+
+const TCreature *patella::TCreatures::SeenCreature(uint32 CreatureID)
+{
+	if (CreatureID == 0)
+		return nullptr;
+	return CreatureID == PlayerState.GetPlayerID() ? GetCreature(CreatureID) : FindOpponent(CreatureID);
 }
 
 // Number counts from 0 in list order.

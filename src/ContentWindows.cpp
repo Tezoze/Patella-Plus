@@ -26,6 +26,7 @@
 #include "Talk.h"
 #include "common.h"
 #include "compat/print.h"
+#include "mods/ClientScreen.h"
 #include "platform/Platform.h"
 #include "types/FixedString.h"
 #include <cstddef>
@@ -36,14 +37,6 @@
 #include <vector>
 
 namespace {
-
-// Patella-Plus: 8.60's tutorial frame, orange and one pixel wide, drawn while Interaction's blink state is on
-// (Tibia.exe 8.60 FUN_0046c4b0, FUN_004472e0, FUN_00433d50).
-void DrawTutorialFrame(int Surface, TRect Rect)
-{
-	if (Interaction().GetBlinkState())
-		GraphicsEngine().GetSurface()->DrawFrame(Surface, Rect, 1, TRGBColor(255, 160, 0));
-}
 
 // The texts of the user interface that this file shows. The numbers are their places in the original's table of
 // texts, a header every file included.
@@ -73,16 +66,6 @@ const char *TextGuildWar = "You are involved in a guild war";
 const char *TextKilledTooMany = "You have killed too many unmarked players";    // 11
 const char *TextMaximiseInventory = "Maximise inventory";                       // 20
 const char *TextMinimiseInventory = "Minimise inventory";                       // 21
-const char *TextCloseWindow = "Close this window";                              // 22
-const char *TextMaximiseOrMinimise = "Maximise or minimise window";             // 23
-const char *TextShowHigherContainer = "Show higher container";                  // 24
-const char *TextOpenSkillsWindow = "Open skills window (Ctrl+S)";               // 25
-const char *TextCloseSkillsWindow = "Close skills window (Ctrl+S)";             // 26
-const char *TextOpenBattleWindow = "Open battle window (Ctrl+B)";               // 27
-const char *TextCloseBattleWindow = "Close battle window (Ctrl+B)";             // 28
-const char *TextOpenVIPWindow = "Open VIP window (Ctrl+P)";                     // 29
-const char *TextCloseVIPWindow = "Close VIP window (Ctrl+P)";                   // 30
-const char *TextLeaveGame = "Leave the game (Ctrl+Q or Ctrl+L)";                // 31
 const char *TextCentreAroundPlayer = "Centre around player";                    // 32
 const char *TextShowHigherFloor = "Show higher floor (Alt+PageUp)";             // 33
 const char *TextShowLowerFloor = "Show lower floor (Alt+PageDown)";             // 34
@@ -103,7 +86,6 @@ const char *TextOpenQuestLog = "Open quest log";                                
 const char *TextCancelOffer = "Cancel offer";                                   // 48
 const char *TextRejectOffer = "Reject offer";                                   // 49
 const char *TextAcceptOffer = "Accept offer";                                   // 50
-const char *TextPercentToGo = "You have %d percent to go";                      // 52
 const char *TextWaitForCounterOffer = "Please wait for a\ncounteroffer";        // 56
 const char *TextWaitForPartner = "Please wait for \nyour partner to accept.";   // 57
 
@@ -122,8 +104,11 @@ TCallback NoCallback(nullptr, 0);
 
 } // namespace
 
-// TSkillsWindowBody::MouseHover formats the skill's text with this size.
-static_assert(sizeof(GUI().SkillMouseOverText) == 256, "the skill's mouse-over text");
+void DrawTutorialFrame(int Surface, TRect Rect)
+{
+	if (Interaction().GetBlinkState())
+		GraphicsEngine().GetSurface()->DrawFrame(Surface, Rect, 1, TRGBColor(255, 160, 0));
+}
 
 // --- The creators -----------------------------------------------------------------
 
@@ -169,77 +154,16 @@ TContentWindow *CreateSmallInventoryWindow(TWindow *Receiver)
 	return Window;
 }
 
-// A container's window: close (event 10) and minimize (event 9) go to the
-// window, "up" (event 3) to the body; the icon is the container object,
-// the title its name. The window gets the body's initial height before
-// MainWindow.cpp adds it to the column.
 TSubWindow *CreateContainerWindow(int Container)
 {
-	TContainerWindowBody *Body = new TContainerWindowBody(Container);
-	TSubWindow *Window = new TSubWindow(Container + CONTAINER_WINDOW, Body, true, false);
-	TSkinButton *CloseButton = new TSkinButton(0, 0, SKIN_CLOSE_BUTTON_UP, SKIN_CLOSE_BUTTON_DOWN, TCallback(Window, EVENT_WINDOW_CLOSE), TextCloseWindow, false);
-	TSkinButton *MinimizeButton = new TSkinButton(0, 0, SKIN_MINIMISE_BUTTON_UP, SKIN_MINIMISE_BUTTON_DOWN, TCallback(Window, EVENT_WINDOW_MINIMISE), TextMaximiseOrMinimise, false);
-	TSkinButton *UpButton = new TSkinButton(0, 0, SKIN_HIGHER_CONTAINER_BUTTON_UP, SKIN_HIGHER_CONTAINER_BUTTON_DOWN, TCallback(Body, EVENT_CONTAINER_UP), TextShowHigherContainer, false);
-	TObjectIcon *Icon = new TObjectIcon(Inventory().GetContainerObject(Container), &SkinProperties().SubWindow.IconHighlight, false);
-	TLabel *Title = new TLabel(SkinProperties().SubWindow.TitleFont, Inventory().GetContainerName(Container));
-	Window->SetSize(SkinProperties().SideBarWidth, TSubWindow::GetFrameHeight() + Body->GetInitialHeight());
-	Window->SetCloseButton(CloseButton);
-	Window->SetMinimizeButton(MinimizeButton);
-	Window->SetUpButton(UpButton);
-	Window->SetIcon(Icon);
-	Window->SetTitle(Title);
-	Window->Arrange();
-	return Window;
-}
-
-TSubWindow *CreateSkillsWindow()
-{
-	TSkillsWindowBody *Body = new TSkillsWindowBody;
-	TSubWindow *Window = new TSubWindow(SKILLS_WINDOW, Body, true, false);
-	TSkinButton *CloseButton = new TSkinButton(0, 0, SKIN_CLOSE_BUTTON_UP, SKIN_CLOSE_BUTTON_DOWN, TCallback(Window, EVENT_WINDOW_CLOSE), TextCloseWindow, false);
-	TSkinButton *MinimizeButton = new TSkinButton(0, 0, SKIN_MINIMISE_BUTTON_UP, SKIN_MINIMISE_BUTTON_DOWN, TCallback(Window, EVENT_WINDOW_MINIMISE), TextMaximiseOrMinimise, false);
-	TLabel *Title = new TLabel(SkinProperties().SubWindow.TitleFont, "Skills");
-	TSkinIcon *Icon = new TSkinIcon(SKIN_SKILLS_ICON);
-	Window->SetSize(SkinProperties().SideBarWidth, TSubWindow::GetFrameHeight() + Body->GetInitialHeight());
-	Window->SetCloseButton(CloseButton);
-	Window->SetMinimizeButton(MinimizeButton);
-	Window->SetIcon(Icon);
-	Window->SetTitle(Title);
-	Window->Arrange();
-	return Window;
-}
-
-TSubWindow *CreateBattleWindow()
-{
-	TBattleWindowBody *Body = new TBattleWindowBody;
-	TSubWindow *Window = new TSubWindow(BATTLE_WINDOW, Body, true, false);
-	TSkinButton *CloseButton = new TSkinButton(0, 0, SKIN_CLOSE_BUTTON_UP, SKIN_CLOSE_BUTTON_DOWN, TCallback(Window, EVENT_WINDOW_CLOSE), TextCloseWindow, false);
-	TSkinButton *MinimizeButton = new TSkinButton(0, 0, SKIN_MINIMISE_BUTTON_UP, SKIN_MINIMISE_BUTTON_DOWN, TCallback(Window, EVENT_WINDOW_MINIMISE), TextMaximiseOrMinimise, false);
-	TLabel *Title = new TLabel(SkinProperties().SubWindow.TitleFont, "Battle");
-	TSkinIcon *Icon = new TSkinIcon(SKIN_BATTLE_ICON);
-	Window->SetSize(SkinProperties().SideBarWidth, TSubWindow::GetFrameHeight() + Body->GetInitialHeight());
-	Window->SetCloseButton(CloseButton);
-	Window->SetMinimizeButton(MinimizeButton);
-	Window->SetIcon(Icon);
-	Window->SetTitle(Title);
-	Window->Arrange();
-	return Window;
+	return new TSubWindow(Container + CONTAINER_WINDOW, new TContainerWindowBody(Container));
 }
 
 // The cancel button closes the window (event 10).
 TSubWindow *CreateTradeWindow()
 {
 	TTradeWindowBody *Body = new TTradeWindowBody;
-	TSubWindow *Window = new TSubWindow(TRADE_WINDOW, Body, true, false);
-	TSkinButton *CloseButton = new TSkinButton(0, 0, SKIN_CLOSE_BUTTON_UP, SKIN_CLOSE_BUTTON_DOWN, TCallback(Window, EVENT_WINDOW_CLOSE), TextCloseWindow, false);
-	TSkinButton *MinimizeButton = new TSkinButton(0, 0, SKIN_MINIMISE_BUTTON_UP, SKIN_MINIMISE_BUTTON_DOWN, TCallback(Window, EVENT_WINDOW_MINIMISE), TextMaximiseOrMinimise, false);
-	TLabel *Title = new TLabel(SkinProperties().SubWindow.TitleFont, "Trade");
-	TSkinIcon *Icon = new TSkinIcon(SKIN_TRADE_ICON);
-	Window->SetSize(SkinProperties().SideBarWidth, TSubWindow::GetFrameHeight() + Body->GetInitialHeight());
-	Window->SetCloseButton(CloseButton);
-	Window->SetMinimizeButton(MinimizeButton);
-	Window->SetIcon(Icon);
-	Window->SetTitle(Title);
+	TSubWindow *Window = new TSubWindow(TRADE_WINDOW, Body, "Trade");
 	Body->Buttons->Callback = TCallback(Window, EVENT_WINDOW_CLOSE);
 	Body->Buttons->SetCancelButton(true);
 	Window->Arrange();
@@ -248,57 +172,7 @@ TSubWindow *CreateTradeWindow()
 
 TSubWindow *CreateBuddylistWindow()
 {
-	TBuddylistWindowBody *Body = new TBuddylistWindowBody;
-	TSubWindow *Window = new TSubWindow(BUDDYLIST_WINDOW, Body, true, false);
-	TSkinButton *CloseButton = new TSkinButton(0, 0, SKIN_CLOSE_BUTTON_UP, SKIN_CLOSE_BUTTON_DOWN, TCallback(Window, EVENT_WINDOW_CLOSE), TextCloseWindow, false);
-	TSkinButton *MinimizeButton = new TSkinButton(0, 0, SKIN_MINIMISE_BUTTON_UP, SKIN_MINIMISE_BUTTON_DOWN, TCallback(Window, EVENT_WINDOW_MINIMISE), TextMaximiseOrMinimise, false);
-	TLabel *Title = new TLabel(SkinProperties().SubWindow.TitleFont, "VIP");
-	TSkinIcon *Icon = new TSkinIcon(SKIN_VIP_ICON);
-	Window->SetSize(SkinProperties().SideBarWidth, TSubWindow::GetFrameHeight() + Body->GetInitialHeight());
-	Window->SetCloseButton(CloseButton);
-	Window->SetMinimizeButton(MinimizeButton);
-	Window->SetIcon(Icon);
-	Window->SetTitle(Title);
-	Window->Arrange();
-	return Window;
-}
-
-// --- TButtonsWindow ---------------------------------------------------------------
-
-TButtonsWindow::TButtonsWindow(TDialogWindow *_CheckObject, TWindow *Receiver)
-	: TContentWindow(BUTTONS_WINDOW, true)
-{
-	PATELLA_ASSERT(_CheckObject!=nullptr);
-	CheckObject = _CheckObject;
-	SetSize(SkinProperties().SideBarWidth, SkinProperties().ButtonsWindowHeight);
-	SkillsButton = new TTextToggleButton(SkinProperties().ButtonsWindowSkillsAndBattle.x, SkinProperties().ButtonsWindowSkillsAndBattle.y, "Skills", SKIN_SMALL_BUTTON_UP, SKIN_SMALL_BUTTON_DOWN,
-		TCallback(Receiver, EVENT_TOGGLE_SKILLS), TextOpenSkillsWindow, TextCloseSkillsWindow, false);
-	InsertChild(SkillsButton);
-	BattleButton = new TTextToggleButton(SkinProperties().ButtonsWindowSkillsAndBattle.width, SkinProperties().ButtonsWindowSkillsAndBattle.height, "Battle", SKIN_SMALL_BUTTON_UP,
-		SKIN_SMALL_BUTTON_DOWN, TCallback(Receiver, EVENT_TOGGLE_BATTLE), TextOpenBattleWindow, TextCloseBattleWindow, false);
-	InsertChild(BattleButton);
-	BuddyButton = new TTextToggleButton(SkinProperties().ButtonsWindowBuddyAndLogout.x, SkinProperties().ButtonsWindowBuddyAndLogout.y, "VIP", SKIN_SMALL_BUTTON_UP, SKIN_SMALL_BUTTON_DOWN,
-		TCallback(Receiver, EVENT_TOGGLE_VIP), TextOpenVIPWindow, TextCloseVIPWindow, false);
-	InsertChild(BuddyButton);
-	LogoutButton = new TTextButton(SkinProperties().ButtonsWindowBuddyAndLogout.width, SkinProperties().ButtonsWindowBuddyAndLogout.height, "Logout",
-		TCallback(Receiver, EVENT_LEAVE_QUESTION), TextLeaveGame);
-	InsertChild(LogoutButton);
-}
-
-// A button shows as pressed while its window is open.
-void TButtonsWindow::Draw(int Surface, int x, int y)
-{
-	SkillsButton->State = CheckObject->HasContentWindow(SKILLS_WINDOW);
-	BattleButton->State = CheckObject->HasContentWindow(BATTLE_WINDOW);
-	BuddyButton->State = CheckObject->HasContentWindow(BUDDYLIST_WINDOW);
-	TContentWindow::Draw(Surface, x, y);
-}
-
-bool TButtonsWindow::HelpMouseMove([[maybe_unused]] int x, [[maybe_unused]] int y)
-{
-	Help().SetHandle(HELP_CONTROL_BUTTONS);
-	Help().SetSize(Width, Height);
-	return true;
+	return new TSubWindow(BUDDYLIST_WINDOW, new TBuddylistWindowBody, "VIP");
 }
 
 // --- TAutomapWindow ---------------------------------------------------------------
@@ -1670,51 +1544,48 @@ void TContainerWindowBody::Draw(int Surface, int x, int y)
 {
 	if (ObjectCount != Inventory().GetContainerObjectCount(Container))
 		Arrange();
-	if (!IsMinimized()) {
-		if (!Minimized)
-			TWindow::Draw(Surface, x, y);
-		const int ScrollY = ScrollBar->Range->Value;
-		const int Bottom = Height - 1;
-		PATELLA_ASSERT_VALUES(x>=0, x);
-		PATELLA_ASSERT_VALUES(y>=0, y);
-		DrawSkin(Surface, x, y, Width - ScrollBar->Width, Height, SKIN_BACKGROUND, 0, ScrollY % Skins()[SKIN_BACKGROUND].height);
-		if (Inventory().IsContainerOpen(Container)) {
-			for (int i = 0; i < Capacity; i++) {
-				const int SlotX = i % SkinProperties().ContainerSlotsPerRow * SkinProperties().ContainerColumnWidth;
-				const int SlotY = i / SkinProperties().ContainerSlotsPerRow * SkinProperties().ContainerRowHeight - ScrollY;
-				int Top = SlotY + SkinProperties().ContainerFirstSlot.y;
-				int ClipHeight = SkinProperties().ContainerSlotSizeAndObject.y;
-				if (Top + ClipHeight > 0 && Top <= Bottom) {
-					if (Top < 0) {
-						ClipHeight = Top + ClipHeight;
-						Top = 0;
-					}
-					if (ClipHeight + Top > Bottom)
-						ClipHeight = Bottom - Top + 1;
-					const int ScreenX = SkinProperties().ContainerFirstSlot.x + SlotX + x;
-					const int ScreenY = Top + y;
-					const int SlotWidth = SkinProperties().ContainerSlotSizeAndObject.x;
-					Graphics().DrawPicturePart(Surface, ScreenX, ScreenY, 4, Skins()[SKIN_CONTAINER_SLOT].x, Skins()[SKIN_CONTAINER_SLOT].y, SlotWidth, ClipHeight);
-					// Patella-Plus: 8.60's blinking highlight under the objects after a tutorial hint (Tibia.exe 8.60
-					// FUN_004349e0), one pixel inside the slot. Unlike 8.60, cut where the slot is.
-					if (i < ObjectCount && ClipHeight > 1 && Help().IsContainersHighlighted() && Interaction().GetBlinkState())
-						Graphics().DrawPicturePart(Surface, ScreenX + 1, ScreenY + 1, 4, Skins()[SKIN_SLOT_HIGHLIGHT].x,
-							Skins()[SKIN_SLOT_HIGHLIGHT].y, Skins()[SKIN_SLOT_HIGHLIGHT].width,
-							(std::min)(Skins()[SKIN_SLOT_HIGHLIGHT].height, ClipHeight - 1));
-					if (i < ObjectCount)
-						Graphics().DrawObject(Surface, SkinProperties().ContainerSlotSizeAndObject.width + SlotX + x,
-							SkinProperties().ContainerSlotSizeAndObject.height + SlotY + y, 32, Inventory().GetContainerContent(Container, i),
-							TRGBColor(0, 0, 0), TRect(ScreenX, ScreenY, SlotWidth, ClipHeight), SkinProperties().ObjectCountFont,
-							false);
-					if (Interaction().GetActionState() == ACTIONSTATE_DRAGGING
-						&& In(Interaction().GetMouseX(), ScreenX, ScreenX + SlotWidth - 1)
-						&& In(Interaction().GetMouseY(), ScreenY, ScreenY + ClipHeight - 1))
-						GraphicsEngine().GetSurface()->DrawFrameClipped(Surface,
-							TRect(SkinProperties().ContainerFirstSlot.x + SlotX + x,
-								SlotY + SkinProperties().ContainerFirstSlot.y + y, 34, 34),
-							1, TRGBColor(255, 255, 255),
-							TRect(ScreenX, ScreenY, SlotWidth, ClipHeight));
+	TWindow::Draw(Surface, x, y);
+	const int ScrollY = ScrollBar->Range->Value;
+	const int Bottom = Height - 1;
+	PATELLA_ASSERT_VALUES(x>=0, x);
+	PATELLA_ASSERT_VALUES(y>=0, y);
+	DrawSkin(Surface, x, y, Width - ScrollBar->Width, Height, SKIN_BACKGROUND, 0, ScrollY % Skins()[SKIN_BACKGROUND].height);
+	if (Inventory().IsContainerOpen(Container)) {
+		for (int i = 0; i < Capacity; i++) {
+			const int SlotX = i % SkinProperties().ContainerSlotsPerRow * SkinProperties().ContainerColumnWidth;
+			const int SlotY = i / SkinProperties().ContainerSlotsPerRow * SkinProperties().ContainerRowHeight - ScrollY;
+			int Top = SlotY + SkinProperties().ContainerFirstSlot.y;
+			int ClipHeight = SkinProperties().ContainerSlotSizeAndObject.y;
+			if (Top + ClipHeight > 0 && Top <= Bottom) {
+				if (Top < 0) {
+					ClipHeight = Top + ClipHeight;
+					Top = 0;
 				}
+				if (ClipHeight + Top > Bottom)
+					ClipHeight = Bottom - Top + 1;
+				const int ScreenX = SkinProperties().ContainerFirstSlot.x + SlotX + x;
+				const int ScreenY = Top + y;
+				const int SlotWidth = SkinProperties().ContainerSlotSizeAndObject.x;
+				Graphics().DrawPicturePart(Surface, ScreenX, ScreenY, 4, Skins()[SKIN_CONTAINER_SLOT].x, Skins()[SKIN_CONTAINER_SLOT].y, SlotWidth, ClipHeight);
+				// Patella-Plus: 8.60's blinking highlight under the objects after a tutorial hint (Tibia.exe 8.60
+				// FUN_004349e0), one pixel inside the slot. Unlike 8.60, cut where the slot is.
+				if (i < ObjectCount && ClipHeight > 1 && Help().IsContainersHighlighted() && Interaction().GetBlinkState())
+					Graphics().DrawPicturePart(Surface, ScreenX + 1, ScreenY + 1, 4, Skins()[SKIN_SLOT_HIGHLIGHT].x,
+						Skins()[SKIN_SLOT_HIGHLIGHT].y, Skins()[SKIN_SLOT_HIGHLIGHT].width,
+						(std::min)(Skins()[SKIN_SLOT_HIGHLIGHT].height, ClipHeight - 1));
+				if (i < ObjectCount)
+					Graphics().DrawObject(Surface, SkinProperties().ContainerSlotSizeAndObject.width + SlotX + x,
+						SkinProperties().ContainerSlotSizeAndObject.height + SlotY + y, 32, Inventory().GetContainerContent(Container, i),
+						TRGBColor(0, 0, 0), TRect(ScreenX, ScreenY, SlotWidth, ClipHeight), SkinProperties().ObjectCountFont,
+						false);
+				if (Interaction().GetActionState() == ACTIONSTATE_DRAGGING
+					&& In(Interaction().GetMouseX(), ScreenX, ScreenX + SlotWidth - 1)
+					&& In(Interaction().GetMouseY(), ScreenY, ScreenY + ClipHeight - 1))
+					GraphicsEngine().GetSurface()->DrawFrameClipped(Surface,
+						TRect(SkinProperties().ContainerFirstSlot.x + SlotX + x,
+							SlotY + SkinProperties().ContainerFirstSlot.y + y, 34, 34),
+						1, TRGBColor(255, 255, 255),
+						TRect(ScreenX, ScreenY, SlotWidth, ClipHeight));
 			}
 		}
 	}
@@ -1745,8 +1616,8 @@ int TContainerWindowBody::GetMaximumHeight()
 	return GetContentHeight();
 }
 
-// The counts of the container, the scroll range and, in a window, the
-// icon and title again.
+// The counts of the container, the scroll range and, in a window, what the
+// title shows again.
 void TContainerWindowBody::Arrange()
 {
 	ObjectCount = Inventory().GetContainerObjectCount(Container);
@@ -1757,10 +1628,8 @@ void TContainerWindowBody::Arrange()
 	ScrollBar->Range->SetRange(0, ContentHeight - Height, ScrollBar->Range->Value, Height);
 	TSubWindow *Window = static_cast<TSubWindow *>(GetParent());
 	if (Window != nullptr) {
-		TObjectIcon *Icon = new TObjectIcon(Inventory().GetContainerObject(Container), &SkinProperties().SubWindow.IconHighlight, false);
-		TLabel *Title = new TLabel(SkinProperties().SubWindow.TitleFont, Inventory().GetContainerName(Container));
-		Window->SetIcon(Icon);
-		Window->SetTitle(Title);
+		Window->IconType = Inventory().GetContainerObject(Container).Type;
+		Window->Title = Inventory().GetContainerName(Container);
 	}
 }
 
@@ -1930,48 +1799,7 @@ int TContainerWindowBody::GetSlotAt(int x, int y, bool Occupied) const
 // Also called by TSubWindow::Arrange for the windows of containers.
 void TContainerWindowBody::UpdateUpButton()
 {
-	TSubWindow *Window = static_cast<TSubWindow *>(GetParent());
-	if (Inventory().HasContainerParent(Container)) {
-		HasParent = true;
-		if (Window != nullptr)
-			Window->ShowUpButton();
-	} else {
-		HasParent = false;
-		if (Window != nullptr)
-			Window->HideUpButton();
-	}
-}
-
-// --- TSkillsWindowBody ------------------------------------------------------------
-
-// The scroll bar moves by half a line.
-TSkillsWindowBody::TSkillsWindowBody()
-{
-	ContextMenu = nullptr;
-	ScrollBar = new TScrollBar(TRect(0, 0, SkinProperties().ScrollBarMinimumWidth, SkinProperties().ScrollBarMinimumHeight), 0, 0, 0, 0,
-		Graphics().GetFontLineHeight(SkinProperties().SkillsFont.FontNumber) / 2);
-	InsertChild(ScrollBar);
-	Lines = 15;
-	Arrange();
-}
-
-// An open skill menu forgets the window.
-TSkillsWindowBody::~TSkillsWindowBody()
-{
-	if (ContextMenu != nullptr)
-		ContextMenu->SkillsWindow = nullptr;
-}
-
-// TSkillContextMenu's stores into the window and its call of the window's Arrange (ContextMenus.h), here where the
-// class is complete.
-void SetSkillsWindowMenu(TSkillsWindowBody *Window, TSkillContextMenu *Menu) noexcept
-{
-	Window->ContextMenu = Menu;
-}
-
-void ArrangeSkillsWindow(TSkillsWindowBody *Window)
-{
-	Window->Arrange();
+	HasParent = Inventory().HasContainerParent(Container);
 }
 
 // TSubWindow::Arrange's call for a container's window (DialogWindow.h).
@@ -1980,730 +1808,33 @@ void UpdateContainerUpButton(TSubWindowBody *Body)
 	(static_cast<TContainerWindowBody *>(Body))->UpdateUpButton();
 }
 
-// One line per skill: the name on the left, the value on the right; a bar of the progress below
-// it when the skill's bar is on (SkillsFirstBarsColor for the first seven lines, then
-// SkillsOtherBarsColor); line 8 is a separator. Odd, kept: a line with a bar is 10 pixels taller
-// here, but 9 in MouseHover and GetContentHeight.
-void TSkillsWindowBody::Draw(int Surface, int x, int y)
+// Action state 7 uses the use object on a monster (not on players), 8
+// offers a trade to a player.
+bool ReleaseOnCreature(const TCreature &Creature)
 {
-	Lines = NumberOfLines();
-	if (!IsMinimized()) {
-		const int ScrollY = ScrollBar->Range->Value;
-		const int Bottom = Height - 1;
-		PATELLA_ASSERT_VALUES(x>=0, x);
-		PATELLA_ASSERT_VALUES(y>=0, y);
-		DrawSkin(Surface, x, y, Width - ScrollBar->Width, Height, SKIN_BACKGROUND, 0, ScrollY % Skins()[SKIN_BACKGROUND].height);
-		if (!Minimized)
-			TWindow::Draw(Surface, x, y);
-		const int LineHeight = Graphics().GetFontLineHeight(SkinProperties().SkillsFont.FontNumber);
-		int LineY = -ScrollY;
-		const int TextWidth = Width - SkinProperties().SkillsHorizontalMargin * 2 - ScrollBar->Width;
-		int Progress = -1;
-		const int Margin = SkinProperties().SkillsHorizontalMargin;
-		for (int i = 0; i < Lines; i++) {
-			TFixedString<100> Text;
-			int Value;
-			const bool HasValue = GetLine(i + 1, Text, Value, Progress);
-			int ItemHeight = LineHeight;
-			if (Progress != -1)
-				ItemHeight = LineHeight + 10;
-			int Top = LineY + SkinProperties().SkillsVerticalMargin;
-			int ClipHeight = ItemHeight;
-			if (Top + ItemHeight > 0) {
-				if (Top > Bottom)
-					return;
-				if (Top < 0) {
-					ClipHeight = Top + ItemHeight;
-					Top = 0;
-				}
-				if (ClipHeight + Top > Bottom)
-					ClipHeight = Bottom - Top + 1;
-				const int ClipX = SkinProperties().SkillsHorizontalMargin + x;
-				const int ClipY = Top + y;
-				const int LineMiddle = Graphics().GetFontHeight(SkinProperties().SkillsFont.FontNumber) / 2 + SkinProperties().SkillsVerticalMargin - 1 + LineY;
-				if (!HasValue) {
-					if (LineMiddle >= 0 && LineMiddle <= Bottom)
-						GraphicsEngine().GetSurface()->DrawHorizontalLine(Surface, ClipX, LineMiddle + y, TextWidth,
-							SkinProperties().SkillsFont.Color);
-				} else {
-					TFixedString<20> Number;
-					if (IsStaminaLine(i + 1))
-						Number.Format("{}:{:02}", Value / 60, Value % 60); // Patella-Plus: 8.00's stamina, h:mm
-					else
-						FormatNumber(Value, Number.Chars);
-					Graphics().PrintTextClipped(Surface, SkinProperties().SkillsHorizontalMargin + x, SkinProperties().SkillsVerticalMargin + LineY + y,
-						SkinProperties().SkillsFont.FontNumber, SkinProperties().SkillsFont.Color, Text, 0,
-						TRect(ClipX, ClipY, TextWidth, ClipHeight));
-					Graphics().PrintTextClipped(Surface, SkinProperties().SkillsHorizontalMargin + TextWidth - 1 + x, SkinProperties().SkillsVerticalMargin + LineY + y,
-						SkinProperties().SkillsFont.FontNumber, SkinProperties().SkillsFont.Color, Number, 2,
-						TRect(ClipX, ClipY, TextWidth, ClipHeight));
-					if (Progress != -1) {
-						const int BarHeight = 5;
-						GraphicsEngine().GetSurface()->DrawFrameClipped(Surface,
-							TRect(Margin + x, LineHeight + 8 + LineY + y, TextWidth,
-								BarHeight),
-							1, TRGBColor(0), TRect(ClipX, ClipY, TextWidth, ClipHeight));
-						GraphicsEngine().GetSurface()->FillRectangleClipped(Surface,
-							TRect(Margin + x + 1, LineHeight + 8 + LineY + y + 1,
-								(TextWidth - 2) * Progress / 100, BarHeight - 2),
-							BarColor(i + 1, Progress),
-							TRect(ClipX, ClipY, TextWidth, ClipHeight));
-					}
-				}
-			}
-			LineY += ItemHeight;
-		}
-	}
-}
-
-bool TSkillsWindowBody::MouseWheel(int x, int y, int Code)
-{
-	if (!TWindow::MouseWheel(x, y, Code) && (Code == 1 || Code == 2))
-		return ScrollBar->MouseWheel(x, y, Code);
-	return true;
-}
-
-bool TSkillsWindowBody::HelpMouseMove([[maybe_unused]] int x, [[maybe_unused]] int y)
-{
-	Help().SetHandle(HELP_SKILLS);
-	const TComponent *Parent = GetParent();
-	PATELLA_ASSERT(Parent!=nullptr);
-	Help().SetSize(Parent->Width, Parent->Height);
-	Help().MovePosition(-OffsetX, -OffsetY);
-	return true;
-}
-
-// Over a line with a bar: the percent still to go.
-void TSkillsWindowBody::MouseHover(int x, int y)
-{
-	patella::TGUI &GUI = ::GUI();
-	if (!IsMinimized()) {
-		const int ScrollY = ScrollBar->Range->Value;
-		const int Bottom = Height - 1;
-		const int LineHeight = Graphics().GetFontLineHeight(SkinProperties().SkillsFont.FontNumber);
-		const int TextWidth = Width - SkinProperties().SkillsHorizontalMargin * 2 - ScrollBar->Width;
-		int LineY = -ScrollY;
-		int Progress = -1;
-		Lines = NumberOfLines();
-		for (int i = 0; i < Lines;) {
-			i++;
-			TFixedString<100> Text;
-			int Value;
-			GetLine(i, Text, Value, Progress);
-			int ItemHeight = LineHeight;
-			if (Progress != -1)
-				ItemHeight = LineHeight + 9;
-			int Top = SkinProperties().SkillsVerticalMargin + LineY;
-			if (Top + ItemHeight > 0) {
-				if (Top > Bottom)
-					return;
-				int ClipHeight = ItemHeight;
-				if (Top < 0) {
-					Top = 0;
-					ClipHeight = SkinProperties().SkillsVerticalMargin + LineY + ItemHeight;
-				}
-				if (ClipHeight + Top > Bottom)
-					ClipHeight = Bottom - Top + 1;
-				if (Top <= y && y <= ClipHeight + Top && SkinProperties().SkillsHorizontalMargin <= x
-					&& x <= SkinProperties().SkillsHorizontalMargin + TextWidth && Progress != -1) {
-					if (i == 1 && patella::HasExperienceBar(Preferences().GetClientVersion())) {
-						// Patella-Plus: 8.60's experience bar, the experience to the next level and the time it takes at
-						// the last 15 minutes' rate (Tibia.exe 8.60 FUN_00446a10, FUN_0045da20).
-						const int Next = PlayerState().GetLevel() + 1;
-						const long long NextExperience = In(Next, 1, 500)
-							? ((static_cast<long long>(PlayerState().GetLevel() - 5) * Next + 17) * Next - 12) / 6 * 100
-							: 0x7fffffff;
-						const int ToGo = static_cast<int>(NextExperience - PlayerState().GetExperience());
-						const int PerHour = PlayerState().GetExperiencePerHour();
-						if (PerHour == 0)
-							MsvcSnprintf(GUI.SkillMouseOverText, 256, "%d exp. for next level", ToGo);
-						else {
-							const int Minutes = PerHour < 1 ? 0 : static_cast<int>(static_cast<long long>(ToGo) * 60 / PerHour);
-							MsvcSnprintf(GUI.SkillMouseOverText, 256,
-								"%d exp. for next level, currently %d exp. per hour, next level in %d hours and %d minutes",
-								ToGo, PerHour, Minutes / 60, Minutes % 60);
-						}
-					} else if (IsStaminaLine(i) && patella::HasExperienceBar(Preferences().GetClientVersion())) {
-						// Patella-Plus: 8.60's stamina, with what it gives below 14 hours and above 40 (Tibia.exe 8.60
-						// FUN_00446a10, FUN_0045d6c0).
-						if (Value < 1)
-							MsvcSnprintf(GUI.SkillMouseOverText, 256, "You have no stamina left and receive no more experience and no loot");
-						else if (Value < 841)
-							MsvcSnprintf(GUI.SkillMouseOverText, 256, "You have %d hours and %d minutes left and receive 50%% less experience and no loot", Value / 60, Value % 60);
-						else if (Value > 2400)
-							MsvcSnprintf(GUI.SkillMouseOverText, 256, "You have %d hours and %d minutes left and receive 50%% more experience (premium only)", Value / 60, Value % 60);
-						else
-							MsvcSnprintf(GUI.SkillMouseOverText, 256, "You have %d hours and %d minutes left", Value / 60, Value % 60);
-					} else if (IsStaminaLine(i)) // Patella-Plus: 8.00's
-						MsvcSnprintf(GUI.SkillMouseOverText, 256, "You have %d hours and %d minutes left", Value / 60, Value % 60);
-					else
-						MsvcSnprintf(GUI.SkillMouseOverText, 256, TextPercentToGo, 100 - Progress);
-					Interaction().SetMouseOverText(GUI.SkillMouseOverText);
-				}
-			}
-			LineY += ItemHeight;
-		}
-	}
-}
-
-// Opens the skill menu (Control.cpp's message 60). Patella-Plus: not when a developer fixed every bar (BuildConfig.h),
-// which leaves the menu nothing to offer.
-bool TSkillsWindowBody::RightButtonUp([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Flags)
-{
-	using namespace patella::buildconfig;
-	if constexpr (!IsForced(OptionLevelBar) || !IsForced(OptionMagLevelBar) || !IsForced(OptionSkillBars))
-		Interaction().AddMessage(MESSAGE_SKILL_MENU, reinterpret_cast<std::intptr_t>(this), 0);
-	return true;
-}
-
-// Not higher than the content.
-void TSkillsWindowBody::SetSize(int Width, int Height)
-{
-	const int ScrollbarX = Width - ScrollBar->Width;
-	PATELLA_ASSERT_VALUES(ScrollbarX>0, ScrollbarX);
-	const int Maximum = GetMaximumHeight();
-	if (Height >= Maximum)
-		Height = Maximum;
-	TWindow::SetSize(Width, Height);
-	ScrollBar->SetPosition(ScrollbarX, 0);
-	ScrollBar->SetSize(ScrollBar->Width, Height);
-	Arrange();
-}
-
-// The visible part leaves the margin (SkillsVerticalMargin) at the top and the bottom.
-void TSkillsWindowBody::Arrange()
-{
-	int ContentHeight = GetContentHeight();
-	const int Visible = Height - SkinProperties().SkillsVerticalMargin * 2;
-	if (ContentHeight <= Visible)
-		ContentHeight = Visible;
-	ScrollBar->Range->SetRange(0, ContentHeight - Visible, ScrollBar->Range->Value, Visible);
-}
-
-// At least one line.
-int TSkillsWindowBody::GetMinimumHeight()
-{
-	// The original's order: a call's arguments right to left (MSVC; GCC and Clang may differ).
-	const int LineHeight = Graphics().GetFontLineHeight(SkinProperties().SkillsFont.FontNumber);
-	return (std::max)(ScrollBar->GetMinimumHeight(), LineHeight);
-}
-
-// The stored height ("ContentWindow" 6 in Patella.ini) or the full height,
-// at least the minimum.
-int TSkillsWindowBody::GetInitialHeight()
-{
-	int Height = Preferences().GetContentWindowSize(SKILLS_WINDOW);
-	if (Height == 0)
-		Height = GetMaximumHeight();
-	if (Height < GetMinimumHeight())
-		return GetMinimumHeight();
-	return Height;
-}
-
-int TSkillsWindowBody::GetMaximumHeight()
-{
-	return GetContentHeight() + SkinProperties().SkillsVerticalMargin * 2;
-}
-
-int TSkillsWindowBody::GetContentHeight()
-{
-	Lines = NumberOfLines();
-	const int LineHeight = Graphics().GetFontLineHeight(SkinProperties().SkillsFont.FontNumber);
-	int Result = 0;
-	for (int i = 0; i < Lines;) {
-		i++;
-		TFixedString<100> Text;
-		int Value, Progress;
-		GetLine(i, Text, Value, Progress);
-		if (Progress != -1)
-			Result += 9;
-		Result += LineHeight;
-	}
-	return Result;
-}
-
-// The lines are 1-15: experience, level, hit points, mana, soul points,
-// capacity, magic level, a separator (false, without the checks below) and
-// the seven skills. Progress is -1 without a bar.
-bool TSkillsWindowBody::GetLine(int NumberOfLine, char *Text, int &Value, int &Progress) const
-{
-	PATELLA_ASSERT_VALUES(In(NumberOfLine,1,Lines), NumberOfLine, Lines);
-	Value = 0;
-	Progress = -1;
-	TStringBuffer Name(Text, 100); // every caller passes char[100]
-	if (IsStaminaLine(NumberOfLine)) {
-		// Patella-Plus: 8.00's stamina in minutes, the bar full at 56 hours (Tibia.exe 8.00 FUN_00432c20, FUN_00450cd0),
-		// 8.60's at 42 hours (Tibia.exe 8.60 FUN_0045d690).
-		Name.Assign("Stamina");
-		Value = PlayerState().GetStamina();
-		Progress = Preferences().GetStaminaBar()
-			? (std::min)(100, Value * 100 / patella::StaminaMinutes(Preferences().GetClientVersion()))
-			: -1;
+	if (Interaction().GetActionState() == ACTIONSTATE_USE_WITH) {
+		int SrcIndex, SrcX, SrcY, SrcZ;
+		const TObject &SrcObj = *Interaction().GetUseObject(&SrcIndex, &SrcX, &SrcY, &SrcZ);
+		PATELLA_ASSERT(SrcObj!=0);
+		PATELLA_ASSERT(SrcObj.Type!=CREATURE);
+		// Patella-Plus: 8.00 uses it on players too (Tibia.exe 8.00 FUN_0043eb1b).
+		if (!Creatures().IsPlayer(Creature.CreatureID) || patella::UsesObjectsOnPlayers(Preferences().GetClientVersion()))
+			Communication().SendUseObjectOnCreature(SrcX, SrcY, SrcZ, SrcObj.Type, SrcIndex, Creature.CreatureID);
+		else
+			Talk().SetStatusMessage("You are not allowed to shoot directly on players.", false);
 		return true;
 	}
-	if (Lines > 15 && NumberOfLine > STAMINA_LINE)
-		NumberOfLine--; // Patella-Plus: 8.00's lines after the stamina are 7.72's
-	if (Lines < 15 && NumberOfLine >= SOUL_LINE)
-		NumberOfLine++; // Patella-Plus: 7.40 has no soul points
-	switch (NumberOfLine) {
-	case 1:
-		Name.Assign("Experience");
-		Value = PlayerState().GetExperience();
-		// Patella-Plus: 8.60's experience bar, the level's progress (Tibia.exe 8.60 FUN_004374e0).
-		if (patella::HasExperienceBar(Preferences().GetClientVersion()) && Preferences().GetExperienceBar())
-			Progress = PlayerState().GetLevelProgress();
-		break;
-	case 2:
-		Name.Assign("Level");
-		Value = PlayerState().GetLevel();
-		if (Preferences().GetLevelBar())
-			Progress = PlayerState().GetLevelProgress();
+	if (Interaction().GetActionState() == ACTIONSTATE_TRADE_WITH) {
+		int TradeIndex, TradeX, TradeY, TradeZ;
+		const TObject &Obj = *Interaction().GetTradeObject(&TradeIndex, &TradeX, &TradeY, &TradeZ);
+		PATELLA_ASSERT(Obj!=0);
+		if (Creatures().IsPlayer(Creature.CreatureID))
+			Communication().SendRequestTrade(TradeX, TradeY, TradeZ, Obj.Type, TradeIndex, Creature.CreatureID);
 		else
-			Progress = -1;
-		break;
-	case 3:
-		Name.Assign(Lines < 15 ? "Hitpoints" : "Hit Points"); // Patella-Plus: 7.40's (Tibia.exe 7.40 FUN_0040b4d0)
-		Value = PlayerState().GetHealth();
-		break;
-	case 4:
-		Name.Assign("Mana");
-		Value = PlayerState().GetMana();
-		break;
-	case 5:
-		Name.Assign("Soul Points");
-		Value = PlayerState().GetSoul();
-		break;
-	case 6:
-		Name.Assign("Capacity");
-		Value = PlayerState().GetCapacity();
-		break;
-	case 7:
-		Name.Assign("Magic Level");
-		Value = PlayerState().GetMagicLevel();
-		if (Preferences().GetMagLevelBar())
-			Progress = PlayerState().GetMagicLevelProgress();
-		else
-			Progress = -1;
-		break;
-	case 8:
-		return false;
-	case 9:
-	case 10:
-	case 11:
-	case 12:
-	case 13:
-	case 14:
-	case 15: {
-		const int SkillNumber = NumberOfLine - 9;
-		Name.Assign(PlayerState().GetSkillName(SkillNumber));
-		Value = PlayerState().GetSkillValue(SkillNumber);
-		if (Preferences().GetSkillBar(SkillNumber))
-			Progress = PlayerState().GetSkillProgress(SkillNumber);
-		else
-			Progress = -1;
-		break;
+			Talk().SetStatusMessage("Select a player to trade with.", false);
+		return true;
 	}
-	default:
-		break;
-	}
-	PATELLA_ASSERT_VALUES(Value>=0, Value, NumberOfLine);
-	PATELLA_ASSERT_VALUES(In(Progress,-1,100), Progress, NumberOfLine);
-	return true;
-}
-
-// Patella-Plus: 15, 16 with 8.00's stamina as line 7, after the capacity, 14 without the soul points in 7.40.
-int TSkillsWindowBody::NumberOfLines()
-{
-	if (!patella::HasSoulPoints(Preferences().GetClientVersion()))
-		return 14;
-	return patella::HasStamina(Preferences().GetClientVersion()) ? 16 : 15;
-}
-
-bool TSkillsWindowBody::IsStaminaLine(int NumberOfLine)
-{
-	return NumberOfLine == STAMINA_LINE && NumberOfLines() == 16;
-}
-
-// Patella-Plus: the bar's colour: 8.00's stamina orange, yellow below a quarter (Tibia.exe 8.00 FUN_0043d020); the
-// skills' after the separator.
-TRGBColor TSkillsWindowBody::BarColor(int NumberOfLine, int Progress)
-{
-	if (IsStaminaLine(NumberOfLine))
-		return Progress < 25 ? TRGBColor(192, 192, 0) : TRGBColor(192, 96, 0);
-	const int Separator = NumberOfLines() - 7;
-	return NumberOfLine < Separator ? SkinProperties().SkillsFirstBarsColor : SkinProperties().SkillsOtherBarsColor;
-}
-
-// --- TBattleWindowBody ------------------------------------------------------------
-
-// The scroll bar moves by a third of a row.
-TBattleWindowBody::TBattleWindowBody()
-{
-	ScrollBar = new TScrollBar(TRect(0, 0, SkinProperties().ScrollBarMinimumWidth, SkinProperties().ScrollBarMinimumHeight), 0, 0, 0, 0,
-		SkinProperties().BattleWindow.RowHeight / 3);
-	InsertChild(ScrollBar);
-	MouseOverText[0] = 0;
-	NumberOfOpponents = -1;
-	Arrange();
-}
-
-// No creature is highlighted any more; then the children.
-void TBattleWindowBody::OnClose()
-{
-	try {
-		Creatures().SetHighlightID(0);
-	} catch (...) {
-		CloseWhileUnwinding([this] { TSubWindowBody::OnClose(); });
-		throw;
-	}
-	TSubWindowBody::OnClose();
-}
-
-// One row per opponent: a frame in the colour of the mouse (the opponent
-// under it becomes the highlighted creature), the attack or the follow
-// target, the outfit, the party shield (248-251; 248 only while the player
-// is in no party) and the skull (240-243, blinking for four seconds after
-// SkullTime), the name (shortened to the width) and the health bar. The
-// children are drawn before the background.
-void TBattleWindowBody::Draw(int Surface, int x, int y)
-{
-	Creatures().SetHighlightID(0);
-	const int Opponents = Creatures().GetNumberOfOpponents();
-	if (NumberOfOpponents != Opponents) {
-		NumberOfOpponents = Opponents;
-		Arrange();
-	}
-	if (!IsMinimized()) {
-		if (!Minimized)
-			TWindow::Draw(Surface, x, y);
-		const int ScrollY = ScrollBar->Range->Value;
-		const int Bottom = Height - 1;
-		PATELLA_ASSERT_VALUES(x>=0, x);
-		PATELLA_ASSERT_VALUES(y>=0, y);
-		DrawSkin(Surface, x, y, Width - ScrollBar->Width, Height, SKIN_BACKGROUND, 0, ScrollY % Skins()[SKIN_BACKGROUND].height);
-		// Patella-Plus: 8.60's tutorial hint 7 blinks a frame around the list (Tibia.exe 8.60 FUN_004472e0).
-		if (Help().IsBattleHighlighted())
-			DrawTutorialFrame(Surface, TRect(x, y, Width - ScrollBar->Width, Height));
-		const int ClipWidth = Width - ScrollBar->Width;
-		for (int i = 0; i < Opponents; i++) {
-			TCreature *Creature = Creatures().GetOpponent(i);
-			const int RowY = SkinProperties().BattleWindow.RowHeight * i - ScrollY;
-			int Offset = 0;
-			if (SkinProperties().BattleWindow.RowHeight + RowY <= 0)
-				continue;
-			if (RowY > Bottom)
-				return;
-			int ClipY = RowY;
-			int ClipHeight = SkinProperties().BattleWindow.RowHeight;
-			if (RowY < 0) {
-				ClipY = 0;
-				ClipHeight = SkinProperties().BattleWindow.RowHeight + RowY;
-			}
-			if (ClipHeight + ClipY > Bottom)
-				ClipHeight = Bottom - ClipY + 1;
-			ClipY += y;
-			bool Framed = false;
-			TRGBColor Color = SkinProperties().BattleWindow.NameFont.Color;
-			// GetOpponentAt's arguments in the original's order, right to left (MSVC; GCC and Clang may differ).
-			const auto OpponentAtMouse = [&] {
-				const int MouseY = Interaction().GetMouseY();
-				return GetOpponentAt(Interaction().GetMouseX() - x, MouseY - y);
-			};
-			if (In(Interaction().GetMouseY(), ClipY, ClipY + ClipHeight) && In(Interaction().GetMouseX(), x, ClipWidth + x) && i == OpponentAtMouse()) {
-				Creatures().SetHighlightID(Creature->CreatureID);
-				Color = SkinProperties().HighlightColor;
-				Framed = true;
-			}
-			if (Creature->CreatureID == Creatures().GetAttackID()) {
-				if (Framed)
-					Color = SkinProperties().HighlightedAttackColor;
-				else
-					Color = SkinProperties().AttackColor;
-				Framed = true;
-			} else if (Creature->CreatureID == Creatures().GetFollowID()) {
-				if (Framed)
-					Color = SkinProperties().HighlightedFollowColor;
-				else
-					Color = SkinProperties().FollowColor;
-				Framed = true;
-			}
-			if (Framed)
-				GraphicsEngine().GetSurface()->DrawFrameClipped(Surface,
-					TRect(SkinProperties().BattleWindow.Frame.x + x,
-						SkinProperties().BattleWindow.Frame.y + RowY + y, SkinProperties().BattleWindow.Frame.width,
-						SkinProperties().BattleWindow.Frame.height),
-					1, Color, TRect(x, ClipY, ClipWidth, ClipHeight));
-			GraphicsEngine().GetSurface()->Flag26 = true;
-			Graphics().DrawOutfit(Surface, SkinProperties().BattleWindow.Outfit.x + x, SkinProperties().BattleWindow.Outfit.y + RowY + y,
-				SkinProperties().BattleWindow.Outfit.width, Creature->OutfitType, Creature->Colors,
-				SkinProperties().BattleWindow.OutfitHighlight, TRect(x, ClipY, ClipWidth, ClipHeight), SkinProperties().ObjectCountFont,
-				Creature->Addons);
-			GraphicsEngine().GetSurface()->Flag26 = false;
-			// Patella-Plus: 8.60's shields 5-10 (7 and 8 blink, keeping their place), black skull and guild war emblem
-			// after the skull (Tibia.exe 8.60 FUN_004472e0).
-			const bool Marks860 = patella::HasCreatureMarks860(Preferences().GetClientVersion());
-			if (Creature->PARTYFlag > PARTY_NONE) {
-				int Skin = SKIN_NONE; // none: no shield in the party (flag 1) or an unknown flag
-				bool Visible = true;
-				switch (Creature->PARTYFlag) {
-				case PARTY_INVITER:
-					if (!PlayerState().IsInParty())
-						Skin = SKIN_BATTLE_SHIELD_1;
-					break;
-				case PARTY_INVITEE:
-					Skin = SKIN_BATTLE_SHIELD_2;
-					break;
-				case PARTY_MEMBER:
-					Skin = SKIN_BATTLE_SHIELD_3;
-					break;
-				case PARTY_LEADER:
-					Skin = SKIN_BATTLE_SHIELD_4;
-					break;
-				default:
-					if (Marks860 && In(Creature->PARTYFlag, 5, 10)) {
-						static constexpr std::array<int, 6> Shields860{SKIN_BATTLE_SHIELD_5, SKIN_BATTLE_SHIELD_6,
-							SKIN_BATTLE_SHIELD_7, SKIN_BATTLE_SHIELD_8, SKIN_BATTLE_SHIELD_7, SKIN_BATTLE_SHIELD_8};
-						Skin = Shields860[static_cast<std::size_t>(Creature->PARTYFlag - 5)];
-						if (Creature->PARTYFlag == 7 || Creature->PARTYFlag == 8)
-							Visible = Interaction().GetBlinkState();
-					}
-					break;
-				}
-				if (Skin != SKIN_NONE) {
-					if (Visible)
-						DrawSkinClipped(Surface, SkinProperties().BattleWindow.Name.x + x, SkinProperties().BattleWindow.Name.y + RowY + y,
-							Skins()[Skin].width, Skins()[Skin].height, Skin, x, ClipY, ClipWidth, ClipHeight, 0, 0);
-					Offset = SkinProperties().BattleWindow.FlagOffset;
-				}
-			}
-			if (Creature->PKFlag > PK_NONE) {
-				int Skin = SKIN_NONE; // none: an unknown flag
-				switch (Creature->PKFlag) {
-				case PK_YELLOW:
-					Skin = SKIN_BATTLE_SKULL_1;
-					break;
-				case PK_GREEN:
-					Skin = SKIN_BATTLE_SKULL_2;
-					break;
-				case PK_WHITE:
-					Skin = SKIN_BATTLE_SKULL_3;
-					break;
-				case PK_RED:
-					Skin = SKIN_BATTLE_SKULL_4;
-					break;
-				case PK_BLACK:
-					if (Marks860)
-						Skin = SKIN_BATTLE_SKULL_5;
-					break;
-				default:
-					break;
-				}
-				if (Skin != SKIN_NONE) {
-					if (Creature->SkullTime == 0 || !Creature->SkullKept(patella::platform::Platform().Clock.WallSeconds()) || Interaction().GetBlinkState())
-						DrawSkinClipped(Surface, SkinProperties().BattleWindow.Name.x + Offset + x,
-							SkinProperties().BattleWindow.Name.y + RowY + y, Skins()[Skin].width, Skins()[Skin].height, Skin, x,
-							ClipY, ClipWidth, ClipHeight, 0, 0);
-					Offset += SkinProperties().BattleWindow.FlagOffset;
-				}
-			}
-			if (Marks860 && In(Creature->WarEmblem, 1, 3)) {
-				const int Skin = SKIN_BATTLE_WAR_EMBLEM_1 + Creature->WarEmblem - 1;
-				DrawSkinClipped(Surface, SkinProperties().BattleWindow.Name.x + Offset + x,
-					SkinProperties().BattleWindow.Name.y + RowY + y, Skins()[Skin].width, Skins()[Skin].height, Skin, x,
-					ClipY, ClipWidth, ClipHeight, 0, 0);
-				Offset += SkinProperties().BattleWindow.FlagOffset;
-			}
-			const char *Name = Creature->Name;
-			const int MaxLength = Graphics().GetFittingTextLength(SkinProperties().BattleWindow.NameFont.FontNumber,
-				Name, SkinProperties().BattleWindow.Name.width);
-			TFixedString<32> Shortened;
-			if (MaxLength < (int)strlen(Name)) {
-				Shortened.Assign(Name);
-				ShortenString(Shortened, MaxLength);
-				Name = Shortened;
-			}
-			if (Framed)
-				Graphics().PrintTextClipped(Surface, SkinProperties().BattleWindow.Name.x + Offset + x,
-					SkinProperties().BattleWindow.Name.y + RowY + y, SkinProperties().BattleWindow.NameFont.FontNumber, Color, Name,
-					SkinProperties().BattleWindow.NameFont.Alignment, TRect(x, ClipY, ClipWidth, ClipHeight));
-			else
-				Graphics().PrintFormattedTextClipped(Surface, SkinProperties().BattleWindow.Name.x + Offset + x,
-					SkinProperties().BattleWindow.Name.y + RowY + y, SkinProperties().BattleWindow.NameFont, Name,
-					TRect(x, ClipY, ClipWidth, ClipHeight));
-			GraphicsEngine().GetSurface()->DrawFrameClipped(Surface,
-				TRect(SkinProperties().BattleWindow.HealthBar.x + x,
-					SkinProperties().BattleWindow.HealthBar.y + RowY + y, SkinProperties().BattleWindow.HealthBar.width,
-					SkinProperties().BattleWindow.HealthBar.height),
-				1, SkinProperties().BattleWindow.HealthBarFrameColor,
-				TRect(x, ClipY, ClipWidth, ClipHeight));
-			GraphicsEngine().GetSurface()->FillRectangleClipped(Surface,
-				TRect(SkinProperties().BattleWindow.HealthBar.x + x + 1,
-					SkinProperties().BattleWindow.HealthBar.y + RowY + y + 1,
-					Creature->Health * (SkinProperties().BattleWindow.HealthBar.width - 2) / 100,
-					SkinProperties().BattleWindow.HealthBar.height - 2),
-				Creature->GetHealthColor(),
-				TRect(x, ClipY, ClipWidth, ClipHeight));
-		}
-	}
-}
-
-void TBattleWindowBody::SetSize(int Width, int Height)
-{
-	const int ScrollbarX = Width - ScrollBar->Width;
-	PATELLA_ASSERT_VALUES(ScrollbarX>0, ScrollbarX);
-	TWindow::SetSize(Width, Height);
-	ScrollBar->SetPosition(ScrollbarX, 0);
-	ScrollBar->SetSize(ScrollBar->Width, Height);
-	Arrange();
-}
-
-void TBattleWindowBody::Arrange()
-{
-	int ContentHeight = GetContentHeight();
-	if (ContentHeight <= Height)
-		ContentHeight = Height;
-	ScrollBar->Range->SetRange(0, ContentHeight - Height, ScrollBar->Range->Value, Height);
-}
-
-// A press is taken even where no child takes it.
-bool TBattleWindowBody::LeftButtonDown(int x, int y, int Flags)
-{
-	TWindow::LeftButtonDown(x, y, Flags);
-	return true;
-}
-
-// Action state 7 uses the use object on a monster (not on players), 8
-// offers a trade to a player; a plain click is a right click with 0x800
-// (attack, RightButtonUp).
-bool TBattleWindowBody::LeftButtonUp(int x, int y, int Flags)
-{
-	if (!TWindow::LeftButtonUp(x, y, Flags)) {
-		const int Position = GetOpponentAt(x, y);
-		if (Position != -1) {
-			const TCreature *Creature = Creatures().GetOpponent(Position);
-			if (Creature != nullptr) {
-				if (Interaction().GetActionState() == ACTIONSTATE_USE_WITH) {
-					int SrcIndex, SrcX, SrcY, SrcZ;
-					const TObject &SrcObj = *Interaction().GetUseObject(&SrcIndex, &SrcX, &SrcY, &SrcZ);
-					PATELLA_ASSERT(SrcObj!=0);
-					PATELLA_ASSERT(SrcObj.Type!=CREATURE);
-					// Patella-Plus: 8.00 uses it on players too (Tibia.exe 8.00 FUN_0043eb1b).
-					if (!Creatures().IsPlayer(Creature->CreatureID) || patella::UsesObjectsOnPlayers(Preferences().GetClientVersion())) {
-						Communication().SendUseObjectOnCreature(SrcX, SrcY, SrcZ, SrcObj.Type, SrcIndex,
-							Creature->CreatureID);
-						return true;
-					}
-					Talk().SetStatusMessage("You are not allowed to shoot directly on players.", false);
-				} else if (Interaction().GetActionState() == ACTIONSTATE_TRADE_WITH) {
-					int TradeIndex, TradeX, TradeY, TradeZ;
-					const TObject &Obj = *Interaction().GetTradeObject(&TradeIndex, &TradeX, &TradeY, &TradeZ);
-					PATELLA_ASSERT(Obj!=0);
-					if (Creatures().IsPlayer(Creature->CreatureID)) {
-						Communication().SendRequestTrade(TradeX, TradeY, TradeZ, Obj.Type, TradeIndex,
-							Creature->CreatureID);
-						return true;
-					}
-					Talk().SetStatusMessage("Select a player to trade with.", false);
-				} else if (Interaction().GetActionState() != ACTIONSTATE_DRAGGING) {
-					if (Flags != 0)
-						RightButtonUp(x, y, Flags);
-					else
-						RightButtonUp(x, y, KEY_ALT);
-				}
-			}
-		}
-	}
-	return true;
-}
-
-// 0x800 (a left click) attacks the opponent or stops attacking it, Shift
-// looks at it, otherwise its menu opens (message 53).
-bool TBattleWindowBody::RightButtonUp(int x, int y, int Flags)
-{
-	if (!TWindow::RightButtonUp(x, y, Flags)) {
-		const int Position = GetOpponentAt(x, y);
-		if (Position != -1) {
-			const TCreature *Creature = Creatures().GetOpponent(Position);
-			if (Creature != nullptr) {
-				if ((Flags & KEY_ALT) != 0) {
-					const uint32 AttackID = Creatures().GetAttackID();
-					Creatures().SetAttackID(Creature->CreatureID == AttackID ? 0 : Creature->CreatureID);
-					Communication().SendAttack(Creatures().GetAttackID());
-				} else if ((Flags & SHIFT_OR_BOTH_BUTTONS) != 0) {
-					Communication().SendLook(Creature->RealX, Creature->RealY, Creature->RealZ, CREATURE, 0);
-				} else {
-					Interaction().AddMessage(MESSAGE_CREATURE_MENU, Creature->CreatureID, 0);
-				}
-			}
-		}
-	}
-	return true;
-}
-
-// A shortened name in full.
-void TBattleWindowBody::MouseHover(int x, int y)
-{
-	const int Position = GetOpponentAt(x, y);
-	if (Position != -1) {
-		TCreature *Creature = Creatures().GetOpponent(Position);
-		if (Creature != nullptr) {
-			const int MaxLength = Graphics().GetFittingTextLength(SkinProperties().BattleWindow.NameFont.FontNumber, Creature->Name,
-				SkinProperties().BattleWindow.Name.width);
-			if (MaxLength < (int)strlen(Creature->Name)) {
-				MouseOverText.Assign(Creature->Name);
-				Interaction().SetMouseOverText(MouseOverText);
-			}
-		}
-	}
-}
-
-bool TBattleWindowBody::MouseWheel(int x, int y, int Code)
-{
-	if (!TWindow::MouseWheel(x, y, Code) && (Code == 1 || Code == 2))
-		return ScrollBar->MouseWheel(x, y, Code);
-	return true;
-}
-
-bool TBattleWindowBody::HelpMouseMove([[maybe_unused]] int x, [[maybe_unused]] int y)
-{
-	Help().SetHandle(HELP_BATTLE);
-	const TComponent *Parent = GetParent();
-	PATELLA_ASSERT(Parent!=nullptr);
-	Help().SetSize(Parent->Width, Parent->Height);
-	Help().MovePosition(-OffsetX, -OffsetY);
-	return true;
-}
-
-// At least one row.
-int TBattleWindowBody::GetMinimumHeight()
-{
-	return (std::max)(ScrollBar->GetMinimumHeight(), SkinProperties().BattleWindow.RowHeight);
-}
-
-// The stored height ("ContentWindow" 7) or the content.
-int TBattleWindowBody::GetInitialHeight()
-{
-	int Height = Preferences().GetContentWindowSize(BATTLE_WINDOW);
-	if (Height == 0)
-		Height = GetContentHeight();
-	if (Height < GetMinimumHeight())
-		Height = GetMinimumHeight();
-	return Height;
-}
-
-int TBattleWindowBody::GetContentHeight()
-{
-	return Creatures().GetNumberOfOpponents() * SkinProperties().BattleWindow.RowHeight + 1;
-}
-
-// The row under x, y; -1 for none.
-int TBattleWindowBody::GetOpponentAt(int x, int y)
-{
-	y += ScrollBar->Range->Value;
-	const int Position = y / SkinProperties().BattleWindow.RowHeight;
-	if (y >= 0 && x >= 0 && x <= Width - ScrollBar->Width && Position < Creatures().GetNumberOfOpponents())
-		return Position;
-	return -1;
+	return false;
 }
 
 // --- TTradeOffers -----------------------------------------------------------------
@@ -3106,48 +2237,45 @@ void TBuddylistWindowBody::Draw(int Surface, int x, int y)
 		NumberOfBuddies = Creatures().GetNumberOfBuddies();
 		Arrange();
 	}
-	if (!IsMinimized()) {
-		const int ScrollY = ScrollBar->Range->Value;
-		const int Bottom = Height - 1;
-		PATELLA_ASSERT_VALUES(x>=0, x);
-		PATELLA_ASSERT_VALUES(y>=0, y);
-		DrawSkin(Surface, x, y, Width - ScrollBar->Width, Height, SKIN_BACKGROUND, 0, ScrollY % Skins()[SKIN_BACKGROUND].height);
-		if (!Minimized)
-			TWindow::Draw(Surface, x, y);
-		const int ClipHeight = Height;
-		const int ClipWidth = Width - ScrollBar->Width;
-		for (int i = 0; i < Creatures().GetNumberOfBuddies(); i++) {
-			const int ItemX = 0;
-			const int ItemY = SkinProperties().BuddylistWindow.RowHeight * i - ScrollY;
-			if (SkinProperties().BuddylistWindow.RowHeight + ItemY <= 0)
-				continue;
-			if (ItemY > Bottom)
-				return;
-			if (Creatures().GetBuddyListIcon(i) > 0) {
-				const int Icon = Creatures().GetBuddyListIcon(i);
-				PATELLA_ASSERT_VALUES(x+ItemX+SkinProperties().BuddylistWindow.Logo.x>=0, x);
-				PATELLA_ASSERT_VALUES(y+ItemY+SkinProperties().BuddylistWindow.Logo.y>=0, y);
-				DrawSkinClipped(Surface, SkinProperties().BuddylistWindow.Logo.x + x,
-					SkinProperties().BuddylistWindow.Logo.y + ItemY + y, SkinProperties().BuddylistWindow.Logo.width,
-					SkinProperties().BuddylistWindow.Logo.height, Icon + SKIN_BUDDY_ICON_BASE, x, y, ClipWidth, ClipHeight, 0, 0);
-			}
-			TRGBColor Color = Creatures().IsBuddyOnline(i) ? SkinProperties().BuddylistWindow.OnlineColor
-														   : SkinProperties().BuddylistWindow.OfflineColor;
-			if (Creatures().IsBuddyNewlyOnline(i))
-				Color = SkinProperties().BuddylistWindow.NewColor;
-			const char *Name = Creatures().GetBuddyListName(i);
-			const int MaxLength = Graphics().GetFittingTextLength(SkinProperties().BuddylistWindow.NameFont.FontNumber,
-				Name, SkinProperties().BuddylistWindow.Name.width);
-			TFixedString<40> Shortened;
-			if (MaxLength < (int)strlen(Name)) {
-				Shortened.Assign(Name);
-				ShortenString(Shortened, MaxLength);
-				Name = Shortened;
-			}
-			Graphics().PrintTextClipped(Surface, SkinProperties().BuddylistWindow.Name.x + x,
-				SkinProperties().BuddylistWindow.Name.y + ItemY + y, SkinProperties().BuddylistWindow.NameFont.FontNumber,
-				Color, Name, SkinProperties().BuddylistWindow.NameFont.Alignment, TRect(x, y, ClipWidth, ClipHeight));
+	const int ScrollY = ScrollBar->Range->Value;
+	const int Bottom = Height - 1;
+	PATELLA_ASSERT_VALUES(x>=0, x);
+	PATELLA_ASSERT_VALUES(y>=0, y);
+	DrawSkin(Surface, x, y, Width - ScrollBar->Width, Height, SKIN_BACKGROUND, 0, ScrollY % Skins()[SKIN_BACKGROUND].height);
+	TWindow::Draw(Surface, x, y);
+	const int ClipHeight = Height;
+	const int ClipWidth = Width - ScrollBar->Width;
+	for (int i = 0; i < Creatures().GetNumberOfBuddies(); i++) {
+		const int ItemX = 0;
+		const int ItemY = SkinProperties().BuddylistWindow.RowHeight * i - ScrollY;
+		if (SkinProperties().BuddylistWindow.RowHeight + ItemY <= 0)
+			continue;
+		if (ItemY > Bottom)
+			return;
+		if (Creatures().GetBuddyListIcon(i) > 0) {
+			const int Icon = Creatures().GetBuddyListIcon(i);
+			PATELLA_ASSERT_VALUES(x+ItemX+SkinProperties().BuddylistWindow.Logo.x>=0, x);
+			PATELLA_ASSERT_VALUES(y+ItemY+SkinProperties().BuddylistWindow.Logo.y>=0, y);
+			DrawSkinClipped(Surface, SkinProperties().BuddylistWindow.Logo.x + x,
+				SkinProperties().BuddylistWindow.Logo.y + ItemY + y, SkinProperties().BuddylistWindow.Logo.width,
+				SkinProperties().BuddylistWindow.Logo.height, Icon + SKIN_BUDDY_ICON_BASE, x, y, ClipWidth, ClipHeight, 0, 0);
 		}
+		TRGBColor Color = Creatures().IsBuddyOnline(i) ? SkinProperties().BuddylistWindow.OnlineColor
+													   : SkinProperties().BuddylistWindow.OfflineColor;
+		if (Creatures().IsBuddyNewlyOnline(i))
+			Color = SkinProperties().BuddylistWindow.NewColor;
+		const char *Name = Creatures().GetBuddyListName(i);
+		const int MaxLength = Graphics().GetFittingTextLength(SkinProperties().BuddylistWindow.NameFont.FontNumber,
+			Name, SkinProperties().BuddylistWindow.Name.width);
+		TFixedString<40> Shortened;
+		if (MaxLength < (int)strlen(Name)) {
+			Shortened.Assign(Name);
+			ShortenString(Shortened, MaxLength);
+			Name = Shortened;
+		}
+		Graphics().PrintTextClipped(Surface, SkinProperties().BuddylistWindow.Name.x + x,
+			SkinProperties().BuddylistWindow.Name.y + ItemY + y, SkinProperties().BuddylistWindow.NameFont.FontNumber,
+			Color, Name, SkinProperties().BuddylistWindow.NameFont.Alignment, TRect(x, y, ClipWidth, ClipHeight));
 	}
 }
 
@@ -3255,12 +2383,10 @@ int TBuddylistWindowBody::GetContentHeight()
 // wrapper printed the moved y (issue #34).
 int TBuddylistWindowBody::GetBuddyAt(int x, int y)
 {
-	if (!IsMinimized()) {
-		y += ScrollBar->Range->Value;
-		const int Position = y / SkinProperties().BuddylistWindow.RowHeight;
-		if (x >= 0 && x <= Width - ScrollBar->Width && Position < Creatures().GetNumberOfBuddies())
-			return Position;
-	}
+	y += ScrollBar->Range->Value;
+	const int Position = y / SkinProperties().BuddylistWindow.RowHeight;
+	if (x >= 0 && x <= Width - ScrollBar->Width && Position < Creatures().GetNumberOfBuddies())
+		return Position;
 	return -1;
 }
 // NOLINTEND(cppcoreguidelines-owning-memory,cppcoreguidelines-pro-type-vararg)

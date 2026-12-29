@@ -17,6 +17,7 @@ struct TPageCheck {
 	const TPageData *Data = nullptr;
 	const std::vector<std::string> &Actions;
 	std::function<std::string(std::string_view Name)> Picture; // what is wrong with a picture; empty: nothing
+	bool IsScreen = false;                                     // scripts look for elements by their id, and the client has parts there
 };
 
 // At most Most messages: "tracker.rml:3: no value "gaind"; there are: gained, perHour".

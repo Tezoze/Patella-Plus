@@ -763,7 +763,7 @@ TDialog *CreateHotkeyDialog(int ObjectType, int ObjectData)
 TDialog *CreateModsDialog()
 {
 	TModsDialog *Body = new TModsDialog();
-	TDialog *Dialog = new TDialog("Mods", Body);
+	TDialog *Dialog = new TDialog(Preferences().GetModsAllowed() ? "Mods" : "Modules", Body);
 	Dialog->SetOkButton("Ok", TCallback(Body, 1));
 	Dialog->SetCancelButton(nullptr, TCallback(Body, 1));
 	Dialog->CancelCallback = TCallback(Body, 1);
@@ -3434,8 +3434,9 @@ TOptionsDialog::TOptionsDialog()
 	// body are a row shorter.
 	const bool Network = !patella::UsesInterface800(Preferences().GetClientVersion());
 	const int Shift = Network ? 0 : SkinProperties().OptionsDialog.NetworkButton.y - SkinProperties().OptionsDialog.ConsoleButton.y;
-	// Patella-Plus: a row for the mods below Hotkeys', unless a developer forbade them: what is below it moves down.
-	const int ModsPitch = Preferences().GetModsAllowed() ? SkinProperties().OptionsDialog.HotkeysButton.y - SkinProperties().OptionsDialog.NetworkButton.y : 0;
+	// Patella-Plus: a row for the mods and modules below Hotkeys', unless a developer forbade both: what is below it moves down.
+	const bool HasMods = Preferences().GetModsAllowed();
+	const int ModsPitch = HasMods || Preferences().GetModulesInFolder() ? SkinProperties().OptionsDialog.HotkeysButton.y - SkinProperties().OptionsDialog.NetworkButton.y : 0;
 	TComponent::SetSize(SkinProperties().OptionsDialog.Width, SkinProperties().OptionsDialog.Height - Shift + ModsPitch);
 	TTextButton *Button = new TTextButton(0, 0, "General", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_OPTIONS_GENERAL), nullptr);
 	TLabel *Label = new TLabel(SkinProperties().Dialog.TextFont, TextChangeGeneralOptions);
@@ -3470,8 +3471,8 @@ TOptionsDialog::TOptionsDialog()
 	InsertChild(Label);
 	SetChildPosition(Label, SkinProperties().OptionsDialog.HotkeysLabel.x, SkinProperties().OptionsDialog.HotkeysLabel.y - Shift);
 	if (ModsPitch != 0) {
-		Button = new TTextButton(0, 0, "Mods", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_OPTIONS_MODS), nullptr);
-		Label = new TLabel(SkinProperties().Dialog.TextFont, "Turn mods on and off");
+		Button = new TTextButton(0, 0, HasMods ? "Mods" : "Modules", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_OPTIONS_MODS), nullptr);
+		Label = new TLabel(SkinProperties().Dialog.TextFont, HasMods ? "Turn mods on and off" : "Turn modules on and off");
 		InsertChild(Button);
 		SetChildPosition(Button, SkinProperties().OptionsDialog.HotkeysButton.x, SkinProperties().OptionsDialog.HotkeysButton.y - Shift + ModsPitch);
 		InsertChild(Label);
@@ -3547,7 +3548,7 @@ void TOptionsDialog::HandleEvent(int Event)
 TGeneralOptionsDialog::TGeneralOptionsDialog(void (*_OpenURL)(const char *URL))
 {
 	OpenURL = _OpenURL;
-	// Patella-Plus: Drag Full Stacks and Continuous Key Walking are a sixth and a seventh row below the original five,
+	// Patella-Plus: Drag Full Stacks, Continuous Key Walking and Floating Windows are three more rows below the original five,
 	// a row's pitch apart. The body grows by those pitches, and TDialog fits itself and its bottom-anchored buttons around the body. The options a
 	// developer forced (BuildConfig.h) have no box: the rows below move up and the body shrinks by a pitch each.
 	using namespace patella::buildconfig;
@@ -3556,6 +3557,8 @@ TGeneralOptionsDialog::TGeneralOptionsDialog(void (*_OpenURL)(const char *URL))
 	DragFullStacksArea.y += RowPitch;
 	TRect HeldKeyWalkingArea = DragFullStacksArea;
 	HeldKeyWalkingArea.y += RowPitch;
+	TRect FloatingWindowsArea = HeldKeyWalkingArea;
+	FloatingWindowsArea.y += RowPitch;
 	ClassicControl = NewOptionCheckBox(patella::buildtexts::ClassicControlLabel, OptionClassicControl);
 	AutoChaseOff = NewOptionCheckBox("Auto Chase Off", OptionAutoChaseOff);
 	// Patella-Plus: 8.60 has no event help and no box for it (Tibia.exe 8.60 FUN_00491d30).
@@ -3564,17 +3567,19 @@ TGeneralOptionsDialog::TGeneralOptionsDialog(void (*_OpenURL)(const char *URL))
 	TextualEffects = NewOptionCheckBox("Show Textual Effects", OptionTextualEffects);
 	DragFullStacks = NewOptionCheckBox("Drag Full Stacks", OptionDragFullStacks);
 	HeldKeyWalking = NewOptionCheckBox("Continuous Key Walking", OptionHeldKeyWalking);
+	FloatingWindows = NewOptionCheckBox("Floating Windows", OptionFloatingWindows);
 	// SetChildArea needs the dialog's size: the full one first, the forced options' rows taken off below.
-	TComponent::SetSize(SkinProperties().GeneralOptionsDialogWidth, SkinProperties().GeneralOptionsDialogHeight + 2 * RowPitch);
+	TComponent::SetSize(SkinProperties().GeneralOptionsDialogWidth, SkinProperties().GeneralOptionsDialogHeight + 3 * RowPitch);
 	const int EmptyRows = PlaceOptionRows(*this,
-		std::array<TOptionRow, 7>{{{ClassicControl, false}, {AutoChaseOff, false},
+		std::array<TOptionRow, 8>{{{ClassicControl, false}, {AutoChaseOff, false},
 			{ShowHints, false}, {CreatureNames, false},
-			{TextualEffects, false}, {DragFullStacks, false}, {HeldKeyWalking, false}}},
-		std::array<TRect, 7>{SkinProperties().GeneralOptionsDialogClassicControl, SkinProperties().GeneralOptionsDialogAutoChaseOff,
+			{TextualEffects, false}, {DragFullStacks, false}, {HeldKeyWalking, false},
+			{FloatingWindows, false}}},
+		std::array<TRect, 8>{SkinProperties().GeneralOptionsDialogClassicControl, SkinProperties().GeneralOptionsDialogAutoChaseOff,
 			SkinProperties().GeneralOptionsDialogShowHints, SkinProperties().GeneralOptionsDialogCreatureNames,
-			SkinProperties().GeneralOptionsDialogTextualEffects, DragFullStacksArea, HeldKeyWalkingArea});
+			SkinProperties().GeneralOptionsDialogTextualEffects, DragFullStacksArea, HeldKeyWalkingArea, FloatingWindowsArea});
 	TComponent::SetSize(SkinProperties().GeneralOptionsDialogWidth,
-		SkinProperties().GeneralOptionsDialogHeight + 2 * RowPitch - EmptyRows * RowPitch);
+		SkinProperties().GeneralOptionsDialogHeight + 3 * RowPitch - EmptyRows * RowPitch);
 	if (ClassicControl != nullptr)
 		ClassicControl->SetChecked(Preferences().GetClassicControl());
 	if (AutoChaseOff != nullptr)
@@ -3589,6 +3594,8 @@ TGeneralOptionsDialog::TGeneralOptionsDialog(void (*_OpenURL)(const char *URL))
 		DragFullStacks->SetChecked(Preferences().GetDragFullStacks());
 	if (HeldKeyWalking != nullptr)
 		HeldKeyWalking->SetChecked(Preferences().GetHeldKeyWalking());
+	if (FloatingWindows != nullptr)
+		FloatingWindows->SetChecked(Preferences().GetFloatingWindows());
 	Arrange();
 }
 
@@ -3612,6 +3619,8 @@ void TGeneralOptionsDialog::HandleEvent(int Event)
 			Preferences().SetDragFullStacks(DragFullStacks->IsChecked());
 		if (HeldKeyWalking != nullptr)
 			Preferences().SetHeldKeyWalking(HeldKeyWalking->IsChecked());
+		if (FloatingWindows != nullptr)
+			Preferences().SetFloatingWindows(FloatingWindows->IsChecked());
 		Interaction().SetActionState(ACTIONSTATE_NONE);
 		break;
 	case EVENT_CANCEL:
@@ -4313,10 +4322,11 @@ enum : int {
 	EVENT_MODS_TURN = 34,
 	EVENT_MODS_RELOAD = 35,
 	EVENT_MODS_WINDOWS = 36,
+	EVENT_MODS_RESTORE = 37,
 };
 
 constexpr int ModsWidth = 330;
-constexpr int ModsLines = 8;
+constexpr int ModsLines = 11;
 constexpr int ModsValueX = 58; // the values, right of their names
 constexpr int ModsRemarkGap = 8;
 constexpr int ModsStateLines = 3;
@@ -4379,11 +4389,13 @@ void SetLines(TListBox *Box, const std::vector<std::string> &Lines)
 // What a mod may do, in the client's words. Of one that has a problem it may be unknown.
 std::string RightsText(const patella::mods::TModInfo &Mod)
 {
+	if (Mod.IsModule)
+		return "Part of the client.";
 	if (Mod.Permissions.empty() && !Mod.On && !Mod.CanTurnOn)
 		return {};
 	std::string Text;
 	for (const std::string &Permission : Mod.Permissions)
-		Text += (Text.empty() ? "" : " ") + (Permission == "act" ? std::string("May act in the game: one action per key press.") : "May " + Permission + ".");
+		Text += (Text.empty() ? "" : " ") + (Permission == "act" ? std::string("May act: one action per key press or click.") : "May " + Permission + ".");
 	return Text.empty() ? "Can't act in the game." : Text;
 }
 
@@ -4402,7 +4414,8 @@ void TModList::SetMods(const std::vector<patella::mods::TModInfo> &Infos)
 	Clear();
 	Rows.clear();
 	for (const patella::mods::TModInfo &Mod : Infos) {
-		const std::string Remark = Mod.CanTurnOn ? std::string() : OneLine(Mod.State);
+		const std::string Remark = Mod.IsModule ? Mod.Remark : Mod.CanTurnOn ? std::string()
+																			 : OneLine(Mod.State);
 		Rows.push_back({OneLine(Mod.Name), Remark, CutToWidth(Remark, Font, RemarkWidth)});
 		AddLine(CutToWidth((Mod.On ? "[x] " : "[ ] ") + Rows.back().Name, Font, TextWidth / 2 - ModsRemarkGap).c_str());
 	}
@@ -4476,6 +4489,8 @@ TModsDialog::TModsDialog()
 	KeyBox = new TListBox(NoCallback, NoCallback);
 	WindowsButton = new TTextButton(0, 0, "Show windows", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_MODS_WINDOWS), nullptr);
 	WindowsButton->SetPosition(ModsWidth - WindowsButton->Width, StateY);
+	RestoreButton = new TTextButton(0, 0, "Restore", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_MODS_RESTORE), nullptr);
+	RestoreButton->SetPosition(ModsWidth - RestoreButton->Width, KeysY);
 	ShowBoxes(true);
 	SetChildArea(StateBox, TRect(ModsValueX, StateY, 0, StateHeight));
 	SetChildArea(KeyBox, TRect(ModsValueX, KeysY, 0, KeysHeight));
@@ -4491,7 +4506,7 @@ TModsDialog::TModsDialog()
 		Developer->SetChecked(Preferences().GetModDeveloper());
 	}
 	Read();
-	if (!Infos.empty()) {
+	if (!HasNoMods()) { // else the page says first where to put them
 		ListBox->SetSelection(0);
 		HandleEvent(EVENT_LIST_SELECTED);
 	}
@@ -4503,8 +4518,9 @@ TModsDialog::~TModsDialog()
 {
 	Interaction().SetMouseOverText(nullptr);
 	ShowBoxes(true); // it deletes its children
-	if (WindowsButton->GetParent() == nullptr)
-		InsertChild(WindowsButton);
+	for (TTextButton *Button : {WindowsButton, RestoreButton})
+		if (Button->GetParent() == nullptr)
+			InsertChild(Button);
 }
 
 void TModsDialog::ShowBoxes(bool Shown)
@@ -4531,6 +4547,18 @@ void TModsDialog::ShowWindowsButton(bool Shown)
 	StateBox->SetSize(ModsWidth - ModsValueX - (Shown ? WindowsButton->Width + 8 : 0), StateBox->Height);
 }
 
+// The box of the keys makes room for it.
+void TModsDialog::ShowRestoreButton(bool Shown)
+{
+	if (Shown == (RestoreButton->GetParent() != nullptr))
+		return;
+	if (Shown)
+		InsertChild(RestoreButton);
+	else
+		RemoveChild(RestoreButton);
+	KeyBox->SetSize(ModsWidth - ModsValueX - (Shown ? RestoreButton->Width + 8 : 0), KeyBox->Height);
+}
+
 // Between two looks nothing is read: a look goes through the mods' folders. Where that takes long, looks are rarer.
 void TModsDialog::Draw(int Surface, int x, int y)
 {
@@ -4547,6 +4575,8 @@ void TModsDialog::Read()
 {
 	const int Begun = GetMilliseconds();
 	std::vector<patella::mods::TModInfo> Found = Mods().List();
+	// What a developer has fixed isn't the player's to choose.
+	std::erase_if(Found, [](const patella::mods::TModInfo &Mod) { return Mod.IsModule ? !Preferences().GetModulesInFolder() : !Preferences().GetModsAllowed(); });
 	for (patella::mods::TModInfo &Mod : Found)
 		if (Mod.Name.empty())
 			Mod.Name = "?"; // a folder whose name can't be shown
@@ -4579,6 +4609,12 @@ const patella::mods::TModInfo *TModsDialog::GetSelected() const
 	return Selected == -1 ? nullptr : &Infos[static_cast<std::size_t>(Selected)];
 }
 
+// Where there could be some.
+bool TModsDialog::HasNoMods() const
+{
+	return Preferences().GetModsAllowed() && std::ranges::all_of(Infos, &patella::mods::TModInfo::IsModule);
+}
+
 // Whether the question stands for exactly what the mod asks for now, on the same button. A running mod's is not the button that
 // turns it off: when the mod ends meanwhile, that one must not become "Agree and turn on" under the player's mouse.
 bool TModsDialog::IsAsked(const patella::mods::TModInfo &Mod) const
@@ -4601,7 +4637,7 @@ void TModsDialog::ShowSelected()
 {
 	Interaction().SetMouseOverText(nullptr); // it may be a text that goes now
 	const patella::mods::TModInfo *Mod = GetSelected();
-	const bool IsEmpty = Infos.empty();
+	const bool IsEmpty = Mod == nullptr && HasNoMods();
 	const std::array<const char *, ROWS> RowNames{"Name:", "Version:", "Author:", "Rights:", "State:", "Keys:"};
 	for (std::size_t Row = 0; Row < Names.size(); Row++)
 		Names[Row]->SetText(IsEmpty ? "" : RowNames[Row], false);
@@ -4631,16 +4667,23 @@ void TModsDialog::ShowSelected()
 	const bool Asks = IsNew && IsAsked(*Mod);
 	if (!Asks)
 		AskedFor.clear();
+	const bool IsModule = HasId && Mod->IsModule;
 	ShowWindowsButton(HasId && Mod->HasClosedWindows);
+	ShowRestoreButton(IsModule);
+	RestoreButton->SetEnabled(IsModule && Mod->CanRestore);
 	const std::string State = Asks ? "Do you agree to these rights?" : (Mod == nullptr ? "" : Mod->State);
-	SetLines(StateBox, Wrap(OneLine(State), SkinProperties().ListBox.Font, StateBox->TextWidth));
+	std::vector<std::string> StateLines = Wrap(OneLine(State), SkinProperties().ListBox.Font, StateBox->TextWidth);
+	if (IsModule && Mod->IsNeeded)
+		StateLines.emplace_back("The screen needs it.");
+	SetLines(StateBox, StateLines);
 	const char *Agree = "Agree and turn on";
 	const bool MayClick = !Asks || CanAgree(); // else Draw enables the button that asks
 	TurnButton->SetText(HasId && Mod->On ? "Turn off" : (Asks ? Agree : "Turn on"));
-	TurnButton->SetEnabled(HasId && (Mod->On || (Mod->CanTurnOn && MayClick)));
+	TurnButton->SetEnabled(HasId && (Mod->On ? !Mod->IsNeeded : Mod->CanTurnOn && MayClick));
 	const bool IsUpdate = IsNew && Mod->On; // its old version runs
 	ReloadButton->SetText(IsUpdate ? (Asks ? Agree : "New version") : "Reload");
-	ReloadButton->SetEnabled((IsUpdate && MayClick) || (!IsUpdate && HasId && Mod->On && Mod->CanTurnOn && Session().GetConnectionState() == CONNECTION_IN_GAME));
+	// The modules run outside the game, too, and one that failed gets another chance.
+	ReloadButton->SetEnabled(IsModule ? Mod->On : (IsUpdate && MayClick) || (!IsUpdate && HasId && Mod->On && Mod->CanTurnOn && Session().GetConnectionState() == CONNECTION_IN_GAME));
 }
 
 void TModsDialog::KeyPress(int Key)
@@ -4677,10 +4720,15 @@ void TModsDialog::HandleEvent(int Event)
 		Mods().ShowWindows(Mod->Id);
 		NextRead = GetMilliseconds();
 		break;
+	case EVENT_MODS_RESTORE:
 	case EVENT_MODS_TURN:
 	case EVENT_MODS_RELOAD: {
 		if (Mod == nullptr || Mod->Id.empty())
 			return;
+		if (Mod->IsModule) {
+			ChooseModule(Event, *Mod);
+			return;
+		}
 		const std::string Id = Mod->Id;
 		if (Event == EVENT_MODS_TURN && Mod->On) {
 			Mods().SetOn(Id, false);
@@ -4707,6 +4755,22 @@ void TModsDialog::HandleEvent(int Event)
 	default:
 		TERROR1("unknown event", Event);
 	}
+}
+
+// There is nothing to agree to: a module is a part of the client.
+void TModsDialog::ChooseModule(int Event, const patella::mods::TModInfo &Module)
+{
+	const std::string Id = Module.Id;
+	if (Event == EVENT_MODS_RESTORE) {
+		if (Module.CanRestore)
+			Mods().Restore(Id);
+	} else if (Event == EVENT_MODS_RELOAD) {
+		if (Module.On)
+			Mods().Reload(Id);
+	} else if (Module.On ? !Module.IsNeeded : Module.CanTurnOn) {
+		Mods().SetOn(Id, !Module.On);
+	}
+	NextRead = GetMilliseconds(); // as for a mod
 }
 
 // A click may have changed the check box.

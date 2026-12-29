@@ -165,6 +165,8 @@ public:
 	[[nodiscard]] bool GetDragFullStacks() const;
 	void SetHeldKeyWalking(bool Value);
 	[[nodiscard]] bool GetHeldKeyWalking() const;
+	void SetFloatingWindows(bool Value);
+	[[nodiscard]] bool GetFloatingWindows() const;
 	void SetWasdWalking(bool Value);
 	[[nodiscard]] bool GetWasdWalking() const;
 	void SetLogin(bool Remember, int Account, const char *Password);
@@ -222,6 +224,11 @@ public:
 	void SetModDeveloper(bool Value);
 	[[nodiscard]] const std::vector<std::string> &GetMods() const;
 	[[nodiscard]] bool SetMods(std::vector<std::string> Value);
+	// Patella-Plus: the client's modules: whether those of the folder modules run, or the client's own copies; and the ids of
+	// those that the player switched off. SetModulesOff as SetMods.
+	[[nodiscard]] bool GetModulesInFolder() const;
+	[[nodiscard]] const std::vector<std::string> &GetModulesOff() const;
+	[[nodiscard]] bool SetModulesOff(std::vector<std::string> Value);
 	void SetDefaults(TTalkLists &Lists);
 	void SetContentWindowSize(int ID, int Size);
 	int GetContentWindowSize(int ID);
@@ -257,7 +264,7 @@ public:
 	// Init, SavePreferences and Exit read and write Patella.ini (settings/PreferenceKeys.h); the
 	// client never writes Tibia.cfg. Lists is the one client's TTalk.
 	void Init(TTalkLists &Lists);
-	void SavePreferences(TTalkLists &Lists);
+	bool SavePreferences(TTalkLists &Lists); // false: the file can't be read or written
 	void Exit(TTalkLists &Lists);
 
 private:
@@ -275,8 +282,8 @@ private:
 	bool BuyWithBackpacks{};
 	bool IgnoreCapacity{};
 	bool SellEquipped{};
-	// Patella-Plus: the mods that are on.
-	std::vector<std::string> Mods;
+	// Patella-Plus: the mods that are on, and the modules that are off.
+	std::vector<std::string> Mods, ModulesOff;
 	bool ModDeveloper{};
 	bool LevelBar{};
 	bool ShowNewHints{};
@@ -286,12 +293,13 @@ private:
 	int AttackMode{};
 	bool AutoChaseOff{};
 	bool ClassicControl{};
-	bool DragFullStacks{};     // Patella-Plus, not in the original
-	bool HeldKeyWalking{true}; // Patella-Plus, not in the original
-	bool WasdWalking{};        // Patella-Plus, not in the original: W, A, S and D walk, the console's line is off
-	bool Antialiasing{};       // Patella-Plus, not in the original: stretched pictures are smoothed
-	int WalkFrameTime{};       // Patella-Plus, not in the original: the shortest time a walking frame is shown (ms, 0: original)
-	int ClientVersion{};       // Patella-Plus, not in the original: 772 or 800 (ClientVersion.h)
+	bool DragFullStacks{};      // Patella-Plus, not in the original
+	bool HeldKeyWalking{true};  // Patella-Plus, not in the original
+	bool FloatingWindows{true}; // Patella-Plus, not in the original
+	bool WasdWalking{};         // Patella-Plus, not in the original: W, A, S and D walk, the console's line is off
+	bool Antialiasing{};        // Patella-Plus, not in the original: stretched pictures are smoothed
+	int WalkFrameTime{};        // Patella-Plus, not in the original: the shortest time a walking frame is shown (ms, 0: original)
+	int ClientVersion{};        // Patella-Plus, not in the original: 772 or 800 (ClientVersion.h)
 	// Patella-Plus, not in the original: the login dialog's saved account number and password (0 and empty without).
 	bool RememberLogin{};
 	int LoginAccount{};

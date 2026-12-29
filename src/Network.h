@@ -16,6 +16,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 inline constexpr int NUMBEROFSERVER = 4;
 
@@ -37,6 +38,12 @@ struct TServer {
 	bool Available; // false after a failed attempt
 	bool Resolved;  // Address is a numeric IP address
 	int ErrorCode;  // last error for this server
+};
+
+// Patella-Plus: the login server as the player or the build names it, never the IP address that was looked up.
+struct TServerName {
+	std::string Host;
+	int Port;
 };
 
 namespace patella {
@@ -90,6 +97,7 @@ public:
 	void SetServerError(int errorcode);
 	void SetServerIPAddress(const char *ipaddress);
 	bool GetCurrentServer(TServer **Server);
+	[[nodiscard]] TServerName LoginServerName() const;
 	int GetServerErrorCode();
 
 	void BeginCommand(int CommandType);

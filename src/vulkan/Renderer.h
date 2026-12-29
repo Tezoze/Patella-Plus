@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -82,10 +83,13 @@ public:
 	TRenderer &operator=(const TRenderer &) = delete;
 
 	// Creates the instance, picks the device (TDeviceRequest), the queue, the memory allocator, the
-	// pipelines and the first frame. Throws TVulkanError.
+	// pipelines and the first frame. A device that fails is passed over for the next best, and with Automatic the CPU
+	// driver comes last. Throws TVulkanError.
 	void Create(const TDeviceRequest &Request);
 	void Destroy();
 	[[nodiscard]] bool Created() const;
+	// False once the device failed in the middle of a frame: nothing may be drawn any more, only Destroy and Create.
+	[[nodiscard]] bool Usable() const;
 	[[nodiscard]] const TDeviceInfo &Device() const;
 
 	// An image of Width x Height, cleared to 0 (transparent black). Ids from 0 on.
@@ -113,6 +117,8 @@ public:
 	// colours.
 	void DrawPage(int Target, int Image, std::span<const TPageVertex> Vertices, std::span<const int> Indices, float x,
 		float y, platform::TEdgeRect Clip);
+	// Everything that is drawn into Target from now on is cut at Clip, DrawPage's triangles as well; none: at nothing.
+	void SetClip(int Target, std::optional<platform::TEdgeRect> Clip);
 
 	// Ends the frame: with a surface, the rectangle of Image is shown in the window (WindowWidth x
 	// WindowHeight; nothing is shown while that is 0, as for a minimised window); without one the

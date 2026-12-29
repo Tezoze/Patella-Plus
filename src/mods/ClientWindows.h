@@ -4,16 +4,23 @@
 
 #include "mods/ModGame.h"
 #include "mods/ModWindows.h"
+#include "ui/Screen.h"
 
+#include <expected>
 #include <filesystem>
 #include <memory>
+#include <string>
+#include <string_view>
 
 namespace patella::mods {
 
 class IClientWindows : public IModWindows {
 public:
-	virtual void End() noexcept = 0;     // the client ends: no page is left, and none comes any more
-	virtual void Abandon() noexcept = 0; // a fatal error: all stays as it is, and nothing of it runs again
+	// For the modules; it goes before End. It has no parts and nobody draws it before IClientParts::SetScreen (ClientScreen.cpp).
+	[[nodiscard]] virtual std::expected<std::unique_ptr<ui::IScreen>, std::string> MakeScreen() = 0;
+	[[nodiscard]] virtual std::string SetBaseStyle(std::string_view Text) = 0; // ui::SetBaseStyle
+	virtual void End() noexcept = 0;                                           // the client ends: no page is left, and none comes any more
+	virtual void Abandon() noexcept = 0;                                       // a fatal error: all stays as it is, and nothing of it runs again
 };
 
 // Data is the folder mod-data: each mod's windows.json. Game is for lines in the Mods tab.

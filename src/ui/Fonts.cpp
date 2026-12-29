@@ -58,14 +58,9 @@ void TFonts::Read(TPageFont Font)
 	TFace &Its = Faces[static_cast<std::size_t>(Font)];
 	TLetters Letters;
 	if (!Pictures.Letters(Font, Letters)) return;
-	// The client multiplies grey and colour and divides by 256, the surface divides by 255.
-	for (std::uint32_t &Color : Letters.Image.Colors) {
-		std::uint32_t Result = Color & 0xFF000000U;
-		for (int Shift = 0; Shift < 24; Shift += 8) Result |= (Color >> Shift & 255U) * 255U / 256U << Shift;
-		Color = Result;
-	}
 	Drawing.Forget(Its.Image);
 	Its.Image.Pixels = std::move(Letters.Image);
+	Its.Image.IsLetters = true;
 	Its.Letters = std::move(Letters);
 	Rml::FontMetrics &Metrics = Its.Metrics;
 	const auto Height = static_cast<float>(Its.Letters.Height);

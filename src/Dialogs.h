@@ -738,6 +738,7 @@ public:
 	void (*OpenURL)(const char *URL); // the Help button (701)
 	TCheckBox *DragFullStacks;        // Patella-Plus, not in the original
 	TCheckBox *HeldKeyWalking;        // Patella-Plus, not in the original
+	TCheckBox *FloatingWindows;       // Patella-Plus, not in the original
 };
 
 // "Graphics Options": fullscreen and its resolution; Advanced (407)
@@ -866,8 +867,8 @@ private:
 	std::vector<TRow> Rows; // LineText has the names, cut
 };
 
-// Patella-Plus, not in the original: "Mods": the mods in the folder and what the selected one may do, to switch it on and
-// off. What is done here applies at once, and the page follows the mods, which run on behind it.
+// Patella-Plus, not in the original: "Mods": the client's modules, the mods in the folder and what the selected one may do,
+// to switch it on and off. What is done here applies at once, and the page follows the mods, which run on behind it.
 class TModsDialog final : public TWindow {
 public:
 	TModsDialog(const TModsDialog &) = delete;
@@ -894,7 +895,10 @@ private:
 	void SetRow(int Row, const std::string &Text);
 	void ShowBoxes(bool Shown);
 	void ShowWindowsButton(bool Shown);
+	void ShowRestoreButton(bool Shown);
+	void ChooseModule(int Event, const patella::mods::TModInfo &Module);
 	[[nodiscard]] const patella::mods::TModInfo *GetSelected() const;
+	[[nodiscard]] bool HasNoMods() const;
 	[[nodiscard]] bool IsAsked(const patella::mods::TModInfo &Mod) const;
 	[[nodiscard]] bool CanAgree() const;
 
@@ -907,11 +911,12 @@ private:
 	TModList *ListBox;                          // event 11
 	std::array<TLabel *, ROWS> Names{};         // the client's words, "State:"
 	std::array<TLabel *, ROW_STATE> Values{};   // the rows below have a box
-	TLabel *EmptyLabel;                         // where to put mods, while there are none
-	TListBox *StateBox, *KeyBox;                // no children of the page while there are no mods
+	TLabel *EmptyLabel;                         // where to put mods, while there are none and nothing is selected
+	TListBox *StateBox, *KeyBox;                // no children of the page while EmptyLabel says something
 	TTextButton *TurnButton;                    // "Turn on", "Agree and turn on" or "Turn off"
 	TTextButton *ReloadButton;                  // or the way to a running mod's new version
 	TTextButton *WindowsButton;                 // "Show windows", right of the state; a child only while the mod has closed ones
+	TTextButton *RestoreButton;                 // right of the keys; a child only while a module is selected
 	TCheckBox *Developer;                       // nullptr: forced
 };
 // NOLINTEND(cppcoreguidelines-pro-type-vararg)

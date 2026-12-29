@@ -105,6 +105,15 @@ public:
 	bool Unpassable;        // Patella-Plus: 8.60's, the creature blocks the way (0x61, 0x62, 0x92); true in 7.72 and 8.00
 };
 
+// Patella-Plus: what the battle list shows beside a creature's name: the numbers of the pictures, 0 for none.
+struct TCreatureMarks {
+	int Shield = 0; // 1 to 8: 8.60's flags 9 and 10 have the pictures 7 and 8
+	bool ShieldBlinks = false;
+	int Skull = 0; // PK_*
+	bool SkullBlinks = false;
+	int Emblem = 0; // 1 to 3
+};
+
 // A VIP list entry. Preferences.h has the stored data
 // (icon, description, notification) as TBuddy.
 struct TBuddyEntry {
@@ -202,6 +211,10 @@ public:
 	// Patella-Plus: the creatures the battle list has once it is up to date, without a change of it; none without the
 	// player's creature.
 	void ListOpponents(std::vector<const TCreature *> &Result);
+	const TCreature *FindOpponent(uint32 CreatureID); // one of them; nullptr: none
+	// Patella-Plus: one that a module may show or aim at: the player's own or one of the battle list's; nullptr: none. The
+	// table also keeps creatures that are gone.
+	const TCreature *SeenCreature(uint32 CreatureID);
 	TCreature *GetOpponent(int Number);
 
 	// The VIP list.
@@ -335,6 +348,8 @@ public:
 	[[nodiscard]] int GetPartyFlag() const;
 	[[nodiscard]] bool IsPartyLeader() const;       // Patella-Plus: 8.60's, the shield of a leader (1, 4, 6, 8, 10)
 	[[nodiscard]] bool IsSharingExperience() const; // Patella-Plus: 8.60's, a shared experience shield (5-10)
+	// Patella-Plus: another creature's marks, as the player sees them.
+	[[nodiscard]] TCreatureMarks GetMarks(const TCreature &Creature) const;
 
 private:
 	void AddExperienceGain(int Gain); // Patella-Plus

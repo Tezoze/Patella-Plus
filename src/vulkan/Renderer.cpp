@@ -24,13 +24,19 @@
 #include <utility>
 #include <vector>
 
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
 // The SPIR-V of src/vulkan/shaders, compiled by glslang in the build (cmake/Vulkan.cmake).
 #include "ColorKeyFrag.h"
 #include "FillFrag.h"
+#include "PageFrag.h"
 #include "PageVert.h"
 #include "QuadFrag.h"
 #include "QuadVert.h"
 
+#include "log/Log.h"
 #include "types/Cp1252.h"
 #include "vulkan/DeviceChoice.h"
 #include "vulkan/Quads.h"
@@ -298,6 +304,18 @@ bool LoaderAvailable()
 	return volkInitialize() == VK_SUCCESS;
 }
 
+// The CPU driver takes and frees blocks as large as the picture for each picture. Where they happen to lie at the end of the
+// heap, glibc gives them back to the system each time and gets every page of them anew: up to a fifth of the pictures a second.
+// 32 MiB is glibc's own limit for a block of the heap, and what it gives back is twice that when it chooses for itself. Both are
+// needed: with the first alone the blocks don't come from the heap, with the second alone it still gives them back.
+static void KeepHeap()
+{
+#if defined(__GLIBC__)
+	mallopt(M_TRIM_THRESHOLD, 64 << 20);
+	mallopt(M_MMAP_THRESHOLD, 32 << 20);
+#endif
+}
+
 struct TRenderer::TState {
 	vkb::Instance Instance;
 	vkb::Device Device;
@@ -306,6 +324,10 @@ struct TRenderer::TState {
 	std::vector<VkImage> SwapchainImages;
 	std::vector<VkSemaphore> Rendered; // per swapchain image
 	bool SwapchainStale = false;
+	uint32_t WantedWidth = 0; // what the swapchain was asked for; its own size is the surface's, which can be another
+	uint32_t WantedHeight = 0;
+	bool SuboptimalTried = false; // rebuilt for VK_SUBOPTIMAL_KHR, and no picture without it since
+	bool DeviceChosen = false;    // Open got as far as a device
 
 	TDeviceInfo DeviceInfo;
 	VkQueue Queue = VK_NULL_HANDLE;
@@ -425,6 +447,23 @@ struct TRenderer::TState {
 		vkCmdPipelineBarrier2(Commands(), &Dependency);
 	}
 
+	int ClipTarget = -1; // the image that is cut at PartClip; -1: none
+	platform::TEdgeRect PartClip{};
+
+	// Where Target may be drawn into.
+	[[nodiscard]] VkRect2D ScissorOf(int Target) const
+	{
+		const TImage &Image = Images[static_cast<size_t>(Target)];
+		int Left = 0, Top = 0, Right = Image.Width, Bottom = Image.Height;
+		if (Target == ClipTarget) {
+			Left = std::clamp(PartClip.left, 0, Right);
+			Top = std::clamp(PartClip.top, 0, Bottom);
+			Right = std::clamp(PartClip.right, Left, Right);
+			Bottom = std::clamp(PartClip.bottom, Top, Bottom);
+		}
+		return {{Left, Top}, {ToUint(Right - Left), ToUint(Bottom - Top)}};
+	}
+
 	void EndPass()
 	{
 		if (PassTarget >= 0) {
@@ -453,7 +492,7 @@ struct TRenderer::TState {
 		vkCmdBeginRendering(Commands(), &Rendering);
 		const VkViewport Viewport{0.0f, 0.0f, static_cast<float>(Image.Width), static_cast<float>(Image.Height), 0.0f, 1.0f};
 		vkCmdSetViewport(Commands(), 0, 1, &Viewport);
-		const VkRect2D Scissor = Rendering.renderArea;
+		const VkRect2D Scissor = ScissorOf(Target);
 		vkCmdSetScissor(Commands(), 0, 1, &Scissor);
 		PassTarget = Target;
 		BoundPipeline = VK_NULL_HANDLE;
@@ -530,8 +569,8 @@ struct TRenderer::TState {
 	{
 		EndPass();
 		TFrame &F = Frame();
+		Recording = false; // stays so when a call below fails: TRenderer::Usable
 		Check(vkEndCommandBuffer(F.Commands), "vkEndCommandBuffer");
-		Recording = false;
 		VkCommandBufferSubmitInfo CommandInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
 		CommandInfo.commandBuffer = F.Commands;
 		VkSemaphoreSubmitInfo WaitInfo{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
@@ -750,10 +789,11 @@ struct TRenderer::TState {
 		Stages[1].pName = "main";
 		const VkVertexInputBindingDescription Binding{0, ForPages ? static_cast<uint32_t>(sizeof(TPageVertex)) : static_cast<uint32_t>(sizeof(TVertex)),
 			VK_VERTEX_INPUT_RATE_VERTEX};
-		const std::array<VkVertexInputAttributeDescription, 3> PageAttributes = {{
+		const std::array<VkVertexInputAttributeDescription, 4> PageAttributes = {{
 			{0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(TPageVertex, x)},
 			{1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(TPageVertex, u)},
 			{2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(TPageVertex, r)},
+			{3, 0, VK_FORMAT_R32_UINT, offsetof(TPageVertex, IsLetter)},
 		}};
 		const std::array<VkVertexInputAttributeDescription, 3> Attributes = {{
 			{0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(TVertex, x)},
@@ -763,7 +803,7 @@ struct TRenderer::TState {
 		VkPipelineVertexInputStateCreateInfo Input{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
 		Input.vertexBindingDescriptionCount = 1;
 		Input.pVertexBindingDescriptions = &Binding;
-		Input.vertexAttributeDescriptionCount = 3;
+		Input.vertexAttributeDescriptionCount = ForPages ? 4 : 3;
 		Input.pVertexAttributeDescriptions = ForPages ? PageAttributes.data() : Attributes.data();
 		VkPipelineInputAssemblyStateCreateInfo Assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
 		Assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -860,13 +900,15 @@ struct TRenderer::TState {
 		VkShaderModule FillFragment = Module(FillFragSpirv, sizeof(FillFragSpirv));
 		VkShaderModule Key = Module(ColorKeyFragSpirv, sizeof(ColorKeyFragSpirv));
 		VkShaderModule PageVertex = Module(PageVertSpirv, sizeof(PageVertSpirv));
+		VkShaderModule PageFragment = Module(PageFragSpirv, sizeof(PageFragSpirv));
 		Textured = Pipeline(Vertex, Quad, true);
-		Page = Pipeline(PageVertex, Quad, true, true);
+		Page = Pipeline(PageVertex, PageFragment, true, true);
 		Fill = Pipeline(Vertex, FillFragment, false);
 		ColorKey = Pipeline(Vertex, Key, false);
 		vkDestroyShaderModule(Device.device, Vertex, nullptr);
 		vkDestroyShaderModule(Device.device, Quad, nullptr);
 		vkDestroyShaderModule(Device.device, PageVertex, nullptr);
+		vkDestroyShaderModule(Device.device, PageFragment, nullptr);
 		vkDestroyShaderModule(Device.device, FillFragment, nullptr);
 		vkDestroyShaderModule(Device.device, Key, nullptr);
 	}
@@ -918,15 +960,35 @@ struct TRenderer::TState {
 			Rendered.push_back(Semaphore);
 		}
 		SwapchainStale = false;
+		WantedWidth = Width;
+		WantedHeight = Height;
 		return true;
+	}
+
+	// The swapchain still shows its pictures, but no longer fits the surface as well as it could. Some displays say so of
+	// every swapchain: a new one is made once, and after that only when the surface has another size.
+	void NoteSuboptimal()
+	{
+		if (!SuboptimalTried) {
+			SuboptimalTried = true;
+			SwapchainStale = true;
+			return;
+		}
+		VkSurfaceCapabilitiesKHR Capabilities;
+		Check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(Device.physical_device.physical_device, Surface, &Capabilities),
+			"vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+		const VkExtent2D Now = Capabilities.currentExtent;
+		if (Now.width != UINT32_MAX && (Now.width != Swapchain.extent.width || Now.height != Swapchain.extent.height))
+			SwapchainStale = true;
 	}
 
 	// --- creation ---
 
-	// The instance and a device of the kind wanted; false when there is none (the instance is gone
-	// again then).
-	bool Open(const TDeviceRequest &Request, bool Cpu, int GpuIndex)
+	// The instance and a device of the kind wanted, the best one after the first Skip; false when there is none (the
+	// instance is gone again then).
+	bool Open(const TDeviceRequest &Request, bool Cpu, int GpuIndex, size_t Skip)
 	{
+		DeviceChosen = false;
 		vkb::InstanceBuilder Builder = NewInstanceBuilder(Request.SurfaceExtension);
 		if (Request.Validation)
 			Builder.request_validation_layers(true).use_default_debug_messenger();
@@ -950,7 +1012,7 @@ struct TRenderer::TState {
 		const vkb::PhysicalDevice *Chosen = nullptr;
 		if (!Candidates.empty()) {
 			if (Indexed) {
-				if (static_cast<size_t>(GpuIndex) < Candidates.size())
+				if (Skip == 0 && static_cast<size_t>(GpuIndex) < Candidates.size())
 					Chosen = &Candidates[static_cast<size_t>(GpuIndex)];
 			} else {
 				// The best kind first (discrete, integrated, virtual, other), in the loader's order.
@@ -958,7 +1020,8 @@ struct TRenderer::TState {
 					[](const vkb::PhysicalDevice &a, const vkb::PhysicalDevice &b) {
 						return TypeRank(a.properties.deviceType) < TypeRank(b.properties.deviceType);
 					});
-				Chosen = &Candidates.front();
+				if (Skip < Candidates.size())
+					Chosen = &Candidates[Skip];
 			}
 		}
 		if (Chosen == nullptr) {
@@ -969,6 +1032,8 @@ struct TRenderer::TState {
 			Instance = vkb::Instance{};
 			return false;
 		}
+		DeviceChosen = true;
+		DeviceInfo = InfoOf(*Chosen);
 		const vkb::DeviceBuilder DeviceBuilder(*Chosen);
 		Device = Value(DeviceBuilder.build(), "creating the Vulkan device");
 		volkLoadDevice(Device.device);
@@ -981,8 +1046,27 @@ struct TRenderer::TState {
 			if (!Supported)
 				throw TVulkanError("the graphics queue of " + Chosen->name + " cannot present to the window");
 		}
-		DeviceInfo = InfoOf(*Chosen);
 		return true;
+	}
+
+	// The first device of one side that can be opened and set up, the best first. False when there is none; Reason is then
+	// why the last one could not, or empty.
+	bool OpenAny(const TDeviceRequest &Request, bool Cpu, int GpuIndex, std::string &Reason)
+	{
+		for (size_t Skip = 0;; Skip++) {
+			try {
+				if (!Open(Request, Cpu, GpuIndex, Skip))
+					return false;
+				SetUp();
+				return true;
+			} catch (const TVulkanError &Error) {
+				Reason = Error.what();
+				log::Warn("the graphics device {} cannot be used: {}", DeviceChosen ? DeviceInfo.Name : std::string("(none)"), Reason);
+				Destroy();
+				if (!DeviceChosen)
+					return false; // the instance or the window's surface, the same for every device
+			}
+		}
 	}
 
 	void Create(const TDeviceRequest &Request)
@@ -990,20 +1074,32 @@ struct TRenderer::TState {
 		if (volkInitialize() != VK_SUCCESS)
 			throw TVulkanError("no Vulkan loader (vulkan-1.dll)");
 		bool Opened = false;
+		std::string Reason;
 		if (Request.Kind != TDeviceKind::Cpu)
-			Opened = Open(Request, false, Request.Kind == TDeviceKind::Gpu ? Request.GpuIndex : -1);
+			Opened = OpenAny(Request, false, Request.Kind == TDeviceKind::Gpu ? Request.GpuIndex : -1, Reason);
 		if (!Opened && Request.Kind != TDeviceKind::Gpu) {
 			if (Request.CpuDriverManifest.empty())
-				throw TVulkanError("no GPU with Vulkan 1.3 and no CPU driver");
+				throw TVulkanError("no usable GPU with Vulkan 1.3 and no CPU driver" + Because(Reason));
+			KeepHeap();
 			const TDriverFiles Driver(Request.CpuDriverManifest);
-			Opened = Open(Request, true, -1);
+			Reason.clear();
+			Opened = OpenAny(Request, true, -1, Reason);
 			if (!Opened)
 				throw TVulkanError("the CPU driver " + Request.CpuDriverManifest
-					+ " offers no device (an elevated process ignores VK_DRIVER_FILES)");
+					+ " offers no usable device" + (Reason.empty() ? std::string(" (an elevated process ignores VK_DRIVER_FILES)") : Because(Reason)));
 		}
 		if (!Opened)
-			throw TVulkanError("no GPU with Vulkan 1.3");
+			throw TVulkanError("no usable GPU with Vulkan 1.3" + Because(Reason));
+	}
 
+	static std::string Because(const std::string &Reason)
+	{
+		return Reason.empty() ? std::string() : ": " + Reason;
+	}
+
+	// What an open device needs before the first frame.
+	void SetUp()
+	{
 		VmaVulkanFunctions Functions{};
 		Functions.vkGetInstanceProcAddr = vkGetInstanceProcAddr;
 		Functions.vkGetDeviceProcAddr = vkGetDeviceProcAddr;
@@ -1137,6 +1233,11 @@ void TRenderer::Destroy()
 bool TRenderer::Created() const
 {
 	return State != nullptr;
+}
+
+bool TRenderer::Usable() const
+{
+	return State != nullptr && State->Recording;
 }
 
 const TDeviceInfo &TRenderer::Device() const
@@ -1313,11 +1414,11 @@ void TRenderer::DrawPage(int Target, int Image, std::span<const TPageVertex> Ver
 	float x, float y, platform::TEdgeRect Clip)
 {
 	TState &S = *State;
-	const TImage &To = S.Images[static_cast<size_t>(Target)];
-	const int Left = std::max(Clip.left, 0);
-	const int Top = std::max(Clip.top, 0);
-	const int Right = std::min(Clip.right, To.Width);
-	const int Bottom = std::min(Clip.bottom, To.Height);
+	const VkRect2D Whole = S.ScissorOf(Target);
+	const int Left = std::max(Clip.left, Whole.offset.x);
+	const int Top = std::max(Clip.top, Whole.offset.y);
+	const int Right = std::min(Clip.right, Whole.offset.x + static_cast<int>(Whole.extent.width));
+	const int Bottom = std::min(Clip.bottom, Whole.offset.y + static_cast<int>(Whole.extent.height));
 	if (Left >= Right || Top >= Bottom || Vertices.empty() || Indices.empty())
 		return;
 	VkDeviceSize VertexOffset = 0, IndexOffset = 0;
@@ -1341,9 +1442,19 @@ void TRenderer::DrawPage(int Target, int Image, std::span<const TPageVertex> Ver
 	const VkRect2D Scissor{{Left, Top}, {ToUint(Right - Left), ToUint(Bottom - Top)}};
 	vkCmdSetScissor(S.Commands(), 0, 1, &Scissor);
 	vkCmdDrawIndexed(S.Commands(), static_cast<uint32_t>(Indices.size()), 1, 0, 0, 0);
-	// Everything else draws on the whole target.
-	const VkRect2D Whole{{0, 0}, {ToUint(To.Width), ToUint(To.Height)}};
+	// Everything else isn't cut there.
 	vkCmdSetScissor(S.Commands(), 0, 1, &Whole);
+}
+
+void TRenderer::SetClip(int Target, std::optional<platform::TEdgeRect> Clip)
+{
+	TState &S = *State;
+	S.ClipTarget = Clip ? Target : -1;
+	S.PartClip = Clip.value_or(platform::TEdgeRect{});
+	if (S.PassTarget != Target)
+		return; // BeginPass sets it
+	const VkRect2D Scissor = S.ScissorOf(Target);
+	vkCmdSetScissor(S.Commands(), 0, 1, &Scissor);
 }
 
 bool TRenderer::Present(int Image, int x, int y, int Width, int Height, uint32_t WindowWidth, uint32_t WindowHeight,
@@ -1356,8 +1467,8 @@ bool TRenderer::Present(int Image, int x, int y, int Width, int Height, uint32_t
 		S.NextFrame();
 		return false;
 	}
-	if (S.Swapchain.swapchain == VK_NULL_HANDLE || S.SwapchainStale || S.Swapchain.extent.width != WindowWidth
-		|| S.Swapchain.extent.height != WindowHeight) {
+	if (S.Swapchain.swapchain == VK_NULL_HANDLE || S.SwapchainStale || S.WantedWidth != WindowWidth
+		|| S.WantedHeight != WindowHeight) {
 		if (!S.RecreateSwapchain(WindowWidth, WindowHeight)) {
 			S.Submit(VK_NULL_HANDLE, VK_NULL_HANDLE);
 			S.NextFrame();
@@ -1374,7 +1485,7 @@ bool TRenderer::Present(int Image, int x, int y, int Width, int Height, uint32_t
 		return false;
 	}
 	if (Acquired == VK_SUBOPTIMAL_KHR)
-		S.SwapchainStale = true;
+		S.NoteSuboptimal();
 	else
 		Check(Acquired, "vkAcquireNextImageKHR");
 	VkImage Target = S.SwapchainImages[Index];
@@ -1407,10 +1518,14 @@ bool TRenderer::Present(int Image, int x, int y, int Width, int Height, uint32_t
 	Info.pSwapchains = &S.Swapchain.swapchain;
 	Info.pImageIndices = &Index;
 	const VkResult Presented = vkQueuePresentKHR(S.Queue, &Info);
-	if (Presented == VK_ERROR_OUT_OF_DATE_KHR || Presented == VK_SUBOPTIMAL_KHR)
+	if (Presented == VK_ERROR_OUT_OF_DATE_KHR)
 		S.SwapchainStale = true;
+	else if (Presented == VK_SUBOPTIMAL_KHR)
+		S.NoteSuboptimal();
 	else
 		Check(Presented, "vkQueuePresentKHR");
+	if (Acquired == VK_SUCCESS && Presented == VK_SUCCESS)
+		S.SuboptimalTried = false;
 	S.NextFrame();
 	return true;
 }

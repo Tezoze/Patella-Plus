@@ -1,0 +1,6 @@
+{
+	"id": "game_battle",
+	"name": "Battle window",
+	"api": 1,
+	"needs": ["corelib", "game_interface"]
+}

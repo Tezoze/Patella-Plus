@@ -65,5 +65,7 @@ IWindow &WindowDesktop();
 // time, also before main, as Windows' GetCommandLine).
 [[nodiscard]] const std::vector<std::string> &Arguments();
 #endif
+// Whether the command line has this word, of ASCII alone.
+[[nodiscard]] bool HasArgument(std::string_view Word);
 
 } // namespace patella::platform

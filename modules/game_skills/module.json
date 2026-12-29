@@ -1,0 +1,6 @@
+{
+	"id": "game_skills",
+	"name": "Skills window",
+	"api": 1,
+	"needs": ["corelib", "game_interface"]
+}

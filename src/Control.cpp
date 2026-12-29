@@ -15,7 +15,8 @@
 // menu or an action. Parameters that are strings or arrays belong to the
 // event and are deleted here.
 
-#include "ConsoleWindow.h"
+#include "ConsoleWindow.h" // first: its common.h configures the CRT for the headers after it
+#include "AutomapFile.h"
 #include "BuildTexts.h"
 #include "ClientVersion.h"
 #include "log/Log.h"
@@ -31,6 +32,7 @@
 #include "Map.h"
 #include "Objects.h"
 #include "Communication.h"
+#include "mods/ClientScreen.h"
 #include "mods/Mods.h"
 #include "Creatures.h"
 #include "graphics.h"
@@ -50,6 +52,9 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <optional>
+#include <string>
+#include <vector>
 #include "vulkan/DeviceSettings.h"
 #include "vulkan/DeviceChoice.h"
 
@@ -87,6 +92,7 @@ void patella::TGUI::Resize(int Width, int Height)
 		Height = Mode->Height;
 	}
 	MainWindow->SetSize(Width, Height);
+	Mods().Settle(); // Patella-Plus: for each size, because the console's height depends on the one before
 	if (ModalWindow != nullptr) {
 		if (Interaction.GetActionState() == ACTIONSTATE_CONTEXT_MENU) {
 			DeleteComponent(ModalWindow);
@@ -158,13 +164,18 @@ void patella::TGUI::ChangeDevice(patella::vulkan::TDeviceButton Button)
 void patella::TGUI::Redraw(bool Force)
 {
 	CheckSurface(Force);
+	Map().SaveAutomapWhenDue(GetMilliseconds()); // Patella-Plus
 	if (GraphicsEngine().GetSurface()->IsUnavailable()) {
 		patella::platform::Platform().Clock.FrameWait(10); // Sleep(10): the platform's frame wait
 		return;
 	}
-	MainWindow->Draw(1, 0, 0);
-	if (ModalWindow != nullptr)
-		ModalWindow->Draw(1, ModalWindow->OffsetX, ModalWindow->OffsetY);
+	Mods().Settle(); // Patella-Plus
+	{
+		const patella::TPartsWait Wait; // Patella-Plus
+		MainWindow->Draw(1, 0, 0);
+		if (ModalWindow != nullptr)
+			ModalWindow->Draw(1, ModalWindow->OffsetX, ModalWindow->OffsetY);
+	}
 	Interaction.UpdateBlinkState();
 	const char *Tooltip = Interaction.GetMouseOverText();
 	if (Tooltip != nullptr) {
@@ -256,6 +267,9 @@ void patella::TGUI::Redraw(bool Force)
 // Game packet 0x0a, once the connection state is 8.
 void patella::TGUI::EnterGame()
 {
+	// Patella-Plus: the server's automap. Its lines come after Talk.Reset, which empties the console.
+	const TServerName Server = Network.LoginServerName();
+	const std::vector<std::string> AutomapLines = Map().OpenAutomap(patella::AutomapFileName(Server.Host, Server.Port));
 	MainWindow->ChangeMode(true);
 	if (ModalWindow == nullptr) {
 		Interaction.SetActionState(ACTIONSTATE_NONE);
@@ -266,13 +280,19 @@ void patella::TGUI::EnterGame()
 	Creatures().Reset();
 	Talk.Reset();
 	Talk.ShowPermanentIgnoreWarning();
+	for (const std::string &Line : AutomapLines) { // Patella-Plus
+		if (Talk.DefaultTextBuffer != nullptr)
+			Talk.AddTextBufferLine(Talk.DefaultTextBuffer, 0, Line.c_str(), TALK_EVENT_STATUS_MESSAGE, nullptr, 0);
+		Talk.SetConsoleChanged();
+	}
 	Map().SetAmbientLight(-1, 0);
 }
 
 // The game connection was closed.
 void patella::TGUI::LeaveGame()
 {
-	Mods().Stop(); // Patella-Plus
+	Mods().Stop();       // Patella-Plus
+	Map().SaveAutomap(); // Patella-Plus
 	MainWindow->ChangeMode(false);
 	if (ModalWindow != nullptr) {
 		DeleteComponent(ModalWindow);
@@ -304,6 +324,7 @@ void patella::TGUI::MouseMove(int x, int y)
 		Interaction.CheckDragStart(x, y);
 		[[fallthrough]];
 	default:
+		Mods().Settle(); // Patella-Plus: as before every MainWindow-> of the mouse below, so that it finds what is there now
 		MainWindow->MouseMove(x, y);
 		break;
 	case ACTIONSTATE_DIALOG:
@@ -312,6 +333,7 @@ void patella::TGUI::MouseMove(int x, int y)
 		ModalWindow->MouseMove(x - ModalWindow->OffsetX, y - ModalWindow->OffsetY);
 		break;
 	case ACTIONSTATE_HELP: {
+		Mods().Settle(); // Patella-Plus
 		Help.SetPosition(0, 0);
 		Help.SetSize(0, 0);
 		MainWindow->HelpMouseMove(x, y);
@@ -340,6 +362,7 @@ void patella::TGUI::LeftButtonDown(int x, int y, int Flags)
 	patella::BeginClick(); // Patella-Plus
 	switch (Interaction.GetActionState()) {
 	case ACTIONSTATE_NONE:
+		Mods().Settle(); // Patella-Plus
 		Interaction.SetDragStart(x, y);
 		MainWindow->LeftButtonDown(x, y, Flags);
 		Interaction.SetActionState(ACTIONSTATE_LEFT_BUTTON_DOWN);
@@ -366,6 +389,8 @@ void patella::TGUI::LeftButtonDown(int x, int y, int Flags)
 // release with Flags 0x200.
 void patella::TGUI::LeftButtonUp(int x, int y, int Flags)
 {
+	if (ModalWindow == nullptr)
+		Mods().Settle(); // Patella-Plus
 	switch (Interaction.GetActionState()) {
 	case ACTIONSTATE_NONE:
 		if (MainWindow->GetCapture() != nullptr) {
@@ -417,6 +442,7 @@ void patella::TGUI::LeftButtonDoubleClick(int x, int y, int Flags)
 	patella::BeginClick(); // Patella-Plus
 	switch (Interaction.GetActionState()) {
 	case ACTIONSTATE_NONE:
+		Mods().Settle(); // Patella-Plus
 		Interaction.SetDragStart(x, y);
 		MainWindow->LeftButtonDoubleClick(x, y, Flags);
 		Interaction.SetActionState(ACTIONSTATE_LEFT_BUTTON_DOWN);
@@ -469,6 +495,8 @@ void patella::TGUI::RightButtonDown([[maybe_unused]] int x, [[maybe_unused]] int
 // release with Flags 0x200.
 void patella::TGUI::RightButtonUp(int x, int y, int Flags)
 {
+	if (ModalWindow == nullptr)
+		Mods().Settle(); // Patella-Plus
 	switch (Interaction.GetActionState()) {
 	case ACTIONSTATE_NONE:
 		if (MainWindow->GetCapture() != nullptr)
@@ -524,6 +552,7 @@ void patella::TGUI::MouseWheel(int x, int y, int Direction)
 		ModalWindow->MouseWheel(x - ModalWindow->OffsetX, y - ModalWindow->OffsetY, Direction);
 		break;
 	default:
+		Mods().Settle(); // Patella-Plus
 		MainWindow->MouseWheel(x, y, Direction);
 		break;
 	}
@@ -540,9 +569,9 @@ void patella::TGUI::NoteKey(bool Repeat, bool IsModifier, bool IsLetter)
 		ModHoldsKey = false;
 }
 
-// Patella-Plus, not in the original: whether a mod takes the key. Only in the game and without a dialog, but the repeats of
-// a key that a mod took go nowhere else, whatever has opened or whichever modifier was let go since: Ctrl+Shift+Q would
-// become the client's Ctrl+Q.
+// Patella-Plus, not in the original: whether a mod takes the key. Only with the game's window and without a dialog, but the
+// repeats of a key that a mod took go nowhere else, whatever has opened or whichever modifier was let go since:
+// Ctrl+Shift+Q would become the client's Ctrl+Q.
 bool patella::TGUI::TakeModKey(int Key)
 {
 	const bool IsModifier = (Key & ~(KEY_SHIFT | KEY_CONTROL | KEY_ALT)) == 0;
@@ -552,14 +581,23 @@ bool patella::TGUI::TakeModKey(int Key)
 	const bool IsLetter = Code >= 'a' && Code <= 'z';
 	// Return with Ctrl makes the character of Ctrl+J, which nobody pressed.
 	const bool IsOtherKey = IsLetter && !KeyIsLetter && (Key & KEY_CONTROL) != 0;
-	if (IsOtherKey || ModalWindow != nullptr || Session().GetConnectionState() != CONNECTION_IN_GAME) {
+	if (IsOtherKey || ModalWindow != nullptr || !MainWindow->IsOfGame()) {
 		if (!KeyRepeats)
 			Mods().TakeKey(0, false); // no mod's key, but it ends the one held before
 		return false;
 	}
+	// The WASD walking's keys are nobody else's, but with Shift a mod may have one.
+	const bool Walks = MainWindow->WasdKey(Key) != 0;
+	const bool IsShifted = (Key & KEY_SHIFT) != 0;
 	if (IsLetter)
 		Key -= 'a' - 'A';
-	if (!Mods().TakeKey(Key, KeyRepeats))
+	if (Walks && !IsShifted) {
+		if (!KeyRepeats)
+			Mods().TakeKey(0, false);
+		return false;
+	}
+	// A module's key does the same with Shift, as every key of the client (CheckHotkey), unless that is bound itself.
+	if (!Mods().TakeKey(Key, KeyRepeats) && (Walks || !IsShifted || Code >= KEY_F1 || !Mods().TakeModuleKey(Key & ~KEY_SHIFT, KeyRepeats)))
 		return false;
 	ModHoldsKey = true;
 	if (!KeyRepeats && Interaction.GetActionState() == ACTIONSTATE_HELP) // as every key ends it (KeyPress)
@@ -580,6 +618,14 @@ void patella::TGUI::KeyPress(int Key)
 	KeyFlags = Key & (KEY_SHIFT | KEY_CONTROL | KEY_ALT);
 	if (Key == (KEY_ALT | KEY_F8)) {
 		ShowFPS = !ShowFPS;
+		return;
+	}
+	// Patella-Plus: a mod's page that has the keyboard gets Escape before a module's key does.
+	if ((Key & KEY_CODE_MASK) == KEY_ESCAPE && !(KeyRepeats && ModHoldsKey) && patella::PressPageKey(Key, KeyRepeats)) {
+		if (!KeyRepeats)
+			Mods().TakeKey(0, false);
+		LastMouseMove = 0;
+		Interaction.SetMouseOverText(nullptr);
 		return;
 	}
 	if (TakeModKey(Key)) {
@@ -700,6 +746,7 @@ void patella::TGUI::ConnectionEstablished()
 // moves state 3 to 4 and state 6 to 7.
 void patella::TGUI::ReceivePackets()
 {
+	std::optional<patella::TPartsWait> Wait(std::in_place); // Patella-Plus
 	int Type = -1;
 	while ((Type = Network.GetNextCommand()) != -1) {
 		Communication.LastPacketTypes[Communication.LastPacketIndex] = (uint8)Type;
@@ -857,10 +904,12 @@ void patella::TGUI::ReceivePackets()
 				// Patella-Plus: 8.60's messages 0x3a, 0x3b and 0x3d (NpcTradeWindow.h).
 				if (Type == GAME_RECEIVE_NPC_TRADE_OPEN) {
 					Communication.ReceiveNpcTradeOpen();
+					Wait.reset(); // it is read, and the modules make room while the window opens
 					OpenNpcTradeWindow(*MainWindow);
+					Wait.emplace();
 				} else if (Type == GAME_RECEIVE_NPC_TRADE_GOODS) {
 					Communication.ReceiveNpcTradeGoods();
-					UpdateNpcTradeGoods(*MainWindow);
+					UpdateNpcTradeGoods();
 				} else {
 					Communication.ReceiveNpcTradeClose();
 					CloseNpcTradeWindow(*MainWindow);
@@ -967,10 +1016,12 @@ void patella::TGUI::TimerEvent()
 		// The original's order: a call's arguments right to left (MSVC; GCC and Clang may differ).
 		const int MouseY = Interaction.GetMouseY();
 		const int MouseX = Interaction.GetMouseX();
-		if (ModalWindow != nullptr)
+		if (ModalWindow != nullptr) {
 			ModalWindow->MouseHover(MouseX - ModalWindow->OffsetX, MouseY - ModalWindow->OffsetY);
-		else
+		} else {
+			Mods().Settle(); // Patella-Plus
 			MainWindow->MouseHover(MouseX, MouseY);
+		}
 		if (Interaction.GetMouseOverText() != nullptr) {
 			const int TextY = Interaction.GetMouseY();
 			Interaction.SetMouseOverTextPosition(Interaction.GetMouseX(), TextY);
@@ -988,10 +1039,12 @@ void patella::TGUI::TimerEvent()
 			// The original's order: a call's arguments right to left (MSVC; GCC and Clang may differ).
 			const int MouseY = Interaction.GetMouseY();
 			const int MouseX = Interaction.GetMouseX();
-			if (ModalWindow != nullptr)
+			if (ModalWindow != nullptr) {
 				ModalWindow->MouseWheel(MouseX - ModalWindow->OffsetX, MouseY - ModalWindow->OffsetY, 6);
-			else
+			} else {
+				Mods().Settle(); // Patella-Plus
 				MainWindow->MouseWheel(MouseX, MouseY, 6);
+			}
 		}
 	}
 	Network.CheckConnectionTimeout();
@@ -1003,7 +1056,7 @@ void patella::TGUI::TimerEvent()
 // or the queue is empty. Events below 0x34 that open a window open a
 // centred dialog (action state 10), 0x34-0x3c open a context menu at the
 // mouse (state 11). Event 0x40 (logout) is posted again while connected and
-// ends the loop; 0x48 ends the program. Odd cases kept from the binary:
+// ends the loop; 0x48 ended the program and is a module's menu here. Odd cases kept from the binary:
 // event 0x2f passes Param2 twice to OpenChannel, and event 0x32 deletes
 // Param2 after using Param1.
 void patella::TGUI::ProcessEvents()
@@ -1261,12 +1314,6 @@ void patella::TGUI::ProcessEvents()
 				MainWindow->Width, MainWindow->Height);
 			break;
 		}
-		case MESSAGE_SKILL_MENU: {
-			const TMousePosition Mouse = MousePosition();
-			ModalWindow = new TSkillContextMenu(reinterpret_cast<TSkillsWindowBody *>(Param1), Mouse.x, Mouse.y,
-				MainWindow->Width, MainWindow->Height);
-			break;
-		}
 		// Patella-Plus: 8.60's NPC trade window's menu (message 0x4a) and its close (message 0x3e).
 		case MESSAGE_NPC_TRADE_MENU: {
 			const TMousePosition Mouse = MousePosition();
@@ -1330,6 +1377,11 @@ void patella::TGUI::ProcessEvents()
 		case MESSAGE_MOD_DIALOG: // Patella-Plus; it may be gone again
 			ModalWindow = patella::CreateModDialog((int)Param1);
 			break;
+		case MESSAGE_MOD_MENU: { // Patella-Plus; it may be gone again
+			const TMousePosition Mouse = MousePosition();
+			ModalWindow = patella::CreateModMenu((int)Param1, Mouse.x, Mouse.y, MainWindow->Width, MainWindow->Height);
+			break;
+		}
 		case MESSAGE_REPORT_OFFENCE_DIALOG: // Patella-Plus: 8.60's
 			ModalWindow = CreateReportOffenceDialog((int)Param1);
 			break;
@@ -1347,8 +1399,8 @@ void patella::TGUI::ProcessEvents()
 		}
 		if (ModalWindow != nullptr) {
 			patella::EndPageText(); // Patella-Plus
-			// Patella-Plus: 8.60's dialogs come after the menus, its NPC trade menu after them.
-			if ((Type < MESSAGE_FIRST_MENU || Type > MESSAGE_SKILL_MENU) && Type != MESSAGE_NPC_TRADE_MENU) {
+			// Patella-Plus: 8.60's dialogs come after the menus, its NPC trade menu and the modules' menus after them.
+			if ((Type < MESSAGE_FIRST_MENU || Type > MESSAGE_LAST_MENU) && Type != MESSAGE_NPC_TRADE_MENU && Type != MESSAGE_MOD_MENU) {
 				ModalWindow->SetPosition(MainWindow->Width / 2 - ModalWindow->Width / 2,
 					MainWindow->Height / 2 - ModalWindow->Height / 2);
 				Interaction.SetActionState(ACTIONSTATE_DIALOG);
@@ -1463,7 +1515,7 @@ void patella::TGUI::ExitControl()
 {
 	Mods().Stop(); // Patella-Plus
 	GUI().ExitMainWindow();
-	Mods().Close(); // Patella-Plus: the pages' images go before the surfaces
+	Mods().Close(); // Patella-Plus: the modules' screen, then all pages' images, before the surfaces
 	ExitHotkeys();
 	::Communication().Exit();
 	::Network().Exit();

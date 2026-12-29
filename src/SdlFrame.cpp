@@ -22,6 +22,7 @@
 
 #include "GUI.h"
 #include "MainWindow.h"
+#include "Map.h"
 #include "Network.h"
 #include "Preferences.h"
 #include "Status.h"
@@ -61,6 +62,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <string>
@@ -1067,6 +1069,10 @@ bool Create(bool Gamemaster, const char *Title, const char *ClassName)
 	DefaultCursor = LoadClientCursor(0x84);
 	HandCursor = LoadClientCursor(0x89);
 	Preferences().SetWindowedMode(-1, -1, 0, 0, false);
+	// Patella-Plus: the servers' automap files, and the folder of the original's.
+	const patella::platform::TDataFileSystem &Files = patella::platform::SystemFileSystem();
+	const std::filesystem::path OldFiles = Files.PathOf("00000000.map").parent_path();
+	Map().SetAutomapFolders(Files.SettingsFolder() / "automap", OldFiles.empty() ? "." : OldFiles);
 	GUI().InitControl(Gamemaster);
 	Preferences().SetViewMode(1);
 

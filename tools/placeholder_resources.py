@@ -2,15 +2,12 @@
 
 Usage: python -I tools/placeholder_resources.py <outdir>
 
-Hosted CI builds the full client but has no Tibia.exe and must never get it. Patella.rc takes
+Hosted CI builds the full client but has no Tibia.exe and must never get it; others may have none. Patella.rc takes
 cursor_132.cur, cursor_137.cur and icon_128.ico from the include path; on a machine with Tibia.exe they come from
-tools/extract_resources.py (cmake/Resources.cmake). Here the same file names hold plain generated shapes (a hollow square
-for the cursors, a solid square for the icon) drawn from nothing but this script; they are not CipSoft's pictures and
-not derived from them.
+tools/extract_resources.py. Here the same file names hold a crosshair, a magnifier and a solid square (the icon), each
+calculated from the few lines below; they are not CipSoft's pictures and not made from them.
 
-cmake/WindowsX64.cmake and cmake/LinuxX64.cmake run this only with PATELLA_PLACEHOLDER_RESOURCES=ON and refuse that
-option where a Tibia.exe exists, so a local build never gets them. resources.tsv (the marker the build depends on)
-says what they are.
+cmake/Resources.cmake says when a build gets them. resources.tsv (the marker the build depends on) says what they are.
 """
 
 import os
@@ -40,21 +37,36 @@ def dib(xor_pixel, and_pixel):
 	return header + table + xor_rows + and_rows
 
 
-def border(x, y, thickness=2, inset=4):
-	"""A hollow square of the given thickness, inset from the picture's edge."""
-	lo, hi = inset, SIZE - 1 - inset
-	if not (lo <= x <= hi and lo <= y <= hi):
-		return False
-	return x < lo + thickness or x > hi - thickness or y < lo + thickness or y > hi - thickness
-
-
 def inside(x, y, inset=4):
 	return inset <= x < SIZE - inset and inset <= y < SIZE - inset
 
 
-def cursor_file(hot_x, hot_y):
-	"""A monochrome .cur: the XOR mask is the white border, the AND mask keeps everything outside the square."""
-	image = dib(border, lambda x, y: not inside(x, y))
+def crosshair(x, y):
+	"""Four triangles that point at the middle."""
+	dx, dy = abs(x - 16), abs(y - 16)
+	along, across = max(dx, dy), min(dx, dy)
+	return along <= 9 and across <= along - 4
+
+
+def magnifier(x, y):
+	"""A lens with a glint, and a handle to the lower right."""
+	dx, dy = x - 13, y - 13
+	square = dx * dx + dy * dy
+	is_ring = 36 <= square <= 60
+	is_glint = 9 <= square <= 13 and dx < 0 and dy < 0
+	is_handle = square > 60 and abs(dx - dy) <= 2 and 11 <= dx + dy <= 25
+	return is_ring or is_glint or is_handle
+
+
+# By file name: the shape, and the hot spot, which is the middle of the crosshair or of the lens.
+CURSORS = {"cursor_132.cur": (crosshair, 16, 16), "cursor_137.cur": (magnifier, 13, 13)}
+
+
+def cursor_file(name):
+	"""A monochrome .cur: the shape in white with a black outline one pixel wide; the rest is transparent."""
+	shape, hot_x, hot_y = CURSORS[name]
+	near = (-1, 0, 1)
+	image = dib(shape, lambda x, y: not any(shape(x + i, y + j) for i in near for j in near))
 	directory = struct.pack("<HHH", 0, 2, 1) + struct.pack("<BBBBHHII", SIZE, SIZE, 2, 0, hot_x, hot_y, len(image), 22)
 	return directory + image
 
@@ -72,11 +84,7 @@ def main(argv):
 		return 2
 	outdir = argv[1]
 	os.makedirs(outdir, exist_ok=True)
-	files = {
-		"cursor_132.cur": cursor_file(SIZE // 2, SIZE // 2),
-		"cursor_137.cur": cursor_file(SIZE // 2, SIZE // 2),
-		"icon_128.ico": icon_file(),
-	}
+	files = {name: cursor_file(name) for name in CURSORS} | {"icon_128.ico": icon_file()}
 	for name, data in files.items():
 		with open(os.path.join(outdir, name), "wb") as f:
 			f.write(data)

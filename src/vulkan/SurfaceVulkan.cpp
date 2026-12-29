@@ -71,7 +71,8 @@ constexpr unsigned GenerationMask = 0x7fffff;
 // before a switch keeps its last frame until the next device has shown one.
 patella::vulkan::TPresentWindows PresentWindows;
 
-const int VertexLimit = 9600; // surfaceDX9.cpp's vertex buffer
+constexpr double SettledTime = 5000.0; // milliseconds after which a new device may fail as well (Init)
+const int VertexLimit = 9600;          // surfaceDX9.cpp's vertex buffer
 
 // The window system of the client's window (WindowSystem.h).
 patella::vulkan::IWindowSystem &WindowSystem()
@@ -139,9 +140,35 @@ TDeviceRequest TSurfaceVulkan::Request(patella::platform::TWindowHandle Window)
 	return Result;
 }
 
-void TSurfaceVulkan::Fail()
+// The device cannot go on (a driver that was reset or replaced, a window surface that is gone). Nothing is drawn until the
+// next Init makes a new one.
+void TSurfaceVulkan::DeviceFailed(const TVulkanError &Error)
 {
-	throw TProgramError{PROGRAM_ERROR::SURFACE};
+	if (Failed)
+		return;
+	patella::log::Error("the graphics device failed: {}", Error.what());
+	Failed = true;
+}
+
+// Work for the renderer, dropped while there is no device that works.
+template <typename TWork>
+void TSurfaceVulkan::Render(TWork Work)
+{
+	if (Renderer == nullptr || Failed)
+		return;
+	try {
+		Work(*Renderer);
+	} catch (const TVulkanError &Error) {
+		DeviceFailed(Error);
+	}
+}
+
+// A mod's image or window failed: that alone is no reason for a new device, unless it took the device with it.
+void TSurfaceVulkan::PageFailed(const char *What, const TVulkanError &Error)
+{
+	patella::log::Warn("{}: {}", What, Error.what());
+	if (!Renderer->Usable())
+		DeviceFailed(Error);
 }
 
 // surfaceDX9.cpp TestEngine: a device for the window, released again. Its surface is on a hidden child
@@ -160,7 +187,8 @@ bool TSurfaceVulkan::TestEngine()
 			return false;
 		TRenderer Test;
 		Test.Create(Request(static_cast<patella::platform::TWindowHandle>(Window.Handle())));
-	} catch (const TVulkanError &) {
+	} catch (const TVulkanError &Error) {
+		patella::log::Warn("the graphics device's test failed: {}", Error.what());
 		return false;
 	}
 	return true;
@@ -191,9 +219,11 @@ static TFilter DrawFilter(TFilter Filter)
 void TSurfaceVulkan::FlushVertices()
 {
 	if (!Vertices.empty()) {
-		if (Renderer != nullptr && DeviceTarget >= 0) {
-			Renderer->Draw(DeviceTarget, DeviceTexture >= 0 ? DeviceTexture : WhiteTexture, DrawFilter(Filter),
-				Vertices.data(), Vertices.size());
+		if (DeviceTarget >= 0) {
+			Render([this](TRenderer &To) {
+				To.Draw(DeviceTarget, DeviceTexture >= 0 ? DeviceTexture : WhiteTexture, DrawFilter(Filter),
+					Vertices.data(), Vertices.size());
+			});
 		}
 		Vertices.clear();
 	}
@@ -293,9 +323,11 @@ void TSurfaceVulkan::UpdateWindowRect()
 			const int CanvasHeight = Renderer->ImageHeight(Canvas);
 			if (Rect[SCREEN_SURFACE].right > CanvasWidth || Rect[SCREEN_SURFACE].bottom > CanvasHeight) {
 				FlushVertices();
-				Renderer->ResizeImage(Canvas,
-					Rect[SCREEN_SURFACE].right > CanvasWidth ? Rect[SCREEN_SURFACE].right : CanvasWidth,
-					Rect[SCREEN_SURFACE].bottom > CanvasHeight ? Rect[SCREEN_SURFACE].bottom : CanvasHeight);
+				Render([&](TRenderer &To) {
+					To.ResizeImage(Canvas,
+						Rect[SCREEN_SURFACE].right > CanvasWidth ? Rect[SCREEN_SURFACE].right : CanvasWidth,
+						Rect[SCREEN_SURFACE].bottom > CanvasHeight ? Rect[SCREEN_SURFACE].bottom : CanvasHeight);
+				});
 			}
 		}
 	}
@@ -309,7 +341,7 @@ void TSurfaceVulkan::ColorFill(int Target, const patella::platform::TEdgeRect *R
 	if (R->left < 0 || R->top < 0 || R->left >= R->right || R->top >= R->bottom
 		|| R->right > Renderer->ImageWidth(Target) || R->bottom > Renderer->ImageHeight(Target))
 		return;
-	Renderer->Fill(Target, R->left, R->top, R->right, R->bottom, Color);
+	Render([&](TRenderer &To) { To.Fill(Target, R->left, R->top, R->right, R->bottom, Color); });
 }
 
 void TSurfaceVulkan::SetPixel(int Surface, int x, int y, TRGBColor Color)
@@ -381,17 +413,19 @@ void TSurfaceVulkan::WriteImage(int ToSurface, int x, int y, int PartWidth, int 
 		}
 	}
 	if (ToSurface < SPRITE_SURFACE) {
-		if (Renderer != nullptr) {
-			Renderer->Upload(ScreenTexture, x, y, PartWidth, PartHeight, Pixels.data(), (size_t)PartWidth);
-		}
+		Render([&](TRenderer &To) {
+			To.Upload(ScreenTexture, x, y, PartWidth, PartHeight, Pixels.data(), (size_t)PartWidth);
+		});
 		Filter = TFilter::Point;
 		BlitRect(AUTOMAP_SURFACE, 0, 0, SCREEN_SURFACE, TRect(0, 0, 106, 106));
 		FlushVertices();
 		Filter = TFilter::Linear;
 		return;
 	}
-	if (Renderer != nullptr && Image[ToSurface] >= 0) {
-		Renderer->Upload(Image[ToSurface], x, y, PartWidth, PartHeight, Pixels.data(), (size_t)PartWidth);
+	if (Image[ToSurface] >= 0) {
+		Render([&](TRenderer &To) {
+			To.Upload(Image[ToSurface], x, y, PartWidth, PartHeight, Pixels.data(), (size_t)PartWidth);
+		});
 	}
 }
 
@@ -399,9 +433,11 @@ void TSurfaceVulkan::WriteImage(int ToSurface, int x, int y, int PartWidth, int 
 // (0x00ffffff), written back to STRETCH_SURFACE from Rect[Surface]'s corner.
 void TSurfaceVulkan::ApplyColorKey(int Surface, TRGBColor Key)
 {
-	if (Renderer == nullptr || Image[Surface] < 0)
+	if (Image[Surface] < 0)
 		return;
-	Renderer->ReplaceColor(Image[Surface], 0, 0, 64, 64, Xrgb(Key.R, Key.G, Key.B), 0x00ffffffu);
+	Render([&](TRenderer &To) {
+		To.ReplaceColor(Image[Surface], 0, 0, 64, 64, Xrgb(Key.R, Key.G, Key.B), 0x00ffffffu);
+	});
 }
 
 // FlushShade: copies TEMP_SURFACE to PRIMARY_SURFACE and draws the shaded rectangles into TEMP_SURFACE.
@@ -411,9 +447,11 @@ void TSurfaceVulkan::FlushShade()
 		TRect(0, 0, Rect[TEMP_SURFACE].right, Rect[TEMP_SURFACE].bottom));
 	SetTexture(PRIMARY_SURFACE);
 	SetRenderTarget(TEMP_SURFACE);
-	if (Renderer != nullptr && DeviceTarget >= 0) {
-		Renderer->Draw(DeviceTarget, DeviceTexture >= 0 ? DeviceTexture : WhiteTexture, DrawFilter(Filter),
-			Shade.data(), Shade.size());
+	if (DeviceTarget >= 0) {
+		Render([this](TRenderer &To) {
+			To.Draw(DeviceTarget, DeviceTexture >= 0 ? DeviceTexture : WhiteTexture, DrawFilter(Filter),
+				Shade.data(), Shade.size());
+		});
 	}
 	Shade.clear();
 }
@@ -446,17 +484,15 @@ void TSurfaceVulkan::FinishFrame()
 			const int y = Rect[SCREEN_SURFACE].top;
 			const int ShownWidth = Rect[SCREEN_SURFACE].right - x;
 			const int ShownHeight = Rect[SCREEN_SURFACE].bottom - y;
-			try {
+			Render([&](TRenderer &From) {
 				// The device's window covers the main window's client area; once it shows a frame, the
 				// window of the device before it goes.
 				PresentWindows.Fit();
-				if (Renderer->Present(Image[SCREEN_SURFACE], x, y, ShownWidth, ShownHeight,
+				if (From.Present(Image[SCREEN_SURFACE], x, y, ShownWidth, ShownHeight,
 						(uint32_t)(WindowRect.right - WindowRect.left), (uint32_t)(WindowRect.bottom - WindowRect.top),
 						Preferences().GetAntialiasing()))
 					PresentWindows.Presented();
-			} catch (const TVulkanError &) {
-				Fail();
-			}
+			});
 		}
 	}
 }
@@ -471,6 +507,7 @@ void TSurfaceVulkan::ExitDisplay()
 	Vertices.clear();
 	Shade.clear();
 	Renderer.reset();
+	Failed = false;
 	PageGeneration++;
 	PresentWindows.Retire();
 	for (int i = 0; i < NUMBER_OF_SURFACES_VULKAN; i++)
@@ -503,18 +540,37 @@ void TSurfaceVulkan::ResetDisplay(int VMode, TFullscreenMode *GMode)
 	}
 }
 
-// RestoreSurfaces: Vulkan has no lost device to reset (surfaceDX9.cpp's TestCooperativeLevel).
+// RestoreSurfaces: nothing to reset (surfaceDX9.cpp's TestCooperativeLevel); Init replaces a device that failed.
 void TSurfaceVulkan::RestoreSurfaces(int, TFullscreenMode *)
 {
 	Unavailable = false;
 }
 
 // Init: switches to VMode (with the resolution Resolution in fullscreen mode) only when something
-// changes, or always with Force.
+// changes, or always with Force. Patella-Plus: also when the device failed, but one that fails within SettledTime of
+// the last is given up (PROGRAM_ERROR 12). A chosen device that does not come back is
+// left for the automatic choice, as at the start (Surface.cpp SurfaceInitInstance); Patella.ini keeps the choice.
 bool TSurfaceVulkan::Init(patella::platform::TWindowHandle *Window, int VMode, TFullscreenMode *Resolution, bool Force)
 {
 	Ready = false;
-	if (Force) {
+	if (Failed) {
+		const double Now = patella::platform::Platform().Clock.Milliseconds();
+		if (Rebuilt && Now - RebuildTime < SettledTime)
+			throw TProgramError{PROGRAM_ERROR::SURFACE};
+		ExitDisplay();
+		hWindow = *Window;
+		Rebuilt = true;
+		RebuildTime = Now;
+		try {
+			ResetDisplay(VMode, Resolution);
+		} catch (const TProgramError &) {
+			if (GetDeviceChoice().Kind == TDeviceKind::Automatic)
+				throw;
+			SetDeviceChoice(patella::vulkan::TDeviceChoice{});
+			ResetDisplay(VMode, Resolution);
+		}
+		patella::log::Warn("a new graphics device: {}", DeviceName());
+	} else if (Force) {
 		ExitDisplay();
 		hWindow = *Window;
 		ResetDisplay(VMode, Resolution);
@@ -749,8 +805,10 @@ void TSurfaceVulkan::WriteMaskedImage(int ToSurface, int x, int y, int PartWidth
 		}
 		Pixels[(size_t)i] = (uint32)A << 24 | (uint32)R << 16 | (uint32)G << 8 | B;
 	}
-	if (Renderer != nullptr && Image[ToSurface] >= 0) {
-		Renderer->Upload(Image[ToSurface], x, y, PartWidth, PartHeight, Pixels.data(), (size_t)PartWidth);
+	if (Image[ToSurface] >= 0) {
+		Render([&](TRenderer &To) {
+			To.Upload(Image[ToSurface], x, y, PartWidth, PartHeight, Pixels.data(), (size_t)PartWidth);
+		});
 	}
 }
 
@@ -897,15 +955,18 @@ void TSurfaceVulkan::CreateSurfaces()
 			Image[Surface] = Renderer->CreateImage(Rect[Surface].right, Rect[Surface].bottom);
 			CacheSurfaces++;
 		}
-	} catch (const TVulkanError &) {
+	} catch (const TVulkanError &Error) {
+		patella::log::Error("no graphics device: {}", Error.what());
 		Renderer.reset();
 		PresentWindows.Retire();
 		throw TProgramError{PROGRAM_ERROR::SURFACE};
 	}
-	// A new device draws into the back buffer and has no texture; the numbers above stay as they were
-	// (surfaceDX9.cpp's statics outlive the device).
+	// A new device draws into the back buffer and has no texture. Patella-Plus: the numbers above are forgotten with the old
+	// device's (surfaceDX9.cpp's statics outlive it): the map is drawn first now, and would keep sprites without a texture.
 	DeviceTarget = Image[SCREEN_SURFACE];
 	DeviceTexture = -1;
+	CurrentTargetNumber = -1;
+	CurrentTexture = -1;
 	Filter = TFilter::Linear;
 	Unavailable = false;
 	Ready = true;
@@ -978,7 +1039,7 @@ unsigned TSurfaceVulkan::PageImageGeneration()
 // The renderer's image, or -1: none, or of an older device.
 int TSurfaceVulkan::PageImagePlace(int PageImage) const
 {
-	if (Renderer == nullptr || PageImage <= 0 || static_cast<unsigned>(PageImage) >> PlaceBits != (PageGeneration & GenerationMask))
+	if (Renderer == nullptr || Failed || PageImage <= 0 || static_cast<unsigned>(PageImage) >> PlaceBits != (PageGeneration & GenerationMask))
 		return -1;
 	const int Place = PageImage & ((1 << PlaceBits) - 1);
 	return Renderer->IsPageImage(Place) ? Place : -1;
@@ -986,7 +1047,7 @@ int TSurfaceVulkan::PageImagePlace(int PageImage) const
 
 int TSurfaceVulkan::CreatePageImage(int ImageWidth, int ImageHeight, const std::uint32_t *Pixels, bool Smooth)
 {
-	if (Renderer == nullptr)
+	if (Renderer == nullptr || Failed)
 		return 0;
 	try {
 		const int Place = Renderer->CreatePageImage(ImageWidth, ImageHeight, Smooth);
@@ -997,7 +1058,7 @@ int TSurfaceVulkan::CreatePageImage(int ImageWidth, int ImageHeight, const std::
 		Renderer->Upload(Place, 0, 0, ImageWidth, ImageHeight, Pixels, (size_t)ImageWidth);
 		return static_cast<int>((PageGeneration & GenerationMask) << PlaceBits | static_cast<unsigned>(Place));
 	} catch (const TVulkanError &Error) {
-		patella::log::Warn("an image of a mod's window: {}", Error.what());
+		PageFailed("an image of a mod's window", Error);
 	}
 	return 0;
 }
@@ -1010,7 +1071,7 @@ void TSurfaceVulkan::UpdatePageImage(int PageImage, int x, int y, int PartWidth,
 	try {
 		Renderer->Upload(Place, x, y, PartWidth, PartHeight, Pixels, (size_t)PartWidth);
 	} catch (const TVulkanError &Error) {
-		patella::log::Warn("an image of a mod's window: {}", Error.what());
+		PageFailed("an image of a mod's window", Error);
 	}
 }
 
@@ -1023,7 +1084,7 @@ void TSurfaceVulkan::FreePageImage(int PageImage)
 void TSurfaceVulkan::DrawPage(std::span<const TPageVertex> PageVertices, std::span<const int> Indices, float x, float y,
 	int PageImage, patella::platform::TEdgeRect Clip)
 {
-	if (Renderer == nullptr || Image[SCREEN_SURFACE] < 0)
+	if (Renderer == nullptr || Failed || Image[SCREEN_SURFACE] < 0)
 		return;
 	const int Place = PageImage == 0 ? WhiteTexture : PageImagePlace(PageImage);
 	if (Place < 0)
@@ -1035,9 +1096,25 @@ void TSurfaceVulkan::DrawPage(std::span<const TPageVertex> PageVertices, std::sp
 	Clip.bottom = (std::min)(Clip.bottom, Screen.bottom);
 	try {
 		FlushVertices();
+		if (Failed)
+			return;
 		Renderer->DrawPage(Image[SCREEN_SURFACE], Place, PageVertices, Indices, x, y, Clip);
 	} catch (const TVulkanError &Error) {
-		patella::log::Warn("a mod's window: {}", Error.what());
+		PageFailed("a mod's window", Error);
+	}
+}
+
+void TSurfaceVulkan::SetPartClip(std::optional<patella::platform::TEdgeRect> Clip)
+{
+	if (Renderer == nullptr || Failed || Image[SCREEN_SURFACE] < 0)
+		return;
+	try {
+		FlushVertices(); // what was drawn before has another clip
+		if (Failed)
+			return;
+		Renderer->SetClip(Image[SCREEN_SURFACE], Clip);
+	} catch (const TVulkanError &Error) {
+		PageFailed("a part of the screen", Error);
 	}
 }
 

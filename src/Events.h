@@ -78,7 +78,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	MESSAGE_REQUEST_MENU = 0x39,
 	MESSAGE_EDIT_MENU = 0x3a,
 	MESSAGE_MARK_MENU = 0x3b,
-	MESSAGE_SKILL_MENU = 0x3c,
+	MESSAGE_LAST_MENU = MESSAGE_MARK_MENU,
 	MESSAGE_CONNECT_LOGIN_SERVER = 0x3d,
 	MESSAGE_CONNECT_GAME_SERVER = 0x3e,
 	MESSAGE_RECONNECT = 0x3f, // now, or after the connection closes
@@ -95,6 +95,10 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	MESSAGE_NPC_TRADE_CLOSED = 0x45,
 	MESSAGE_MODS_DIALOG = 0x46, // Patella-Plus, not in the original: the Mods page
 	MESSAGE_MOD_DIALOG = 0x47,  // Patella-Plus, not in the original: a mod's own dialog (ModFrames.h)
+	// Patella-Plus, not in the original: a module's menu (ModFrames.h), at the mouse. Its number is that of MESSAGE_STARTPATCHER,
+	// which nothing sends here.
+	MESSAGE_MOD_MENU = 0x48,
+	MESSAGE_LAST = MESSAGE_MOD_MENU, // the highest that AddMessage takes: a new one moves it
 };
 
 enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
@@ -158,7 +162,6 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	// TContainerWindowBody, TTradeWindowBody and TSubWindow.
 	EVENT_CONTAINER_UP = 3,
 	EVENT_TRADE_COUNTER_OFFER = 21,
-	EVENT_WINDOW_MINIMISE = 9, // minimises or restores it
 	EVENT_WINDOW_CLOSE = 10,
 	// Patella-Plus: 8.60's TNpcTradeTabs, TNpcTradeSummary and TNpcTradeWindowBody (NpcTradeWindow.h), its numbers.
 	EVENT_NPC_TRADE_BUY = 12,
@@ -284,20 +287,6 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_MENU_EDIT_MARK = 10401,
 	EVENT_MENU_GO_TO_MARK = 10402,
 	EVENT_MENU_DELETE_MARK = 10403,
-	EVENT_MENU_LEVEL_BAR = 10500,
-	EVENT_MENU_MAGIC_LEVEL_BAR = 10501,
-	EVENT_MENU_FIST_BAR = 10502, // the first skill bar: Event - EVENT_MENU_FIST_BAR is the skill
-	EVENT_MENU_CLUB_BAR = 10503,
-	EVENT_MENU_SWORD_BAR = 10504,
-	EVENT_MENU_AXE_BAR = 10505,
-	EVENT_MENU_DISTANCE_BAR = 10506,
-	EVENT_MENU_SHIELDING_BAR = 10507,
-	EVENT_MENU_FISHING_BAR = 10508,
-	EVENT_MENU_SHOW_ALL_BARS = 10509,
-	EVENT_MENU_HIDE_ALL_BARS = 10510,
-	EVENT_MENU_STAMINA_BAR = 10511,      // Patella-Plus: 8.00
-	EVENT_MENU_RESET_EXPERIENCE = 10512, // Patella-Plus: 8.60's "Reset Experience Counter"
-	EVENT_MENU_EXPERIENCE_BAR = 10513,   // Patella-Plus: 8.60
 	// Patella-Plus: 8.60's NPC trade menu (TNpcTradeContextMenu), its numbers 0x2968-0x2970.
 	EVENT_MENU_BUY_SORT_BY_NAME = 10600,
 	EVENT_MENU_BUY_SORT_BY_PRICE = 10601,

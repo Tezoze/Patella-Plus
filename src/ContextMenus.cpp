@@ -51,13 +51,6 @@ int PartyRole(int Shield)
 }
 } // namespace
 
-// The skill window forgets the menu.
-TSkillContextMenu::~TSkillContextMenu()
-{
-	if (SkillsWindow != nullptr)
-		SetSkillsWindowMenu(SkillsWindow, nullptr);
-}
-
 // --- THelpBubble ---------------------------------------------------------------
 
 // The text is fitted twice: before and after it has laid itself out.
@@ -371,7 +364,7 @@ void TContextMenu::Show(int x, int y, int ParentWidth, int ParentHeight)
 void TContextMenu::AddEntry(int Event, const char *Text, const char *Shortcut)
 {
 	PATELLA_ASSERT(Text!=nullptr);
-	PATELLA_ASSERT_VALUES(strlen(Text)<50, strlen(Text));
+	PATELLA_ASSERT_VALUES(strlen(Text)<61, strlen(Text)); // Patella-Plus: 50 in the original
 	PATELLA_ASSERT_VALUES(Shortcut==nullptr || strlen(Shortcut)<20, strlen(Shortcut));
 	if (Separator && !Empty) {
 		AddSeparator();
@@ -1331,105 +1324,6 @@ void TMarkContextMenu::HandleEvent(int Event)
 	default:
 		TERROR1("unknown event", Event);
 	}
-}
-
-// --- TSkillContextMenu ---------------------------------------------------------
-
-// The separator before the last two entries is drawn directly.
-TSkillContextMenu::TSkillContextMenu(TSkillsWindowBody *_SkillsWindow, int x, int y, int ParentWidth,
-	int ParentHeight)
-{
-	PATELLA_ASSERT(_SkillsWindow);
-	SkillsWindow = _SkillsWindow;
-	SetSkillsWindowMenu(_SkillsWindow, this);
-	// Patella-Plus: the bars a developer fixed (BuildConfig.h) have no entries, and "all" is left out when every bar is
-	// fixed (the client keeps the fixed bars as they are either way).
-	using namespace patella::buildconfig;
-	if constexpr (!IsForced(OptionExperienceBar)) {
-		// Patella-Plus: 8.60's experience bar and its counter of the experience per hour (Tibia.exe 8.60 FUN_00455240).
-		if (patella::HasExperienceBar(Preferences().GetClientVersion())) {
-			AddEntry(EVENT_MENU_RESET_EXPERIENCE, "Reset Experience Counter", nullptr);
-			AddEntry(EVENT_MENU_EXPERIENCE_BAR, Preferences().GetExperienceBar() ? "Hide Experience" : "Show Experience",
-				nullptr);
-		}
-	}
-	if constexpr (!IsForced(OptionLevelBar))
-		AddEntry(EVENT_MENU_LEVEL_BAR, Preferences().GetLevelBar() ? "Hide Level" : "Show Level", nullptr);
-	if constexpr (!IsForced(OptionMagLevelBar))
-		AddEntry(EVENT_MENU_MAGIC_LEVEL_BAR, Preferences().GetMagLevelBar() ? "Hide Magic Level" : "Show Magic Level",
-			nullptr);
-	if constexpr (!IsForced(OptionSkillBars)) {
-		AddEntry(EVENT_MENU_FIST_BAR, Preferences().GetSkillBar(0) ? "Hide Fist Fighting" : "Show Fist Fighting", nullptr);
-		AddEntry(EVENT_MENU_CLUB_BAR, Preferences().GetSkillBar(1) ? "Hide Club Fighting" : "Show Club Fighting", nullptr);
-		AddEntry(EVENT_MENU_SWORD_BAR, Preferences().GetSkillBar(2) ? "Hide Sword Fighting" : "Show Sword Fighting",
-			nullptr);
-		AddEntry(EVENT_MENU_AXE_BAR, Preferences().GetSkillBar(3) ? "Hide Axe Fighting" : "Show Axe Fighting", nullptr);
-		AddEntry(EVENT_MENU_DISTANCE_BAR,
-			Preferences().GetSkillBar(4) ? "Hide Distance Fighting" : "Show Distance Fighting", nullptr);
-		AddEntry(EVENT_MENU_SHIELDING_BAR, Preferences().GetSkillBar(5) ? "Hide Shielding" : "Show Shielding", nullptr);
-		AddEntry(EVENT_MENU_FISHING_BAR, Preferences().GetSkillBar(6) ? "Hide Fishing" : "Show Fishing", nullptr);
-	}
-	if constexpr (!IsForced(OptionStaminaBar)) {
-		if (patella::HasStamina(Preferences().GetClientVersion())) // Patella-Plus: 8.00's stamina
-			AddEntry(EVENT_MENU_STAMINA_BAR, Preferences().GetStaminaBar() ? "Hide Stamina" : "Show Stamina", nullptr);
-	}
-	if constexpr (!IsForced(OptionLevelBar) || !IsForced(OptionMagLevelBar) || !IsForced(OptionSkillBars)) {
-		AddSeparator();
-		AddEntry(EVENT_MENU_SHOW_ALL_BARS, "Show all Skill Bars", nullptr);
-		AddEntry(EVENT_MENU_HIDE_ALL_BARS, "Hide all Skill Bars", nullptr);
-	}
-	Show(x, y, ParentWidth, ParentHeight);
-}
-
-// The skill window is laid out again.
-void TSkillContextMenu::HandleEvent(int Event)
-{
-	switch (Event) {
-	case EVENT_MENU_LEVEL_BAR:
-		Preferences().SetLevelBar(!Preferences().GetLevelBar());
-		break;
-	case EVENT_MENU_MAGIC_LEVEL_BAR:
-		Preferences().SetMagLevelBar(!Preferences().GetMagLevelBar());
-		break;
-	case EVENT_MENU_FIST_BAR:
-	case EVENT_MENU_CLUB_BAR:
-	case EVENT_MENU_SWORD_BAR:
-	case EVENT_MENU_AXE_BAR:
-	case EVENT_MENU_DISTANCE_BAR:
-	case EVENT_MENU_SHIELDING_BAR:
-	case EVENT_MENU_FISHING_BAR:
-		Preferences().SetSkillBar(Event - EVENT_MENU_FIST_BAR, !Preferences().GetSkillBar(Event - EVENT_MENU_FIST_BAR));
-		break;
-	case EVENT_MENU_STAMINA_BAR:
-		Preferences().SetStaminaBar(!Preferences().GetStaminaBar());
-		break;
-	case EVENT_MENU_RESET_EXPERIENCE: // Patella-Plus: 8.60's
-		PlayerState().ResetExperienceCounter();
-		break;
-	case EVENT_MENU_EXPERIENCE_BAR: // Patella-Plus: 8.60's
-		Preferences().SetExperienceBar(!Preferences().GetExperienceBar());
-		break;
-	case EVENT_MENU_SHOW_ALL_BARS:
-		Preferences().SetExperienceBar(true); // Patella-Plus: 8.60's
-		Preferences().SetStaminaBar(true);
-		Preferences().SetLevelBar(true);
-		Preferences().SetMagLevelBar(true);
-		for (int i = 0; i < 7; i++)
-			Preferences().SetSkillBar(i, true);
-		break;
-	case EVENT_MENU_HIDE_ALL_BARS:
-		Preferences().SetExperienceBar(false); // Patella-Plus: 8.60's
-		Preferences().SetStaminaBar(false);
-		Preferences().SetLevelBar(false);
-		Preferences().SetMagLevelBar(false);
-		for (int i = 0; i < 7; i++)
-			Preferences().SetSkillBar(i, false);
-		break;
-	default:
-		TERROR1("unknown event", Event);
-	}
-	if (SkillsWindow != nullptr)
-		ArrangeSkillsWindow(SkillsWindow);
 }
 
 // --- TNpcTradeContextMenu ------------------------------------------------------
