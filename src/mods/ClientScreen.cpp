@@ -93,15 +93,6 @@ std::string NameOf(int Identifier)
 std::string ToUtf8(char Letter) { return text::Cp1252ToUtf8({&Letter, 1}); }
 std::string ToClient(std::string_view Utf8) { return text::Utf8ToCp1252(Utf8); }
 
-std::string IconOf(int Identifier)
-{
-	switch (Identifier) {
-	case NPC_TRADE_WINDOW: return "icon-trade";
-	case MOD_WINDOW: return "icon-mod";
-	default: return {};
-	}
-}
-
 std::optional<TPartPlace> KeptPlace(int Identifier)
 {
 	const int Height = Identifier == CONSOLE_PART ? Preferences().GetConsoleHeight() : KeepsHeight(Identifier) ? Preferences().GetContentWindowSize(Identifier)
@@ -137,7 +128,7 @@ TPartView ViewOf(const TOpenPart &Part)
 	View.MinHeight = Holder->Body->GetMinimumHeight();
 	View.MaxHeight = Holder->Body->GetMaximumHeight();
 	View.CanFloat = Part.OfMod || Preferences().GetFloatingWindows();
-	View.Icon = IconOf(Part.Identifier);
+	if (Part.Identifier == MOD_WINDOW) View.Icon = "icon-mod";
 	if (Part.OfMod) {
 		View.Title = Part.OfMod->Title;
 		View.TitleTooltip = Part.OfMod->Tooltip;

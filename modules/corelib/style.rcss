@@ -36,6 +36,15 @@ input.range { display: inline-block; width: 100px; height: 12px; vertical-align:
 input.range slidertrack { height: 12px; decorator: skin(field); }
 input.range sliderbar { width: 12px; height: 12px; decorator: skin(button); }
 input.range sliderarrowdec, input.range sliderarrowinc { width: 0; height: 0; }
+/* As the client's own bar for an amount. */
+input.range.amount slidertrack { decorator: skin(scroll-back-wide); }
+input.range.amount sliderbar { decorator: skin(scroll-bar-wide); }
+input.range.amount:disabled sliderbar { decorator: none; }
+input.range.amount sliderarrowdec, input.range.amount sliderarrowinc { width: 12px; height: 12px; }
+input.range.amount sliderarrowdec { decorator: skin(scroll-left); }
+input.range.amount sliderarrowinc { decorator: skin(scroll-right); }
+input.range.amount sliderarrowdec:active { decorator: skin(scroll-left-down); }
+input.range.amount sliderarrowinc:active { decorator: skin(scroll-right-down); }
 
 select selectvalue { height: 14px; margin-right: 14px; }
 select selectarrow { width: 12px; height: 12px; margin-top: 1px; decorator: skin(scroll-down); }

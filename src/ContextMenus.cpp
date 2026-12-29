@@ -17,7 +17,6 @@
 #include "Help.h"
 #include "Inventory.h"
 #include "Map.h"
-#include "NpcTradeWindow.h"
 #include "Objects.h"
 #include "Preferences.h"
 #include "ClientVersion.h"
@@ -1401,7 +1400,6 @@ void TNpcTradeContextMenu::HandleEvent(int Event)
 	default:
 		TERROR1("unknown event", Event);
 	}
-	RefreshNpcTradeWindow();
 }
 
 // NOLINTEND(cppcoreguidelines-owning-memory,cppcoreguidelines-pro-type-vararg)

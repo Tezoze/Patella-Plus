@@ -909,7 +909,6 @@ void patella::TGUI::ReceivePackets()
 					Wait.emplace();
 				} else if (Type == GAME_RECEIVE_NPC_TRADE_GOODS) {
 					Communication.ReceiveNpcTradeGoods();
-					UpdateNpcTradeGoods();
 				} else {
 					Communication.ReceiveNpcTradeClose();
 					CloseNpcTradeWindow(*MainWindow);

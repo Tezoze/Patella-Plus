@@ -162,12 +162,6 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	// TContainerWindowBody and TSubWindow.
 	EVENT_CONTAINER_UP = 3,
 	EVENT_WINDOW_CLOSE = 10,
-	// Patella-Plus: 8.60's TNpcTradeTabs, TNpcTradeSummary and TNpcTradeWindowBody (NpcTradeWindow.h), its numbers.
-	EVENT_NPC_TRADE_BUY = 12,
-	EVENT_NPC_TRADE_SELL = 13,
-	EVENT_NPC_TRADE_AMOUNT = 21,
-	EVENT_NPC_TRADE_MODE = 40,
-	EVENT_NPC_TRADE_SELECTED = 41,
 	// TMapWindow.
 	EVENT_MAP_HINT = 27,
 	EVENT_CREATURE_INFO = 600,
