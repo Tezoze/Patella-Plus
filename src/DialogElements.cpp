@@ -921,40 +921,6 @@ bool TToggleButton::IsPressed()
 	return Pressed && MouseInside;
 }
 
-// The base gets null for the button's own Tooltip, as TToggleButton's.
-TTextToggleButton::TTextToggleButton(int x, int y, const char *_Text, int _ButtonUp, int _ButtonDown,
-	TCallback _Callback, const char *_Tooltip1, const char *_Tooltip2, bool _State)
-	: TTextButton(x, y, _Text, _ButtonUp, _ButtonDown, _Callback, nullptr)
-{
-	Tooltip1 = _Tooltip1;
-	State = _State;
-	Tooltip2 = _Tooltip2;
-}
-
-bool TTextToggleButton::LeftButtonUp([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Flags)
-{
-	if (Pressed) {
-		ReleaseCapture(nullptr);
-		Pressed = false;
-		if (MouseInside) {
-			if (RadioButtonGroup != nullptr)
-				RadioButtonGroup->Selected = this;
-			State = !State;
-			Callback.Send();
-		}
-	}
-	return true;
-}
-
-bool TTextToggleButton::IsPressed()
-{
-	if (RadioButtonGroup != nullptr && RadioButtonGroup->Selected == this)
-		return true;
-	if (State)
-		return true;
-	return Pressed && MouseInside;
-}
-
 // A varargs constructor (__cdecl): after the first state, each further
 // state passes ButtonUp, ButtonDown and a TCallback.
 TMultiStateButton::TMultiStateButton(int x, int y, const char *_Tooltip, int _States, int _ButtonUp,

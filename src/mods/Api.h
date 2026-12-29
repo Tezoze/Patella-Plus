@@ -49,6 +49,11 @@ enum class TType {
 	Container,
 	Containers,
 	Vips,
+	Trade,
+	TradeItems,
+	NpcTrade,
+	Ware,
+	Wares,
 	Skill,
 	Message,
 	Any,
@@ -141,6 +146,8 @@ public:
 	const std::vector<std::uint32_t> &Opponents();
 	const std::vector<TContainerView> &Containers();
 	const std::vector<TVipView> &Vips();
+	const std::optional<TTradeView> &Trade();
+	const std::optional<TNpcTradeView> &NpcTrade();
 	void Refresh();
 
 	virtual bool MayAct() = 0;           // the mod has the permission "act"
@@ -210,6 +217,8 @@ private:
 	std::optional<std::vector<std::uint32_t>> KnownOpponents;
 	std::optional<std::vector<TContainerView>> KnownContainers;
 	std::optional<std::vector<TVipView>> KnownVips;
+	std::optional<std::optional<TTradeView>> KnownTrade;
+	std::optional<std::optional<TNpcTradeView>> KnownNpcTrade;
 };
 
 // One guarded function for each entry, and print; between the machine's making and its Seal. For several modules in one machine:
@@ -226,6 +235,10 @@ void PushView(lua_State *L, const TSkill &View);
 void PushView(lua_State *L, const TCreatureView &View);
 void PushView(lua_State *L, const TContainerView &View);
 void PushView(lua_State *L, const TVipView &View);
+void PushView(lua_State *L, const TTradeItem &View);
+void PushView(lua_State *L, const TTradeView &View);
+void PushView(lua_State *L, const TWareView &View);
+void PushView(lua_State *L, const TNpcTradeView &View);
 void PushView(lua_State *L, const TMessageView &View);
 void PushView(lua_State *L, const TPartView &View);
 void PushView(lua_State *L, const TPartPlace &View);

@@ -49,7 +49,6 @@ public:
 	void OpenContainer(int Container) const;
 	void CloseContainer(int Container) const;
 	void OpenTrade() const;
-	void UpdateTrade() const;
 	void CloseTrade() const;
 	[[nodiscard]] bool IsOfGame() const { return InGame; } // Patella-Plus: not the start window's
 	void OpenContentWindow(int Identifier) const;

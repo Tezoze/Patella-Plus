@@ -14,9 +14,7 @@
 #include <string>
 
 // The dialog window's identifier of the trade window ("HasContentWindow(TRADE_WINDOW)", MainWindow.cpp). The skill,
-// battle and VIP windows are 6, 7 and 9, a container's window is 0x40 plus the container number. Here, where both of
-// its users (MainWindow.cpp and ContentWindows.cpp's CreateTradeWindow) find it without ContentWindows.cpp including
-// MainWindow.h.
+// battle and VIP windows are 6, 7 and 9, a container's window is 0x40 plus the container number.
 inline constexpr int TRADE_WINDOW = 8;
 // A container's window: this plus the container number. An enumerator for the reason in GUI.h.
 enum : int { CONTAINER_WINDOW = 0x40 }; // NOLINT(cppcoreguidelines-use-enum-class): an int constant

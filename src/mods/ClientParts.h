@@ -68,12 +68,15 @@ public:
 	// The screen that runs, until the next call; nullptr: none. It takes no parts before the client gives it them (SetParts).
 	virtual void SetScreen(ui::IScreen *Screen) = 0;
 	// All that the modules make themselves; again after each start of modules. One that wasn't among them goes from the client
-	// without an event; one that isn't any more is the client's again: where it is open, it makes it and writes that down.
+	// without an event; one that isn't any more is the client's again: where it is open, it makes it and writes that down. But a
+	// trade that no module makes it ends at once.
 	virtual void SetClaims(const std::vector<std::string> &Names) = 0;
 
-	// Close, Press, Toggle and Remember are done, and all that they changed is written down, before they return: the modules make these
+	// Close, CloseClaimed, Press, Toggle and Remember are done, and all that they changed is written down, before they return: the modules make these
 	// news themselves. A number that is closed already does nothing. After Close comes Closed.
 	virtual void Close(int Number, bool ByPlayer) = 0;            // not ByPlayer: there was no room, and the next time it may open again
+	virtual void CloseClaimed(std::string_view Name) = 0;         // a claimed trade that is open: the server hears that the player ends it
+	virtual void RefuseClaimed(std::string_view Name) = 0;        // the same, because its module failed to open it: the player reads that
 	virtual void Press(int Number, std::string_view Button) = 0;  // up, small or large
 	virtual void Toggle(std::string_view Name) = 0;               // of ToggleWords: opens or closes it; of a claimed one its module hears
 	virtual void SetOpen(std::string_view Name, bool IsOpen) = 0; // a claimed one is, or isn't: for its button and the next login

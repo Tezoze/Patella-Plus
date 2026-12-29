@@ -1,0 +1,6 @@
+{
+	"id": "game_npctrade",
+	"name": "NPC trade window",
+	"api": 1,
+	"needs": ["corelib", "game_interface"]
+}

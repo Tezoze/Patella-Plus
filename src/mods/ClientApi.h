@@ -96,6 +96,7 @@ public:
 	[[nodiscard]] std::string Toggle(std::string_view Name); // of ToggleWords
 	[[nodiscard]] bool IsOpen(std::string_view Name) const;  // as its button shows it
 	void SetRoom(int Pixels);
+	void OpeningFailed(std::string_view Name); // of a claimed one: a trade without a window would never end
 
 	[[nodiscard]] THearing Hear(const TPartsBook::TNews &News);
 	[[nodiscard]] THearing HearOpen(const TPartsBook::TOpen &Part); // while it starts: this one is open already
@@ -118,6 +119,8 @@ private:
 		TPartsBook::TOpen Part;
 		bool IsClosing = false; // it asked for that
 	};
+	[[nodiscard]] std::string CloseOwn(TModContext &Caller, std::string_view Name);
+	[[nodiscard]] std::string ProblemOfPress(TModContext &Caller) const;
 	[[nodiscard]] THeard *Find(std::string_view Name);
 	[[nodiscard]] TClaim *FindClaim(std::string_view Name);
 	void TellClaims(const std::vector<std::string> &Names);

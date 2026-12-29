@@ -23,6 +23,7 @@ void patella::TInventory::ClearOffers()
 {
 	OwnOffer.Count = 0;
 	CounterOffer.Count = 0;
+	Trading = Answered = Accepted = false;
 }
 
 int patella::TInventory::GetOwnOfferCount() const
@@ -193,6 +194,8 @@ bool patella::TInventory::SetOwnOffer(const char *Name)
 	PATELLA_ASSERT(Name!=nullptr);
 	PATELLA_ASSERT_VALUES(strlen(Name)<30, strlen(Name));
 	OwnOffer.Name.Assign(Name);
+	Trading = true;
+	++OffersNumber;
 	return true;
 }
 
@@ -204,6 +207,8 @@ bool patella::TInventory::SetCounterOffer(const char *Name)
 	PATELLA_ASSERT(Name!=nullptr);
 	PATELLA_ASSERT_VALUES(strlen(Name)<30, strlen(Name));
 	CounterOffer.Name.Assign(Name);
+	Answered = true;
+	++OffersNumber;
 	return true;
 }
 
@@ -250,8 +255,7 @@ void patella::TInventory::Init()
 	ClearBody();
 	for (int i = 0; i < OPEN_CONTAINERS; i++)
 		Containers[i].IsOpen = false;
-	OwnOffer.Count = 0;
-	CounterOffer.Count = 0;
+	ClearOffers();
 }
 
 void patella::TInventory::Reset()

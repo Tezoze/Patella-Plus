@@ -7,11 +7,11 @@
 // small inventory (2, TSmallInventoryWindow), the automap (3,
 // TAutomapWindow: a TAutomapView, a TCompassRose and buttons) and the status
 // bars (4, TStatusWindow). The dialog column holds TSubWindows with a body
-// (TSubWindowBody): the containers (0x40 plus the container number) and the trade
-// (8, TRADE_WINDOW). The Create* functions build those windows before
-// MainWindow.cpp opens them as parts of the modules' screen
-// (mods/ClientScreen.h). The buttons that open windows (5), the skills (6),
-// the battle list (7) and the VIP list (9) are modules'.
+// (TSubWindowBody): the containers (0x40 plus the container number). The
+// Create* functions build those windows before MainWindow.cpp opens them as
+// parts of the modules' screen (mods/ClientScreen.h). The buttons that open
+// windows (5), the skills (6), the battle list (7), the trade (8), the VIP
+// list (9) and the trade with an NPC (10) are modules'.
 
 #pragma once
 
@@ -235,80 +235,6 @@ bool ReleaseOnCreature(const TCreature &Creature);
 // (Tibia.exe 8.60 FUN_0046c4b0, FUN_004472e0, FUN_00433d50).
 void DrawTutorialFrame(int Surface, TRect Rect);
 
-// The parts of the trade body: the two offers (TTradeOffers), the names
-// above them (TTradeNames) and the buttons below (TTradeButtons).
-class TTradeOffers final : public TWindow {
-public:
-	TTradeOffers();
-	void Draw(int Surface, int x, int y) override;
-	void SetSize(int Width, int Height) override;
-	int GetMinimumHeight() override;
-	int GetContentHeight();
-	void Arrange() override;
-	bool LeftButtonUp(int x, int y, int Flags) override;
-	bool LeftButtonDown(int x, int y, int Flags) override;
-	bool RightButtonUp(int x, int y, int Flags) override;
-	bool MouseWheel(int x, int y, int Code) override;
-	void GetOfferAt(int x, int y, int *Side, int *Position) const;
-
-	TScrollBar *ScrollBar;
-	TSeparator *Separator;
-};
-
-class TTradeNames final : public TWindow {
-public:
-	TTradeNames();
-	void Draw(int Surface, int x, int y) override;
-	void SetSize(int Width, int Height) override;
-	void Arrange() override;
-
-	TLabel *OwnName;
-	TLabel *CounterName;
-	TSeparator *Separator;
-};
-
-class TTradeButtons final : public TWindow {
-public:
-	TTradeButtons();
-	void Draw(int Surface, int x, int y) override;
-	void SetSize(int Width, int Height) override;
-	void SetCancelButton(bool Cancel);
-	void ShowAcceptButton(TComponent *EventComponent);
-	void Wait();
-
-	TTextButton *CancelButton; // "Cancel" or "Reject" (Callback)
-	TTextButton *AcceptButton; // "Accept" (event 1 of the body)
-	TLabel *WaitLabel;
-	TSeparator *Separator;
-	TCallback Callback; // closes the window (CreateTradeWindow)
-};
-
-// The trade: both offers, the names and the buttons. Event 21 (MainWindow.cpp's
-// UpdateTrade: the counter offer came) shows "Accept", event 1 accepts.
-class TTradeWindowBody final : public TSubWindowBody {
-public:
-	TTradeWindowBody();
-	~TTradeWindowBody() override;
-	void Draw(int Surface, int x, int y) override
-	{
-		TWindow::Draw(Surface, x, y);
-	}
-	int GetContentHeight() override;
-	void SetSize(int Width, int Height) override;
-	bool HelpMouseMove(int x, int y) override;
-	int GetMinimumHeight() override;
-	int GetInitialHeight() override;
-	int GetMaximumHeight() override;
-	void HandleEvent(int Event) override;
-
-	TTradeButtons *Buttons;
-	TTradeOffers *Offers;
-	TTradeNames *Names;
-
-protected:
-	void OnClose() override; // SendRejectTrade and ClearOffers
-};
-
 // --- The creators ------------------------------------------------------------------
 
 // The inventory windows' Receiver (and TInventoryView's, TCombatControls'), the main window
@@ -318,4 +244,3 @@ protected:
 TContentWindow *CreateInventoryWindow(TWindow *Receiver);
 TContentWindow *CreateSmallInventoryWindow(TWindow *Receiver);
 TSubWindow *CreateContainerWindow(int Container);
-TSubWindow *CreateTradeWindow();

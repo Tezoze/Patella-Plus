@@ -45,6 +45,12 @@ public:
 
 	void ClearBody();
 	void ClearOffers();
+	// Patella-Plus: the trade itself, for the modules: an offer may have no object, and a saved module asks again.
+	[[nodiscard]] bool IsTrading() const { return Trading; }        // the own offer came
+	[[nodiscard]] bool HasCounterOffer() const { return Answered; } // the partner's came
+	[[nodiscard]] bool IsTradeAccepted() const { return Accepted; }
+	void SetTradeAccepted() { Accepted = true; }
+	[[nodiscard]] int GetOffersNumber() const { return OffersNumber; } // another one with each offer that comes
 	[[nodiscard]] int GetOwnOfferCount() const;
 	[[nodiscard]] int GetCounterOfferCount() const;
 	void SetBodyObject(int Position, TObject Object);
@@ -83,6 +89,8 @@ private:
 	std::array<TContainer, OPEN_CONTAINERS> Containers{};
 	TOffer OwnOffer{};
 	TOffer CounterOffer{};
+	bool Trading = false, Answered = false, Accepted = false; // Patella-Plus
+	int OffersNumber = 0;                                     // Patella-Plus
 };
 
 } // namespace patella

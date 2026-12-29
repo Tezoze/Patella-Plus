@@ -1,0 +1,36 @@
+/* The styles of all modules are of one screen: each rule here begins with .trade, or it would be for the other windows, too. */
+.trade { position: relative; width: 100%; height: 100%; font-family: small; color: #ffffff; }
+.trade .line { position: absolute; left: 0; right: 0; height: 2px; decorator: skin(line); }
+
+.trade .names { position: absolute; left: 0; top: 0; right: 0; height: 12px; decorator: skin(background); }
+.trade .names .line { bottom: 0; }
+.trade .name { position: absolute; top: 1px; width: 71px; height: 9px; line-height: 9px; white-space: nowrap; }
+.trade .name.own { left: 3px; }
+.trade .name.partner { left: 82px; }
+
+.trade .offers { position: absolute; left: 0; top: 12px; right: 0; bottom: 26px; overflow: hidden scroll; }
+/* The background scrolls with the slots. */
+.trade .content { position: relative; min-height: 100%; overflow: hidden; decorator: skin(background); }
+/* Two in a row, 2 pixels apart. */
+.trade .side { position: absolute; top: 3px; width: 72px; }
+.trade .side.own { left: 3px; }
+.trade .side.partner { left: 82px; }
+.trade .slot { position: relative; float: left; width: 34px; height: 34px; margin: 0 2px 2px 0; decorator: skin(slot); }
+.trade .slot item { position: absolute; left: 1px; top: 1px; width: 32px; height: 32px; pointer-events: none; }
+.trade .number {
+	position: absolute; right: 2px; bottom: 1px; height: 12px; line-height: 12px; white-space: nowrap; text-align: right; pointer-events: none;
+	font-family: bordered; color: #c0c0c0;
+}
+.trade .number.top { top: 2px; bottom: auto; }
+/* Between the two offers; it doesn't scroll. */
+.trade .between { position: absolute; left: 77px; top: 12px; bottom: 26px; width: 2px; pointer-events: none; decorator: skin(line-vertical); }
+
+.trade .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 26px; decorator: skin(background); }
+.trade .foot .line { top: 0; }
+.trade .wait { position: absolute; left: 4px; top: 3px; width: 112px; height: 20px; line-height: 10px; white-space: nowrap; text-align: center; }
+/* The letters are half a pixel to the left of the middle, as the client writes them. */
+.trade .ends { margin-right: 2px; }
+.trade button { position: absolute; top: 4px; width: 43px; padding: 3px 1px 3px 0; }
+.trade button:active { padding: 4px 0 2px 2px; }
+.trade .first { left: 74px; }
+.trade .second { left: 121px; }

@@ -31,6 +31,10 @@ inline constexpr const char *CommandWords = "logout askLogout characterList opti
 inline constexpr const char *ToggleWords = "skills battle vip";
 inline constexpr const char *OptionWords = "experienceBar levelBar magicLevelBar staminaBar fistBar clubBar swordBar axeBar distanceBar shieldingBar fishingBar floatingWindows";
 
+inline constexpr const char *SortBuyWords = "name price weight";
+inline constexpr const char *SortSellWords = "name price amount";
+inline constexpr const char *SideWords = "own partner"; // of a trade
+
 // The word at Index, counted from 0; empty behind the last.
 [[nodiscard]] constexpr std::string_view Word(std::string_view Words, std::size_t Index)
 {
@@ -101,6 +105,43 @@ struct TVipView {
 	bool operator==(const TVipView &) const = default;
 };
 
+// The trade with another player.
+struct TTradeItem {
+	int Id = 0, Count = 0;     // for <item>: the count is also the kind of a liquid
+	std::string Label;         // the number on the picture as the client draws it; empty for none
+	bool IsLabelOnTop = false; // charges are at the top, a pile's count at the bottom
+	bool operator==(const TTradeItem &) const = default;
+};
+struct TTradeView {
+	int Number = 0; // another one with each offer that comes, of either side
+	std::string OwnName, PartnerName;
+	std::vector<TTradeItem> Own, Partner;
+	bool HasAnswer = false;  // the partner's offer has come
+	bool IsAccepted = false; // by this player
+	bool operator==(const TTradeView &) const = default;
+};
+
+// The trade with an NPC, from 8.60 on.
+struct TWareView {
+	int Id = 0, Data = 0;
+	std::string Name;
+	std::int64_t Weight = 0;                  // of one, in 1/100 oz
+	std::int64_t BuyPrice = 0, SellPrice = 0; // 0: not traded that way
+	int Owned = 0, MaxBuy = 0, MaxSell = 0;   // the last two with the player's options, 0 to 100
+	int PerBackpack = 20;                     // so many go into one
+	std::string Label = {};                   // as TTradeItem's
+	bool IsLabelOnTop = false;
+	bool operator==(const TWareView &) const = default;
+};
+struct TNpcTradeView {
+	int Number = 0; // another one each time the NPC sends its wares
+	std::int64_t Money = 0;
+	std::vector<TWareView> Wares;  // in the server's order; empty until the client has made room for them
+	std::string SortBuy, SortSell; // of SortBuyWords and SortSellWords
+	bool WithBackpacks = false;
+	bool operator==(const TNpcTradeView &) const = default;
+};
+
 struct TContainerView {
 	int Number = 0;
 	std::string Name;
@@ -155,7 +196,9 @@ public:
 	virtual std::vector<TCreatureView> Creatures() = 0; // what the Battle window would list
 	virtual std::vector<std::uint32_t> Opponents() = 0; // the same creatures' ids in the Battle window's order
 	virtual std::vector<TContainerView> Containers() = 0;
-	virtual std::vector<TVipView> Vips() = 0; // as the VIP window lists them: in its order, without those that the player hides
+	virtual std::vector<TVipView> Vips() = 0;      // as the VIP window lists them: in its order, without those that the player hides
+	virtual std::optional<TTradeView> Trade() = 0; // nothing: there is none
+	virtual std::optional<TNpcTradeView> NpcTrade() = 0;
 	virtual std::optional<std::vector<TItem>> Tile(TPosition Position) = 0;
 	virtual bool KeyTaken(int Code, bool IsModule) = 0;          // the client's, or an F-key with the player's hotkey; for a module Ctrl+L, Ctrl+Q and Escape are free
 	virtual void Print(std::string_view Text, bool IsError) = 0; // a line of the "Mods" tab
@@ -184,7 +227,13 @@ public:
 	virtual std::string CreatureMenu(std::uint32_t Id) = 0; // the client's menu of a creature, at the mouse; answers as an action
 	virtual std::string VipMenu(std::uint32_t Id) = 0;      // that of the VIP list, 0: of its free space; as CreatureMenu
 	virtual std::string OpenPrivateChat(std::string_view Name) = 0;
-	virtual bool BlinkState() = 0; // whether blinking marks are shown now
+	virtual std::string InspectTrade(bool IsPartner, int Index) = 0; // Index: from 1. These answer as actions
+	virtual std::string AcceptTrade(int Number) = 0;                 // TTradeView's: only the offers that the player saw
+	virtual std::string LookAtWare(int Id, int Data) = 0;
+	virtual std::string BuyWare(int Id, int Data, int Amount) = 0;
+	virtual std::string SellWare(int Id, int Data, int Amount) = 0;
+	virtual std::string NpcTradeMenu(bool IsBuying) = 0; // as VipMenu; none where the builder has fixed all its entries
+	virtual bool BlinkState() = 0;                       // whether blinking marks are shown now
 
 	// Called inside a catch block: the text of the exception being handled when it is of the client's own kinds, which are
 	// no std::exception and whose types the mods' code doesn't know. Nothing for every other: it is passed on.

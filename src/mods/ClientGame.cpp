@@ -18,6 +18,7 @@
 #include "Map.h"
 #include "MapWindow.h"
 #include "ModFrames.h"
+#include "NpcTradeWindow.h"
 #include "Objects.h"
 #include "Preferences.h"
 #include "Status.h"
@@ -98,6 +99,9 @@ const char *const NoSuchItem = "there is no item with this number";
 const char *const NoSuchCreature = "there is no such creature in view";
 const char *const ButtonIsHeld = "a mouse button is held";
 const char *const NoPlayerName = "this is no player's name";
+const char *const NoTrade = "there is no trade";
+const char *const NoSuchWare = "the NPC has no such ware";
+const char *const OffersChanged = "the offers have changed";
 const char *const MenuIsOpen = "another menu or dialog is open";
 const char *const TooManyLines = "[Mods] the mods write too many lines: some are left out";
 
@@ -143,6 +147,70 @@ TItem ItemView(const TObject &Object)
 {
 	const bool IsPile = ::ObjectTypes().IsObjectType(Object.Type) && ::ObjectTypes().GetObjectFlag(Object.Type, CUMULATIVE);
 	return {Object.Type, IsPile ? (std::max)(Object.Data, 1) : 1};
+}
+
+// The number on it as TGraphics::DrawObject writes it.
+TTradeItem TradeItemView(const TObject &Object)
+{
+	TTradeItem View;
+	View.Id = Object.Type;
+	View.Count = Object.Data;
+	if (Object.Data > 1 && ::ObjectTypes().IsObjectType(Object.Type)) {
+		View.IsLabelOnTop = !::ObjectTypes().GetObjectFlag(Object.Type, CUMULATIVE);
+		if (!View.IsLabelOnTop || ::ObjectTypes().GetObjectCharges(Object.Type)) View.Label = std::format("{}", Object.Data);
+		if (View.Label.empty()) View.IsLabelOnTop = false;
+	}
+	return View;
+}
+
+// What the NPC sent of it, and what the player can do with it now.
+TWareView WareView(const TNpcTradeOffer &Offer)
+{
+	TWareView View;
+	View.Id = Offer.Type;
+	View.Data = Offer.Data;
+	View.Name = text::Cp1252ToUtf8(Offer.Name);
+	View.Weight = Offer.Weight;
+	View.BuyPrice = Offer.BuyPrice;
+	View.SellPrice = Offer.SellPrice;
+	View.PerBackpack = WaresPerBackpackOf(Offer.Type);
+	TTradeItem Picture = TradeItemView(TObject{Offer.Type, Offer.Data, 0});
+	View.Label = std::move(Picture.Label);
+	View.IsLabelOnTop = Picture.IsLabelOnTop;
+	const std::vector<TNpcTradeGood> &Goods = ::Communication().NpcTradeGoods;
+	if (const auto Good = std::ranges::find(Goods, Offer.Type, &TNpcTradeGood::Type); Good != Goods.end() && Offer.Type != 0) View.Owned = Good->Amount;
+	if (Offer.BuyPrice > 0) {
+		View.MaxBuy = 100;
+		LimitAmount(::Communication().NpcTradeMoney, true, Offer.Type, Offer.Weight, Offer.BuyPrice, &View.MaxBuy);
+	}
+	if (Offer.SellPrice > 0) {
+		View.MaxSell = View.Owned;
+		LimitAmount(0, false, Offer.Type, Offer.Weight, Offer.SellPrice, &View.MaxSell);
+	}
+	return View;
+}
+
+// The wares are there once their window has room.
+bool IsNpcTradeOn() { return ::Communication().NpcTradeOpen && patella::IsPartOpen(NPC_TRADE_WINDOW); }
+
+// Of all entries of this ware, since an NPC may list one twice, the one that allows the most; nothing: there is none.
+std::optional<TWareView> FindWare(int Id, int Data, int TWareView::*Most)
+{
+	std::optional<TWareView> Best;
+	if (!IsNpcTradeOn() || ShownNpcTradeWares() == 0) return Best;
+	for (const TNpcTradeOffer &Offer : ::Communication().NpcTradeOffers) {
+		if (Offer.Type != Id || Offer.Data != Data) continue;
+		TWareView Its = WareView(Offer);
+		if (!Best || Its.*Most > (*Best).*Most) Best = std::move(Its);
+	}
+	return Best;
+}
+
+// A click is the crosshair's, or lets go of what is dragged.
+bool IsMouseBusy()
+{
+	const int State = ::Interaction().GetActionState();
+	return State == ACTIONSTATE_DRAGGING || State == ACTIONSTATE_USE_WITH || State == ACTIONSTATE_TRADE_WITH || State == ACTIONSTATE_HOTKEY_OBJECT;
 }
 
 TCreatureView CreatureView(const TCreature &Creature)
@@ -368,6 +436,35 @@ public:
 		for (int Index = 0; Index < Number; ++Index)
 			Views.push_back({All.GetBuddyListID(Index), text::Cp1252ToUtf8(All.GetBuddyListName(Index)), All.GetBuddyListIcon(Index), All.IsBuddyOnline(Index), All.IsBuddyNewlyOnline(Index)});
 		return Views;
+	}
+
+	std::optional<TTradeView> Trade() override
+	{
+		TInventory &All = ::Inventory();
+		if (!IsInGame() || !All.IsTrading()) return std::nullopt;
+		TTradeView View;
+		View.Number = All.GetOffersNumber();
+		View.HasAnswer = All.HasCounterOffer();
+		View.IsAccepted = All.IsTradeAccepted();
+		if (All.GetOwnOfferCount() > 0) View.OwnName = text::Cp1252ToUtf8(All.GetOwnOfferName());
+		if (All.GetCounterOfferCount() > 0) View.PartnerName = text::Cp1252ToUtf8(All.GetCounterOfferName());
+		for (int Index = 0; Index < All.GetOwnOfferCount(); ++Index) View.Own.push_back(TradeItemView(All.GetOwnOfferObject(Index)));
+		for (int Index = 0; Index < All.GetCounterOfferCount(); ++Index) View.Partner.push_back(TradeItemView(All.GetCounterOfferObject(Index)));
+		return View;
+	}
+
+	std::optional<TNpcTradeView> NpcTrade() override
+	{
+		if (!IsInGame() || !IsNpcTradeOn()) return std::nullopt;
+		TNpcTradeView View;
+		View.Number = ShownNpcTradeWares();
+		View.Money = ::Communication().NpcTradeMoney;
+		View.SortBuy = Word(SortBuyWords, static_cast<std::size_t>(::Preferences().GetSortOrderBuy()));
+		View.SortSell = Word(SortSellWords, static_cast<std::size_t>(::Preferences().GetSortOrderSell()));
+		View.WithBackpacks = ::Preferences().GetBuyWithBackpacks();
+		if (View.Number != 0)
+			for (const TNpcTradeOffer &Offer : ::Communication().NpcTradeOffers) View.Wares.push_back(WareView(Offer));
+		return View;
 	}
 
 	std::vector<TContainerView> Containers() override
@@ -709,6 +806,65 @@ public:
 		const std::string Player = text::Utf8ToCp1252(Name);
 		if (!IsPlayerName(Player)) return NoPlayerName;
 		::Communication().SendOpenPrivateConversation(Player.c_str());
+		return {};
+	}
+
+	// As a click in the trade's window.
+	std::string InspectTrade(bool IsPartner, int Index) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		if (!::Inventory().IsTrading()) return NoTrade;
+		if (!In(Index, 1, IsPartner ? ::Inventory().GetCounterOfferCount() : ::Inventory().GetOwnOfferCount())) return "there is no such item in this offer";
+		if (!IsMouseBusy()) ::Communication().SendInspectTrade(IsPartner ? 1 : 0, Index - 1);
+		return {};
+	}
+
+	std::string AcceptTrade(int Number) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		if (!::Inventory().HasCounterOffer() || ::Inventory().IsTradeAccepted()) return "there is no offer to accept";
+		if (Number != ::Inventory().GetOffersNumber()) return OffersChanged;
+		::Inventory().SetTradeAccepted();
+		::Communication().SendAcceptTrade();
+		return {};
+	}
+
+	std::string LookAtWare(int Id, int Data) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		if (!FindWare(Id, Data, &TWareView::MaxBuy)) return NoSuchWare;
+		if (!IsMouseBusy()) ::Communication().SendLookInShop(Id, Data);
+		return {};
+	}
+
+	std::string BuyWare(int Id, int Data, int Amount) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		const std::optional<TWareView> Ware = FindWare(Id, Data, &TWareView::MaxBuy);
+		if (!Ware) return NoSuchWare;
+		if (!In(Amount, 1, Ware->MaxBuy)) return "you can't buy so many of this";
+		::Communication().SendPurchase(Id, Data, Amount, ::Preferences().GetIgnoreCapacity(), ::Preferences().GetBuyWithBackpacks());
+		return {};
+	}
+
+	std::string SellWare(int Id, int Data, int Amount) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		const std::optional<TWareView> Ware = FindWare(Id, Data, &TWareView::MaxSell);
+		if (!Ware) return NoSuchWare;
+		if (!In(Amount, 1, Ware->MaxSell)) return "you can't sell so many of this";
+		::Communication().SendSell(Id, Data, Amount, ::Preferences().GetSellEquipped());
+		return {};
+	}
+
+	std::string NpcTradeMenu(bool IsBuying) override
+	{
+		using namespace buildconfig;
+		if (!IsInGame()) return NotInGame;
+		if (::GUI().ModalWindow != nullptr || ::Interaction().PeekMessageType() != 0) return MenuIsOpen;
+		constexpr bool HasBuyMenu = !IsForced(OptionSortOrderBuy) || !IsForced(OptionBuyWithBackpacks) || !IsForced(OptionIgnoreCapacity);
+		constexpr bool HasSellMenu = !IsForced(OptionSortOrderSell) || !IsForced(OptionSellEquipped);
+		if (IsBuying ? HasBuyMenu : HasSellMenu) ::Interaction().AddMessage(MESSAGE_NPC_TRADE_MENU, IsBuying ? 1 : 0, 0);
 		return {};
 	}
 

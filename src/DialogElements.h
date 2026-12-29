@@ -352,20 +352,6 @@ public:
 	const char *Tooltip2;
 };
 
-// A text button with a state: the NPC trade window's (NpcTradeWindow.cpp).
-class TTextToggleButton : public TTextButton {
-public:
-	TTextToggleButton(int x, int y, const char *_Text, int _ButtonUp, int _ButtonDown, TCallback _Callback,
-		const char *_Tooltip1, const char *_Tooltip2, bool _State);
-	bool LeftButtonUp(int x, int y, int Flags) override;
-	void MouseHover([[maybe_unused]] int x, [[maybe_unused]] int y) override { Interaction().SetMouseOverText(State ? Tooltip2 : Tooltip1); }
-	bool IsPressed() override;
-
-	bool State;
-	const char *Tooltip1;
-	const char *Tooltip2;
-};
-
 // A button that steps through States states, each with its skins and
 // callback: the console's volume. The constructor takes the first state's
 // skins and callback, then those of the other states.

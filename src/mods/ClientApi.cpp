@@ -62,8 +62,9 @@ bool IsAlwaysOpen(std::string_view Name)
 	constexpr std::string_view Names[] = {"map", "console", "minimap", "status", "inventory", "buttons"};
 	return std::ranges::contains(Names, Name);
 }
+bool IsTrade(std::string_view Name) { return Name == "trade" || Name == "npc-trade"; }
 // The server hears of its closing.
-bool IsServers(std::string_view Name) { return Name == "trade" || Name == "npc-trade" || IsBag(Name); }
+bool IsServers(std::string_view Name) { return IsTrade(Name) || IsBag(Name); }
 bool IsPart(std::string_view Name) { return IsAlwaysOpen(Name) || Name == "battle" || Name == "vip" || Name == "skills" || IsServers(Name) || IsOfMod(Name); }
 
 std::string NoPart(std::string_view Name) { return std::format("there is no \"{}\"", Name.substr(0, MaxQuoted)); }
@@ -265,7 +266,7 @@ TSetParts::TClaim *TSetParts::FindClaim(std::string_view Name)
 std::string TSetParts::Claim(TModContext &Caller, std::string_view Name, int Handler)
 {
 	if (const TClaim *First = FindClaim(Name); First != nullptr) return std::format("\"{}\" has claimed \"{}\" already", First->Owner->ModName, Name);
-	if (Name != "skills" && Name != "battle" && Name != "vip" && Name != "buttons") return IsPart(Name) ? std::format("\"{}\" is still the client's", Name) : NoPart(Name);
+	if (Name != "skills" && Name != "battle" && Name != "vip" && Name != "buttons" && !IsTrade(Name)) return IsPart(Name) ? std::format("\"{}\" is still the client's", Name) : NoPart(Name);
 	TClaim Its{std::string(Name), &Caller, Handler};
 	Claims.reserve(Claims.size() + 1);
 	if (Client == nullptr) {
@@ -293,14 +294,16 @@ std::string TSetParts::ClaimedBy(std::string_view Name) const
 std::string TSetParts::Close(TModContext &Caller, std::string_view Name)
 {
 	if (IsAlwaysOpen(Name)) return CantBeClosed(Name);
-	if (const TClaim *Its = FindClaim(Name); Its != nullptr) return std::format("\"{}\" is made by \"{}\"", Name, Its->Owner->ModName);
+	if (const TClaim *Its = FindClaim(Name); Its != nullptr) {
+		if (!IsTrade(Name) || Its->Owner != &Caller) return std::format("\"{}\" is made by \"{}\"", Name, Its->Owner->ModName);
+		return CloseOwn(Caller, Name);
+	}
 	THeard *Its = Find(Name);
 	if (Its == nullptr) return NotOpen(Name);
 	if (Its->IsClosing) return {};
 	if (Client != nullptr) {
-		// The client's own columns, too, close a bag for want of room without a click.
-		if (IsServers(Name) && !(MayMakeRoom && Book->NeedsRoom))
-			if (std::string Problem = Caller.TakePressToClose(); !Problem.empty()) return Problem;
+		if (IsServers(Name))
+			if (std::string Problem = ProblemOfPress(Caller); !Problem.empty()) return Problem;
 		Book->Take(*Client, true);
 		Its->IsClosing = true;
 		Client->Close(Its->Part.Number, Caller.HasPress());
@@ -308,6 +311,34 @@ std::string TSetParts::Close(TModContext &Caller, std::string_view Name)
 	}
 	Its->IsClosing = true;
 	return {};
+}
+
+// A trade by the module that makes its window. Its handler hears that it is closed.
+std::string TSetParts::CloseOwn(TModContext &Caller, std::string_view Name)
+{
+	if (Client == nullptr) return std::format("\"{}\" can't be closed while the modules start", Name);
+	Book->Take(*Client, true);
+	if (Book->Find(Name) == nullptr) return NotOpen(Name);
+	if (std::string Problem = ProblemOfPress(Caller); !Problem.empty()) return Problem;
+	Client->CloseClaimed(Name);
+	Book->Take(*Client, true, true);
+	return {};
+}
+
+void TSetParts::OpeningFailed(std::string_view Name)
+{
+	if (Client == nullptr || !IsTrade(Name) || FindClaim(Name) == nullptr) return;
+	Book->Take(*Client, true);
+	if (Book->Find(Name) == nullptr) return; // it is over already
+	Client->RefuseClaimed(Name);
+	Book->Take(*Client, true, true);
+}
+
+// What the server hears of takes the player's press, or a want of room: the client's own columns, too, close a bag for that
+// without a click.
+std::string TSetParts::ProblemOfPress(TModContext &Caller) const
+{
+	return MayMakeRoom && Book->NeedsRoom ? std::string() : Caller.TakePressToClose();
 }
 
 std::string TSetParts::Press(TModContext &Caller, std::string_view Name, std::string_view Button)
@@ -346,6 +377,7 @@ std::string TSetParts::SetOpen(std::string_view Name, bool Opens)
 	TClaim *Its = FindClaim(Name);
 	if (Its == nullptr) return IsPart(Name) ? std::format("\"{}\" is not claimed", Name) : NoPart(Name);
 	if (IsAlwaysOpen(Name)) return Opens ? std::string() : CantBeClosed(Name);
+	if (IsTrade(Name)) return std::format("only the server opens \"{}\", and client.close ends it", Name);
 	if (Client == nullptr) {
 		Its->IsOpen = Opens;
 		return {};

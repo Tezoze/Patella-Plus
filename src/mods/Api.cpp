@@ -45,6 +45,8 @@ struct TCallContext {
 	[[nodiscard]] int Integer(int Argument) const { return static_cast<int>(Number(Argument)); }
 	[[nodiscard]] std::uint32_t Id(int Argument) const { return static_cast<std::uint32_t>(Number(Argument)); }
 	[[nodiscard]] std::uint32_t CreatureId(int Argument) const { return static_cast<std::uint32_t>(Field(Argument, "id")); }
+	[[nodiscard]] int WareId(int Argument) const { return static_cast<int>(Field(Argument, "id")); }
+	[[nodiscard]] int WareData(int Argument) const { return static_cast<int>(Field(Argument, "data")); }
 	[[nodiscard]] TPosition Position(int Argument) const
 	{
 		return {static_cast<int>(Field(Argument, "x")), static_cast<int>(Field(Argument, "y")), static_cast<int>(Field(Argument, "z"))};
@@ -93,6 +95,7 @@ constexpr std::size_t MaxRefusal = 200;
 constexpr std::size_t MaxLabel = 60;
 constexpr int MaxMenuEntries = 40;
 constexpr const char *NotInVersion = "not in this version";
+constexpr const char *NoTrade = "there is no trade";
 
 // ---- Values for the mod ----
 
@@ -203,6 +206,47 @@ constexpr TViewField<TVipView> VipFields[] = {
 	{"icon", TType::Integer, false, nullptr, "The number of the picture that the player chose, 1 to 10; 0 for none.", PushMember<&TVipView::Icon>},
 	{"isOnline", TType::Boolean, false, nullptr, "Whether the character is in the game.", PushMember<&TVipView::IsOnline>},
 	{"isNew", TType::Boolean, false, nullptr, "Whether it has come online a moment ago.", PushMember<&TVipView::IsNew>},
+};
+
+constexpr TViewField<TTradeItem> TradeItemFields[] = {
+	{"id", TType::Integer, false, nullptr, "The item's number, for <item>.", PushMember<&TTradeItem::Id>},
+	{"count", TType::Integer, false, nullptr, "For <item>: how many, or the kind of a liquid.", PushMember<&TTradeItem::Count>},
+	{"label", TType::Text, false, nullptr, "The number that the client writes on the picture; empty for none.", PushMember<&TTradeItem::Label>},
+	{"isLabelOnTop", TType::Boolean, false, nullptr, "Whether that is at the top, as charges are, and not at the bottom.", PushMember<&TTradeItem::IsLabelOnTop>},
+};
+
+constexpr TViewField<TTradeView> TradeFields[] = {
+	{"number", TType::Integer, false, nullptr, "Another one with each offer that comes, yours or the other player's.", PushMember<&TTradeView::Number>},
+	{"ownName", TType::Text, false, nullptr, "Your name; empty while you offer nothing.", PushMember<&TTradeView::OwnName>},
+	{"partnerName", TType::Text, false, nullptr, "The other player's name; empty while nothing is offered.", PushMember<&TTradeView::PartnerName>},
+	{"own", TType::TradeItems, false, nullptr, "What you offer.", PushMember<&TTradeView::Own>},
+	{"partner", TType::TradeItems, false, nullptr, "What the other player offers.", PushMember<&TTradeView::Partner>},
+	{"hasAnswer", TType::Boolean, false, nullptr, "Whether the other player's offer has come, even one of nothing.", PushMember<&TTradeView::HasAnswer>},
+	{"isAccepted", TType::Boolean, false, nullptr, "Whether you have accepted the trade.", PushMember<&TTradeView::IsAccepted>},
+};
+
+constexpr TViewField<TWareView> WareFields[] = {
+	{"id", TType::Integer, false, nullptr, "The item's number, for <item>.", PushMember<&TWareView::Id>},
+	{"data", TType::Integer, false, nullptr, "For <item>, as its count: the kind of a liquid. With id it tells one ware from another.", PushMember<&TWareView::Data>},
+	{"name", TType::Text, false, nullptr, "The name the NPC gives it.", PushMember<&TWareView::Name>},
+	{"weight", TType::Integer, false, nullptr, "The weight of one, in hundredths of an oz.", PushMember<&TWareView::Weight>},
+	{"buyPrice", TType::Integer, false, nullptr, "What you pay for one; 0 where the NPC doesn't sell it.", PushMember<&TWareView::BuyPrice>},
+	{"sellPrice", TType::Integer, false, nullptr, "What you get for one; 0 where the NPC doesn't buy it.", PushMember<&TWareView::SellPrice>},
+	{"owned", TType::Integer, false, nullptr, "How many you have.", PushMember<&TWareView::Owned>},
+	{"maxBuy", TType::Integer, false, nullptr, "The most you can buy now, 0 to 100: by your money, your capacity and your options.", PushMember<&TWareView::MaxBuy>},
+	{"maxSell", TType::Integer, false, nullptr, "The most you can sell now, 0 to 100: with your options.", PushMember<&TWareView::MaxSell>},
+	{"perBackpack", TType::Integer, false, nullptr, "How many go into one backpack.", PushMember<&TWareView::PerBackpack>},
+	{"label", TType::Text, false, nullptr, "The number that the client writes on the picture; empty for none.", PushMember<&TWareView::Label>},
+	{"isLabelOnTop", TType::Boolean, false, nullptr, "Whether that is at the top, as charges are, and not at the bottom.", PushMember<&TWareView::IsLabelOnTop>},
+};
+
+constexpr TViewField<TNpcTradeView> NpcTradeFields[] = {
+	{"number", TType::Integer, false, nullptr, "Another one each time an NPC sends its wares; 0 until the client has made room for them.", PushMember<&TNpcTradeView::Number>},
+	{"money", TType::Number, false, nullptr, "The gold you have.", PushMember<&TNpcTradeView::Money>},
+	{"wares", TType::Wares, false, nullptr, "In the NPC's order; empty until the client has made room for them.", PushMember<&TNpcTradeView::Wares>},
+	{"sortBuy", TType::Text, false, SortBuyWords, "The order that the player chose for buying.", PushMember<&TNpcTradeView::SortBuy>},
+	{"sortSell", TType::Text, false, SortSellWords, "The order that the player chose for selling; by amount the most first.", PushMember<&TNpcTradeView::SortSell>},
+	{"withBackpacks", TType::Boolean, false, nullptr, "Whether what you buy comes in backpacks, for 20 gold each.", PushMember<&TNpcTradeView::WithBackpacks>},
 };
 
 constexpr TViewField<TMessageView> MessageFields[] = {
@@ -418,6 +462,7 @@ std::string ArgumentProblem(lua_State *L, int Index, const TArgument &Argument)
 	case TType::OpenHandler: return lua_isfunction(L, Index) ? std::string() : WrongType(L, Index, Argument.Name, "a function");
 	case TType::Position: return FieldsProblem(L, Index, Argument.Name, "a position", {"x", "y", "z"}, TType::Integer);
 	case TType::Creature: return FieldsProblem(L, Index, Argument.Name, "a creature", {"id"}, TType::Id);
+	case TType::Ware: return FieldsProblem(L, Index, Argument.Name, "a ware", {"id", "data"}, TType::Integer);
 	case TType::Data: return DataProblem(L, Index, Argument.Name);
 	case TType::Element: return ElementProblem(L, Index, Argument.Name);
 	case TType::Place: return PlaceProblem(L, Index, Argument.Name);
@@ -524,6 +569,18 @@ int VipsAll(TCallContext &Call)
 	return 1;
 }
 
+int TradesCurrent(TCallContext &Call)
+{
+	PushValue(Call.L, Call.Context.Trade());
+	return 1;
+}
+
+int TradesNpc(TCallContext &Call)
+{
+	PushValue(Call.L, Call.Context.NpcTrade());
+	return 1;
+}
+
 int MapItems(TCallContext &Call)
 {
 	PushValue(Call.L, Call.Context.Game.Tile(Call.Position(1)));
@@ -583,6 +640,53 @@ int ActStopAttack(TCallContext &Call) { return Done(Call, Call.Context.Game.Stop
 int ActLookAt(TCallContext &Call) { return Done(Call, Call.Context.Game.LookAt(Call.CreatureId(1))); }
 int ActFollow(TCallContext &Call) { return Done(Call, Call.Context.Game.Follow(Call.CreatureId(1))); }
 int ActOpenPrivateChat(TCallContext &Call) { return Done(Call, Call.Context.Game.OpenPrivateChat(Call.Text(1))); }
+int ActInspectTrade(TCallContext &Call) { return Done(Call, Call.Context.Game.InspectTrade(Call.WordAt(1) == 1, Call.Integer(2))); }
+int ActAcceptTrade(TCallContext &Call) { return Done(Call, Call.Context.Game.AcceptTrade(Call.Integer(1))); }
+int ActLookAtWare(TCallContext &Call) { return Done(Call, Call.Context.Game.LookAtWare(Call.WareId(1), Call.WareData(1))); }
+int ActBuyWare(TCallContext &Call) { return Done(Call, Call.Context.Game.BuyWare(Call.WareId(1), Call.WareData(1), Call.Integer(2))); }
+int ActSellWare(TCallContext &Call) { return Done(Call, Call.Context.Game.SellWare(Call.WareId(1), Call.WareData(1), Call.Integer(2))); }
+
+// What is wrong is told before the press is used up. By what the game has now, not when the handler began.
+
+std::string InspectProblem(const TCallContext &Call)
+{
+	const std::optional<TTradeView> Trade = Call.Context.Game.Trade();
+	if (!Trade) return NoTrade;
+	const int Index = Call.Integer(2);
+	return Index >= 1 && static_cast<std::size_t>(Index) <= (Call.WordAt(1) == 1 ? Trade->Partner : Trade->Own).size() ? "" : "there is no such item in this offer";
+}
+
+std::string AcceptProblem(const TCallContext &Call)
+{
+	const std::optional<TTradeView> Trade = Call.Context.Game.Trade();
+	if (!Trade) return NoTrade;
+	if (!Trade->HasAnswer) return "the partner has offered nothing yet";
+	if (Trade->IsAccepted) return "you have accepted this trade already";
+	return Call.Integer(1) == Trade->Number ? "" : "the offers have changed";
+}
+
+// An NPC may list one twice, as for buying and for selling: what one of them allows is allowed.
+template <int TWareView::*Most = nullptr>
+std::string WareProblem(const TCallContext &Call)
+{
+	const std::optional<TNpcTradeView> Trade = Call.Context.Game.NpcTrade();
+	if (!Trade) return NoTrade;
+	bool IsThere = false;
+	int Highest = 0;
+	for (const TWareView &Ware : Trade->Wares) {
+		if (Ware.Id != Call.WareId(1) || Ware.Data != Call.WareData(1)) continue;
+		IsThere = true;
+		if constexpr (Most != nullptr) Highest = std::max(Highest, Ware.*Most);
+	}
+	if (!IsThere) return "the NPC has no such ware";
+	if constexpr (Most != nullptr) {
+		const int Amount = Call.Integer(2);
+		if (Highest < 1) return Most == &TWareView::MaxBuy ? "you can't buy any of this now" : "you can't sell any of this now";
+		if (Amount < 1 || Amount > Highest) return std::format("amount must be 1 to {}", Highest);
+	}
+	return {};
+}
+
 int ActLook(TCallContext &Call) { return Done(Call, Call.Context.Game.Look(Call.Position(1))); }
 int ActCrosshair(TCallContext &Call) { return Done(Call, Call.Context.Game.Crosshair(Call.Integer(1))); }
 int ActUse(TCallContext &Call) { return Done(Call, Call.Context.Game.UseItem(Call.Integer(1), "")); }
@@ -723,6 +827,8 @@ int UiMenu(TCallContext &Call)
 int UiCreatureMenu(TCallContext &Call) { return Done(Call, Call.Context.Game.CreatureMenu(Call.CreatureId(1))); }
 
 int UiVipMenu(TCallContext &Call) { return Done(Call, Call.Context.Game.VipMenu(Call.Has(1) ? Call.Id(1) : 0)); }
+
+int UiNpcTradeMenu(TCallContext &Call) { return Done(Call, Call.Context.Game.NpcTradeMenu(lua_toboolean(Call.L, 1) != 0)); }
 
 int UiLoad(TCallContext &Call)
 {
@@ -995,6 +1101,11 @@ std::vector<TApiEntry> MakeTable()
 		ForModulesInGame(MakeFunction("vips", "all", {}, Vips, "The VIP list as its window shows it: in its order, without those that the player hides. In a new table.", VipsAll)),
 		ForModules(MakeEvent("vips", "onChange", {}, "Calls handler once for all that has changed in vips.all: who is listed, the order, or what is known of one.")),
 
+		ForModulesInGame(MakeFunction("trades", "current", {}, Trade, "The trade with another player, or nil.", TradesCurrent, MayBeNil)),
+		ForModules(MakeEvent("trades", "onChange", {}, "Calls handler once for all that has changed in trades.current.")),
+		ForModulesInGame(MakeFunction("trades", "npc", {}, NpcTrade, "The trade with an NPC, or nil.", TradesNpc, MayBeNil)),
+		ForModules(MakeEvent("trades", "onNpcChange", {}, "Calls handler once for all that has changed in trades.npc, also by your capacity or an option.")),
+
 		MakeFunction("map", "items", {{"position", Position}}, Items, "The items on a field in view on your floor, the ground first, or nil.", MapItems, MayBeNil),
 
 		MakeFunction("chat", "print", {{"text", Text}}, Nothing, "Shows a line in the chat that only you see, with the mod's name in front.", ChatPrint),
@@ -1013,6 +1124,11 @@ std::vector<TApiEntry> MakeTable()
 		MakeAction("look", {{"position", Position}}, "Looks at a field in view.", ActLook),
 		MakeAction("lookAt", {{"creature", Creature}}, "Looks at a creature.", ActLookAt),
 		ForModulesInGame(MakeAction("openPrivateChat", {{"name", Text}}, "Opens a private chat with a player, in a tab of its own.", ActOpenPrivateChat)),
+		ForModulesInGame(MakeAction("inspectTrade", {{"side", Text, false, SideWords}, {"index", Integer}}, "Looks at an item of one side of the trade, 1 is the first.", ActInspectTrade, nullptr, InspectProblem)),
+		ForModulesInGame(MakeAction("acceptTrade", {{"number", Integer}}, "Accepts the trade with another player, once and after trades.current().hasAnswer. number: the trade's, as the player saw it.", ActAcceptTrade, nullptr, AcceptProblem)),
+		ForModulesInGame(MakeAction("lookAtWare", {{"ware", Ware}}, "Looks at a ware of the NPC.", ActLookAtWare, nullptr, WareProblem)),
+		ForModulesInGame(MakeAction("buyWare", {{"ware", Ware}, {"amount", Integer}}, "Buys 1 to ware.maxBuy of a ware, with the player's options.", ActBuyWare, nullptr, WareProblem<&TWareView::MaxBuy>)),
+		ForModulesInGame(MakeAction("sellWare", {{"ware", Ware}, {"amount", Integer}}, "Sells 1 to ware.maxSell of a ware, with the player's options.", ActSellWare, nullptr, WareProblem<&TWareView::MaxSell>)),
 		MakeAction("crosshair", {{"itemId", Integer}}, "Starts the crosshair with an item you have; you click the target.", ActCrosshair),
 		MakeAction("use", {{"itemId", Integer}}, "Uses an item you have. An error unless game.has(\"itemHotkeys\").", ActUse, "itemHotkeys"),
 		MakeAction("useOn", {{"itemId", Integer}, {"on", Text, false, "self target"}},
@@ -1045,6 +1161,8 @@ std::vector<TApiEntry> MakeTable()
 			"Opens the client's menu of a creature at the mouse. Only in answer to a press, which it doesn't use up.", UiCreatureMenu, false, PressProblem)),
 		ForModulesInGame(MakeFunction("ui", "vipMenu", {{"id", Id, Optional}}, Nothing,
 			"Opens the client's menu of a VIP at the mouse, or without id that of the list. Only in answer to a press, which it doesn't use up.", UiVipMenu, false, PressProblem)),
+		ForModulesInGame(MakeFunction("ui", "npcTradeMenu", {{"isBuying", Boolean}}, Nothing,
+			"Opens the client's menu of the NPC trade at the mouse. Only in answer to a press, which it doesn't use up.", UiNpcTradeMenu, false, PressProblem)),
 
 		ForModules(MakeFunction("options", "get", {{"name", Text, false, OptionWords}}, Boolean, "Whether one of the player's options is on.", OptionsGet)),
 		ForModules(MakeFunction("options", "isForced", {{"name", Text, false, OptionWords}}, Boolean, "Whether this client leaves the player no choice: then options.set is an error.", OptionsIsForced)),
@@ -1071,7 +1189,7 @@ std::vector<TApiEntry> MakeTable()
 		ForModules(MakeFunction("client", "close", {{"name", Text}}, Nothing,
 			"Closes a window as its close button does. Bags and trades use up a press, one for all of them, unless there is no room for what was opened.", ClientClose)),
 		ForModules(MakeFunction("client", "claim", {{"name", Text}, {"handler", OpenHandler}}, Nothing,
-			"This module makes that window from now on. The client calls handler where it would open or close it. Only \"skills\", \"battle\", \"vip\" and \"buttons\" yet.", ClientClaim)),
+			"This module makes that window from now on. The client calls handler where it would open or close it. Not yet the bags and what is always there but the buttons.", ClientClaim)),
 		ForModules(MakeFunction("client", "claimedBy", {{"name", Text}}, Text, "The id of the module that has claimed that window, or nil.", ClientClaimedBy, MayBeNil)),
 		ForModules(MakeFunction("client", "setOpen", {{"name", Text}, {"isOpen", Boolean}}, Nothing, "Whether a claimed window is open, for its button and the next login.", ClientSetOpen)),
 		ForModules(MakeFunction("client", "remember", {{"name", Text}, {"place", Place}}, Nothing,
@@ -1354,6 +1472,11 @@ std::string TypeText(TType Type, const char *Words)
 	case TType::Container: return "Container";
 	case TType::Containers: return "{ Container }";
 	case TType::Vips: return "{ Vip }";
+	case TType::Trade: return "Trade";
+	case TType::TradeItems: return "{ TradeItem }";
+	case TType::NpcTrade: return "NpcTrade";
+	case TType::Ware: return "Ware";
+	case TType::Wares: return "{ Ware }";
 	case TType::Skill: return "Skill";
 	case TType::Message: return "Message";
 	case TType::Any: return "any";
@@ -1393,14 +1516,16 @@ std::string TypeText(TType Type, const char *Words, bool MayBeNil)
 	return Text.contains(" | ") ? std::format("({})?", Text) : Text + "?";
 }
 
-// "(now: number, before: number)". IsGiven: by the mod, and then of a creature only the id is asked.
+// "(now: number, before: number)". IsGiven: by the mod, and then of a creature only the id is asked, and of a ware what tells it.
 std::string ArgumentsText(const std::vector<TArgument> &Arguments, bool IsGiven)
 {
 	std::string Text = "(";
 	for (const TArgument &Argument : Arguments) {
 		if (Text.size() > 1) Text += ", ";
-		const bool IsIdEnough = IsGiven && Argument.Type == TType::Creature;
-		Text += std::format("{}: {}", Argument.Name, IsIdEnough ? "{ read id: number }" : TypeText(Argument.Type, Argument.Words, Argument.Optional));
+		std::string Its = TypeText(Argument.Type, Argument.Words, Argument.Optional);
+		if (IsGiven && Argument.Type == TType::Creature) Its = "{ read id: number }";
+		if (IsGiven && Argument.Type == TType::Ware) Its = "{ read id: number, read data: number }";
+		Text += std::format("{}: {}", Argument.Name, Its);
 	}
 	return Text + ")";
 }
@@ -1468,6 +1593,10 @@ std::vector<TViewText> ViewTexts()
 		DescribeView("Creature", "The creature as it was when you asked: a copy that never changes. == tells whether it is the same creature, whatever else has changed; as a key of a table use its id.", CreatureFields),
 		DescribeView("Container", "The container as it was when you asked: a copy that never changes. == compares the numbers alone.", ContainerFields),
 		DescribeView("Vip", "A character of the VIP list as it was when you asked: a copy that never changes. == compares the ids alone.", VipFields),
+		DescribeView("TradeItem", "An item that is offered to or by another player: a copy that never changes.", TradeItemFields),
+		DescribeView("Trade", "The trade with another player as it was when you asked: a copy that never changes.", TradeFields),
+		DescribeView("Ware", "What an NPC sells or buys, as it was when you asked: a copy that never changes.", WareFields),
+		DescribeView("NpcTrade", "The trade with an NPC as it was when you asked: a copy that never changes.", NpcTradeFields),
 		DescribeView("Message", "Something that somebody said.", MessageFields),
 		DescribeView("Place", "Where the player left a window. Given to client.remember, it is a table with any of these.", PlaceFields),
 		DescribeView("Part", "A window that is the client's inside, as it was when you were told: a copy that never changes.", PartFields),
@@ -1564,6 +1693,18 @@ const std::vector<TVipView> &TModContext::Vips()
 	return *KnownVips;
 }
 
+const std::optional<TTradeView> &TModContext::Trade()
+{
+	if (!KnownTrade) KnownTrade = Game.Trade();
+	return *KnownTrade;
+}
+
+const std::optional<TNpcTradeView> &TModContext::NpcTrade()
+{
+	if (!KnownNpcTrade) KnownNpcTrade = Game.NpcTrade();
+	return *KnownNpcTrade;
+}
+
 void TModContext::Refresh()
 {
 	KnownPlayer.reset();
@@ -1571,6 +1712,8 @@ void TModContext::Refresh()
 	KnownOpponents.reset();
 	KnownContainers.reset();
 	KnownVips.reset();
+	KnownTrade.reset();
+	KnownNpcTrade.reset();
 }
 
 void TModContext::Show(std::string_view Line, bool InChat)
@@ -1603,6 +1746,10 @@ void RegisterApi(TMachine &Machine, TModContext *const *Running)
 	MakeView<CreatureFields, 1>(L, "Creature");
 	MakeView<ContainerFields, 1>(L, "Container");
 	MakeView<VipFields, 1>(L, "Vip");
+	MakeView<TradeItemFields, 0>(L, "TradeItem");
+	MakeView<TradeFields, 0>(L, "Trade");
+	MakeView<WareFields, 0>(L, "Ware");
+	MakeView<NpcTradeFields, 0>(L, "NpcTrade");
 	MakeView<MessageFields, 0>(L, "Message");
 	MakeView<PlaceFields, 0>(L, "Place");
 	MakeView<PartFields, 0>(L, "Part");
@@ -1626,6 +1773,10 @@ void PushView(lua_State *L, const TSkill &View) { PushFields(L, View, SkillField
 void PushView(lua_State *L, const TCreatureView &View) { PushFields(L, View, CreatureFields, "Creature"); }
 void PushView(lua_State *L, const TContainerView &View) { PushFields(L, View, ContainerFields, "Container"); }
 void PushView(lua_State *L, const TVipView &View) { PushFields(L, View, VipFields, "Vip"); }
+void PushView(lua_State *L, const TTradeItem &View) { PushFields(L, View, TradeItemFields, "TradeItem"); }
+void PushView(lua_State *L, const TTradeView &View) { PushFields(L, View, TradeFields, "Trade"); }
+void PushView(lua_State *L, const TWareView &View) { PushFields(L, View, WareFields, "Ware"); }
+void PushView(lua_State *L, const TNpcTradeView &View) { PushFields(L, View, NpcTradeFields, "NpcTrade"); }
 void PushView(lua_State *L, const TMessageView &View) { PushFields(L, View, MessageFields, "Message"); }
 void PushView(lua_State *L, const TPartView &View) { PushFields(L, View, PartFields, "Part"); }
 void PushView(lua_State *L, const TPartPlace &View) { PushFields(L, View, PlaceFields, "Place"); }

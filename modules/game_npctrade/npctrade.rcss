@@ -1,0 +1,33 @@
+/* The styles of all modules are of one screen: each rule here begins with .npctrade, or it would be for the other windows, too. */
+.npctrade { position: relative; width: 100%; height: 100%; }
+.npctrade button { position: absolute; width: 43px; padding: 3px 1px 3px 0; }
+.npctrade button:active { decorator: skin(button); }
+.npctrade button.pressed, .npctrade button:active:hover { decorator: skin(button-down); padding: 4px 0 2px 1px; }
+
+.npctrade .tabs { position: absolute; left: 0; top: 0; right: 0; height: 28px; decorator: skin(background); }
+.npctrade .tabs button { top: 4px; }
+.npctrade #buy { left: 74px; }
+.npctrade #sell { left: 121px; }
+
+.npctrade .list { position: absolute; left: 0; top: 28px; right: 0; bottom: 66px; background-color: #404040; decorator: skin(line), skin(line-vertical); }
+.npctrade .wares { position: absolute; left: 1px; top: 1px; right: 1px; bottom: 1px; box-sizing: border-box; padding: 1px 0 3px 0; overflow: hidden scroll; }
+.npctrade .ware { height: 14px; margin: 0 1px; padding: 0 1px; overflow: hidden; }
+.npctrade .ware .text { height: 14px; margin-top: -1px; line-height: 14px; white-space: nowrap; pointer-events: none; }
+.npctrade .ware.poor { color: #808080; }
+.npctrade .ware.selected { background-color: #707070; }
+
+.npctrade .summary { position: absolute; left: 0; right: 0; bottom: 0; height: 66px; decorator: skin(background); }
+.npctrade .amount { position: absolute; left: 4px; top: 4px; width: 113px; }
+.npctrade .line { position: absolute; left: 4px; width: 113px; height: 12px; line-height: 12px; white-space: nowrap; }
+.npctrade .value { position: absolute; right: 0; top: 0; }
+.npctrade .first { top: 20px; }
+.npctrade .second { top: 36px; }
+.npctrade .third { top: 52px; }
+.npctrade .slot { position: absolute; right: 4px; top: 4px; width: 34px; height: 34px; decorator: skin(slot); }
+.npctrade .slot item { position: absolute; left: 1px; top: 1px; width: 32px; height: 32px; pointer-events: none; }
+.npctrade .number {
+	position: absolute; right: 2px; bottom: 1px; height: 12px; line-height: 12px; white-space: nowrap; text-align: right; pointer-events: none;
+	font-family: bordered; color: #c0c0c0;
+}
+.npctrade .number.top { top: 2px; bottom: auto; }
+.npctrade #ok { left: 121px; top: 42px; }

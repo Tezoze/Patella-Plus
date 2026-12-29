@@ -319,7 +319,7 @@ local function isClients(name: string): boolean
 	return PANEL[name] or CLIENTS[name] or string.match(name, "^bag%-%d") ~= nil or string.match(name, "^mod%-%d") ~= nil
 end
 
-local function showWindow(window: any, place: Place?)
+local function showWindow(window: any, place: Place?, isRefused: boolean?)
 	local id = if type(window) == "table" then window.id else nil
 	if type(id) ~= "string" or type(window.dock) ~= "function" then
 		error("window must be a window of corelib with an id", 2)
@@ -337,7 +337,7 @@ local function showWindow(window: any, place: Place?)
 	if last.height then
 		window:setHeight(last.height)
 	end
-	settle({ window = window, part = part, last = last, isOwn = true, isKept = key == id })
+	settle({ window = window, part = part, last = last, isOwn = true, isKept = key == id }, isRefused)
 end
 
 options.onChange(function(name, now)
@@ -587,6 +587,7 @@ return {
 	-- between the same others, or where it floated, as high as it was and minimized. That lasts over a save, a logout and another
 	-- start of the client. "Floating Windows" of the player's options says whether it can be pulled out of its column. place: where
 	-- the client has kept it, for one that you claim; its name must be the id then. No other window of the client's can lend its name.
+	-- isRefused = true: it was closed and may not be, so it is there again, floating if place says so, and no other closes for it.
 	showWindow = showWindow,
 
 	-- Puts a row of your own into the panel, between the client's. Make its element directly inside of panelRows; it gets its place

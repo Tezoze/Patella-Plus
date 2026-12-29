@@ -453,31 +453,6 @@ struct TStatusWindowProperties {
 	TFont ValueFont;
 };
 
-// The trade window (TTradeWindowBody and its parts,
-// ContentWindows.cpp).
-struct TTradeWindowProperties {
-	int MinimumHeight;
-	TRect Names; // the names' area in the trade window's body (TTradeWindowBody::SetSize, ContentWindows.cpp)
-	TRect OwnName;
-	TRect CounterName;
-	TRect NamesSeparator; // the area of the names' separator (TTradeNames::SetSize)
-	TFont NameFont;
-	TRect Offers;        // the offers' area in the body
-	TRect OwnOffer;      // the own offer's area in the offers (TTradeOffers::Draw)
-	TRect CounterOffer;  // the partner's
-	TRect ObjectOffsets; // an object's offset in its slot: x, y for the own offer; width, height for the partner's
-	int ObjectSize;
-	int RowHeight;
-	int ColumnWidth;
-	int SlotsPerRow;
-	TRect OffersSeparator;        // the area of the offers' separator (TTradeOffers::SetSize)
-	TRect Buttons;                // the buttons' area in the body
-	TRect AcceptAndCancelButtons; // x, y: the position of "Accept"; width, height: that of "Cancel" (TTradeButtons::SetSize)
-	TRect WaitLabel;
-	TRect ButtonsSeparator; // the area of the buttons' separator (TTradeButtons::SetSize)
-	TFont WaitFont;
-};
-
 struct TButtonsProperties {
 	TFont Font; // the text of a button (TTextButton::Draw, DialogElements.cpp)
 	TFont DisabledFont;
@@ -771,7 +746,6 @@ struct TSkinProperties {
 	int ContainerColumnWidth;
 	int ContainerRowHeight;
 	int ContainerMinimumHeight;
-	TTradeWindowProperties TradeWindow;
 	int ScrollBarRangeMinimumHeight; // the vertical scroll bar (DialogElements.h): its range's minimum height
 	int ScrollBarMinimumWidth;       // its and its range's minimum width
 	int ScrollBarMinimumHeight;

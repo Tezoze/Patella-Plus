@@ -1,0 +1,32 @@
+<rml>
+<head>
+	<title>NPC Trade</title>
+	<link type="text/rcss" href="npctrade.rcss"/>
+</head>
+<body>
+	<div class="npctrade" help="npc-trade">
+		<div class="tabs">
+			<button id="buy" data-class-pressed="isBuying" data-attr-tooltip="buyTooltip" data-event-click="show(true)">Buy</button>
+			<button id="sell" data-class-pressed="!isBuying" data-attr-tooltip="sellTooltip" data-event-click="show(false)">Sell</button>
+		</div>
+		<div class="list" data-event-rightclick="menu()">
+			<div class="wares" id="wares" scroll-step="14">
+				<div class="ware" data-for="ware : wares" data-class-poor="ware.isPoor" data-class-selected="ware.key == selected" data-event-mousedown="select(ware.key)">
+					<div class="text">{{ware.text}}</div>
+				</div>
+			</div>
+		</div>
+		<div class="summary">
+			<input type="range" class="amount" id="bar" min="1" max="1" step="1" value="1" data-attrif-disabled="isFixed"/>
+			<div class="line first">Amount:<div class="value" id="amount">{{amount}}</div></div>
+			<div class="line second">Price:<div class="value" id="price">{{price}}</div></div>
+			<div class="line third">Money:<div class="value" id="money">{{money}}</div></div>
+			<div class="slot" id="slot" data-event-click="look()" data-event-rightclick="look()">
+				<item data-if="id != 0" data-attr-number="id" data-attr-count="count"/>
+				<div class="number" data-class-top="isLabelOnTop">{{label}}</div>
+			</div>
+			<button id="ok" data-attr-tooltip="offer" data-event-mousedown="press(offer)" data-event-click="confirm()">Ok</button>
+		</div>
+	</div>
+</body>
+</rml>
