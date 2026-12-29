@@ -9,7 +9,6 @@
 
 #include "MainWindow.h"
 #include "BuildTexts.h"
-#include "ContentWindows.h"
 #include "Communication.h"
 #include "ConsoleWindow.h"
 #include "Creatures.h"
@@ -336,10 +335,10 @@ void TMainWindow::HandleEvent(int Event)
 		break;
 	}
 	case EVENT_MINIMISE_INVENTORY:
-		patella::ExchangePart(INVENTORY_WINDOW, SMALL_INVENTORY_WINDOW, CreateSmallInventoryWindow(this));
+		patella::ExchangePart(INVENTORY_WINDOW, SMALL_INVENTORY_WINDOW);
 		break;
 	case EVENT_MAXIMISE_INVENTORY:
-		patella::ExchangePart(SMALL_INVENTORY_WINDOW, INVENTORY_WINDOW, CreateInventoryWindow(this));
+		patella::ExchangePart(SMALL_INVENTORY_WINDOW, INVENTORY_WINDOW);
 		break;
 	case EVENT_ABORT:
 		Network().Disconnect(false);
@@ -487,18 +486,7 @@ void TMainWindow::ChangeMode(bool InGame)
 		if (!std::ranges::contains(AtTop, AUTOMAP_WINDOW))
 			AtTop.push_back(AUTOMAP_WINDOW);
 		for (const int Identifier : AtTop | std::views::reverse) {
-			if (Identifier == BUTTONS_WINDOW) {
-				patella::OpenPart(Identifier, nullptr); // Patella-Plus: a module's
-				continue;
-			}
-			TContentWindow *Window = nullptr;
-			switch (Identifier) {
-			case INVENTORY_WINDOW: Window = CreateInventoryWindow(this); break;
-			case SMALL_INVENTORY_WINDOW: Window = CreateSmallInventoryWindow(this); break;
-			case AUTOMAP_WINDOW: Window = new TAutomapWindow; break;
-			default: Window = new TStatusWindow; break;
-			}
-			patella::OpenFixedPart(Identifier, Window, Window->Height);
+			patella::OpenPart(Identifier); // Patella-Plus: a module's
 		}
 		for (const int Identifier : Stored) {
 			if (Identifier >= SKILLS_WINDOW && (Identifier <= BATTLE_WINDOW || Identifier == BUDDYLIST_WINDOW))
@@ -538,18 +526,10 @@ void TMainWindow::Walk(int dx, int dy, bool Diagonal)
 	}
 }
 
-// An open container window is filled again: the body is updated (scrolled to the top, its counts, icon, title and "up"
-// button; ContentWindows.cpp).
+// Patella-Plus: a module makes the window, and fills an open one again.
 void TMainWindow::OpenContainer(int Container) const
 {
-	const int Identifier = Container + CONTAINER_WINDOW;
-	TSubWindow *Window = patella::FindPart(Identifier);
-	if (Window == nullptr) {
-		patella::OpenPart(Identifier, CreateContainerWindow(Container));
-		return;
-	}
-	Window->Arrange();
-	static_cast<TContainerWindowBody *>(Window->Body)->Update();
+	patella::OpenPart(Container + CONTAINER_WINDOW);
 }
 
 void TMainWindow::CloseContainer(int Container) const
@@ -572,8 +552,6 @@ void TMainWindow::CloseTrade() const
 // is refused.
 void TMainWindow::OpenContentWindow(int Identifier) const
 {
-	if (patella::FindPart(Identifier) != nullptr)
-		return;
 	switch (Identifier) {
 	case SKILLS_WINDOW:
 	case BATTLE_WINDOW:
@@ -586,7 +564,7 @@ void TMainWindow::OpenContentWindow(int Identifier) const
 	if (Identifier == TRADE_WINDOW && !patella::IsPartClaimed(Identifier))
 		patella::RefuseTrade(Identifier);
 	else
-		patella::OpenPart(Identifier, nullptr);
+		patella::OpenPart(Identifier);
 }
 
 void TMainWindow::CloseContentWindow(int Identifier) const

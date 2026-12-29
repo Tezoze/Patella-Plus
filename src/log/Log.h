@@ -13,7 +13,7 @@
 // written when its level is the log's level or a more severe one. The level and the file come from Patella.ini
 // (log/LogSettings.h: LogLevel, LogFile); without them the log is at info and writes to stderr only.
 //
-// The text comes from std::format, as compat/print.h's and TFile::Print's do. Nothing here throws: a message that
+// The text comes from std::format, as TFile::Print's does. Nothing here throws: a message that
 // cannot be formatted (std::bad_alloc) is dropped, and a failed write is ignored (a GUI client's stderr is valid only
 // when it is redirected). The file is opened for appending, in binary ('\n' line ends on every platform); stderr's
 // own mode does the rest (the Microsoft C runtime writes "\r\n"). Each line is flushed at once: the next thing the

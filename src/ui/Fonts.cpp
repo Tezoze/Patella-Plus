@@ -101,6 +101,15 @@ float TFonts::AddLetters(TQuads *Quads, const TFace &Face, float x, float y, std
 	return x;
 }
 
+int TFonts::Height(TPageFont Font, std::string_view Text) const
+{
+	const TLetters &Letters = Faces[static_cast<std::size_t>(Font)].Letters;
+	int Highest = 0;
+	for (std::size_t Pos = 0; Pos < Text.size();)
+		if (const int Letter = LetterOf(Next(Text, Pos)); Letter >= 0) Highest = (std::max)(Highest, Letters.Heights[static_cast<std::size_t>(Letter)]);
+	return Highest;
+}
+
 void TFonts::AddText(TQuads &Quads, TPageFont Font, float x, float y, std::string_view Text, Rml::ColourbPremultiplied Color, bool IsRight)
 {
 	const TFace &Its = Faces[static_cast<std::size_t>(Font)];

@@ -9,7 +9,8 @@
 namespace patella::mods {
 
 // "Ctrl+Shift+U", in any case, as the client's key code: KEY_CONTROL | KEY_SHIFT | 'U' (letters are upper case). Letters
-// and digits with Ctrl, or Ctrl and Shift; F1 to F12 alone, with Shift or with Ctrl; Escape alone. Nothing: Problem says why.
+// and digits with Ctrl, or Ctrl and Shift; F1 to F12 alone, with Shift or with Ctrl; Escape alone. Home, End, PageUp, PageDown and
+// the arrows with Alt. Nothing: Problem says why.
 [[nodiscard]] std::optional<int> KeyCode(std::string_view Name, std::string &Problem);
 
 // The one way to write a code that KeyCode gives: "Ctrl+Shift+U".

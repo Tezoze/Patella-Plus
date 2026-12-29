@@ -21,6 +21,9 @@ type Kept = {
 local clients = { skills = true, battle = true, vip = true }
 -- These the server opens. Each time they are new, but a save finds them where they were.
 local passing = { trade = true, ["npc-trade"] = true }
+local function isPassing(name: string): boolean
+	return passing[name] or string.match(name, "^bag%-%d+$") ~= nil
+end
 -- And these, which are in the panel; what else is there other modules have added.
 local fixed = { minimap = true, status = true, inventory = true, buttons = true }
 
@@ -208,7 +211,7 @@ end
 return {
 	-- The key of a module's own window: under a name of the client's it is the same one.
 	keyOf = function(name: string): string
-		return if clients[name] or passing[name] then name else "own-" .. name
+		return if clients[name] or isPassing(name) then name else "own-" .. name
 	end,
 
 	-- The game's window is open, before any of its parts. isSaved: it was open already when the player saved a module.

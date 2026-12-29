@@ -24,7 +24,7 @@ inline constexpr int NOT_AN_OPPONENT = 0x7fffffff;
 // The values of TCreature::PKFlag, the skull beside a creature's name, as the server sends them. The prefix is the
 // member's; the names are ours, the colours of the skull pictures (the code has only their skin numbers: 244-247 on
 // the map, 240-243 in the battle list). The texts are those of the player's own skull in the status bar
-// (ContentWindows.cpp, TPlayerStates).
+// (mods/ClientStates.cpp).
 enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants, enumerators for the reason in GUI.h
 	PK_NONE = 0,
 	PK_YELLOW = 1, // "You may be attacked by other players"
@@ -343,7 +343,6 @@ public:
 	[[nodiscard]] int GetSkillProgress(int SkillNumber) const;
 	static const char *GetSkillName(int SkillNumber);
 	[[nodiscard]] int GetSkull() const; // Patella-Plus: the player's PKFlag
-	[[nodiscard]] bool HasSkull() const;
 	[[nodiscard]] bool IsInParty() const;
 	[[nodiscard]] int GetPartyFlag() const;
 	[[nodiscard]] bool IsPartyLeader() const;       // Patella-Plus: 8.60's, the shield of a leader (1, 4, 6, 8, 10)

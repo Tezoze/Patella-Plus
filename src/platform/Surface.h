@@ -97,11 +97,11 @@ public:
 	TSurface(TSurface &&) = delete;
 	TSurface &operator=(TSurface &&) = delete;
 	virtual ~TSurface();
-	virtual void SetPixel(int Surface, int x, int y, TRGBColor Color) = 0;                       // ContentWindows.cpp's automap cross
-	virtual void FillRectangleClipped(int Surface, TRect Rect, TRGBColor Color, TRect Clip) = 0; // ContentWindows.cpp's bars
+	virtual void SetPixel(int Surface, int x, int y, TRGBColor Color) = 0;
+	virtual void FillRectangleClipped(int Surface, TRect Rect, TRGBColor Color, TRect Clip) = 0;
 	virtual void FillRectangle(int Surface, TRect Rect, TRGBColor Color) = 0;
-	virtual void DrawHorizontalLine(int Surface, int x, int y, int Width, TRGBColor Color) = 0; // ContentWindows.cpp's separator line
-	virtual void DrawVerticalLine(int Surface, int x, int y, int Height, TRGBColor Color) = 0;  // DialogElements.cpp's edit line cursor
+	virtual void DrawHorizontalLine(int Surface, int x, int y, int Width, TRGBColor Color) = 0;
+	virtual void DrawVerticalLine(int Surface, int x, int y, int Height, TRGBColor Color) = 0; // DialogElements.cpp's edit line cursor
 	virtual void DrawFrameClipped(int Surface, TRect Rect, int LineWidth, TRGBColor Color,
 		TRect Clip) = 0;
 	virtual void DrawFrame(int Surface, TRect Rect, int LineWidth, TRGBColor Color) = 0;

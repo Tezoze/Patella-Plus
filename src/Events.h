@@ -142,25 +142,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_PREVIOUS_CHANNEL = 213,
 	EVENT_WASD_WALKING = 214, // Patella-Plus, not in the original: the check box left of the tabs
 
-	// TAutomapWindow.
-	EVENT_AUTOMAP_FLOOR_UP = 3,
-	EVENT_AUTOMAP_FLOOR_DOWN = 4,
-	EVENT_AUTOMAP_CENTRE = 106,
-	EVENT_AUTOMAP_ZOOM_IN = 107,
-	EVENT_AUTOMAP_ZOOM_OUT = 108,
-	EVENT_AUTOMAP_NORTH = 109,
-	EVENT_AUTOMAP_EAST = 110,
-	EVENT_AUTOMAP_SOUTH = 111,
-	EVENT_AUTOMAP_WEST = 112,
-	// TCombatControls.
-	EVENT_ATTACK_OFFENSIVE = 100,
-	EVENT_ATTACK_BALANCED = 101,
-	EVENT_ATTACK_DEFENSIVE = 102,
-	EVENT_CHASE_STAND = 103,
-	EVENT_CHASE_ON = 104,
-	EVENT_SECURE_MODE = 105,
-	// TContainerWindowBody and TSubWindow.
-	EVENT_CONTAINER_UP = 3,
+	// TSubWindow.
 	EVENT_WINDOW_CLOSE = 10,
 	// TMapWindow.
 	EVENT_MAP_HINT = 27,

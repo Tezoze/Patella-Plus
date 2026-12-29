@@ -4,7 +4,7 @@
 // (Input.h) and IWindow (Window.h). TClient's constructor (Client.cpp) takes the process's TPlatform and passes its
 // parts on: TNetwork ISocket, TPreferences IFileSystem. The files that are not an object's members, or whose objects
 // TClient does not make (sysinc.cpp's clock, Script.cpp's files, the wall clock of Talk.cpp, Creatures.cpp,
-// ConsoleWindow.cpp and ContentWindows.cpp, the Vulkan engine's frame timer), reach them through Platform().
+// ConsoleWindow.cpp, the Vulkan engine's frame timer), reach them through Platform().
 //
 // Platform() is defined once per system: platform/Win32Platform.cpp on Windows, platform/LinuxPlatform.cpp on Linux.
 // Each has the system's clock, TDataFileSystem, NetworkSocket() (TPortableSocket) and the SDL3 window's input,

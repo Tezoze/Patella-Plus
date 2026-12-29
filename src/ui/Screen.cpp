@@ -1,5 +1,6 @@
 #include "ui/Screen.h"
 
+#include "ui/MinimapElement.h"
 #include "ui/PageCheck.h"
 #include "ui/RmlPage.h"
 
@@ -82,6 +83,16 @@ template <typename TTest> Rml::Element *FirstIn(Rml::Element &Its, const TTest &
 bool IsPart(const Rml::Element &Its) { return Its.GetTagName() == "part" || Its.GetTagName() == "map"; }
 std::string PartName(const Rml::Element &Its) { return IsPart(Its) ? static_cast<const TPartElement &>(Its).Name() : std::string(); }
 
+// None for a scroll bar: that is the page's, though it is inside of what scrolls.
+const Rml::Element *SlotAround(const Rml::Element *Its)
+{
+	while (Its != nullptr && !Its->HasAttribute("slot")) {
+		if (Its->GetTagName() == "scrollbarvertical" || Its->GetTagName() == "scrollbarhorizontal") return nullptr;
+		Its = Its->GetParentNode();
+	}
+	return Its;
+}
+
 // As it is drawn, on whole pixels; none: it is hidden.
 std::optional<TArea> AreaOf(Rml::Element &Its, Rml::BoxArea Which)
 {
@@ -155,6 +166,14 @@ public:
 	[[nodiscard]] std::optional<THelpArea> HelpAt(int x, int y);
 	[[nodiscard]] std::optional<TArea> HelpArea(std::string_view Which) const;
 	[[nodiscard]] std::optional<std::uint32_t> CreatureAt(int x, int y);
+	[[nodiscard]] std::string SlotAt(int x, int y, bool IsBelowGrip);
+	[[nodiscard]] std::optional<TMinimapAt> MinimapAt(int x, int y, bool IsBelowGrip);
+	[[nodiscard]] Rml::Element *TopAt(int x, int y, bool IsBelowGrip)
+	{
+		Rml::Element *const Top = ElementAt(x, y);
+		return IsBelowGrip ? BelowGrip(Top, x, y) : Top;
+	}
+	void SetState(const std::string &Class, bool On);
 	[[nodiscard]] int TextWidth(TNode Node, std::string_view Text) const;
 	[[nodiscard]] std::string Cursor() const { return CursorName; }
 	void PartPressed(int x, int y);
@@ -334,8 +353,7 @@ std::optional<TArea> TScreenCore::Box(TNode Node) const
 
 std::string TScreenCore::PartAt(int x, int y, bool IsBelowGrip)
 {
-	Rml::Element *const Top = ElementAt(x, y);
-	const Rml::Element *const Its = IsBelowGrip ? BelowGrip(Top, x, y) : Top;
+	const Rml::Element *const Its = TopAt(x, y, IsBelowGrip);
 	return Its != nullptr ? PartName(*Its) : std::string();
 }
 
@@ -372,6 +390,27 @@ std::optional<std::uint32_t> TScreenCore::CreatureAt(int x, int y)
 	return Error == std::errc() && End == Text.data() + Text.size() && Id != 0 ? std::optional(Id) : std::nullopt;
 }
 
+std::string TScreenCore::SlotAt(int x, int y, bool IsBelowGrip)
+{
+	const Rml::Element *const Its = SlotAround(TopAt(x, y, IsBelowGrip));
+	return Its != nullptr ? Its->GetAttribute<Rml::String>("slot", "") : std::string();
+}
+
+std::optional<TMinimapAt> TScreenCore::MinimapAt(int x, int y, bool IsBelowGrip)
+{
+	Rml::Element *const Its = TopAt(x, y, IsBelowGrip);
+	const std::optional<TMinimapView> View = Its != nullptr ? MinimapOf(*Its) : std::nullopt;
+	const std::optional<TArea> Area = View ? AreaOf(*Its, Rml::BoxArea::Content) : std::nullopt;
+	if (!Area || x < Area->x || y < Area->y || x >= Area->x + (std::min)(Area->Width, MaxMinimapSize) || y >= Area->y + (std::min)(Area->Height, MaxMinimapSize)) return std::nullopt;
+	return TMinimapAt{*View, {Area->x, Area->y, (std::min)(Area->Width, MaxMinimapSize), (std::min)(Area->Height, MaxMinimapSize)}};
+}
+
+void TScreenCore::SetState(const std::string &Class, bool On)
+{
+	if (Document == nullptr || Document->IsClassSet(Class) == On) return;
+	Do([&] { Document->SetClass(Class, On); });
+}
+
 int TScreenCore::TextWidth(TNode Node, std::string_view Its) const
 {
 	Rml::Element *const Element = ElementOf(Node);
@@ -382,7 +421,7 @@ void TScreenCore::PartPressed(int x, int y)
 {
 	Do([&] {
 		Rml::Element *const Its = Context->GetElementAtPoint({static_cast<float>(x), static_cast<float>(y)});
-		if (Its != nullptr && IsPart(*Its)) (void)Its->DispatchEvent("partpress", {{"mouse_x", Rml::Variant(x)}, {"mouse_y", Rml::Variant(y)}});
+		if (Its != nullptr && (IsPart(*Its) || SlotAround(Its) != nullptr || MinimapOf(*Its))) (void)Its->DispatchEvent("partpress", {{"mouse_x", Rml::Variant(x)}, {"mouse_y", Rml::Variant(y)}});
 	});
 }
 
@@ -1076,6 +1115,18 @@ public:
 	std::optional<std::uint32_t> CreatureAt(int x, int y) override
 	{
 		return Look<std::optional<std::uint32_t>>([=](TScreenCore &Its) { return Its.CreatureAt(x, y); });
+	}
+	std::string SlotAt(int x, int y, bool IsBelowGrip) override
+	{
+		return Look<std::string>([=](TScreenCore &Its) { return Its.SlotAt(x, y, IsBelowGrip); });
+	}
+	std::optional<TMinimapAt> MinimapAt(int x, int y, bool IsBelowGrip) override
+	{
+		return Look<std::optional<TMinimapAt>>([=](TScreenCore &Its) { return Its.MinimapAt(x, y, IsBelowGrip); });
+	}
+	void SetState(std::string_view Class, bool On) override
+	{
+		(void)Ask<bool>([On](TScreenCore &Its, TText Name, TText) { return Its.SetState(Name, On), true; }, Class);
 	}
 	int TextWidth(TNode Node, std::string_view Text) override
 	{

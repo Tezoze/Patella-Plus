@@ -1,0 +1,6 @@
+{
+	"id": "game_minimap",
+	"name": "Minimap",
+	"api": 1,
+	"needs": ["game_interface"]
+}

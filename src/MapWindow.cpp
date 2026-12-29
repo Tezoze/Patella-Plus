@@ -192,7 +192,7 @@ bool TMapWindow::LeftButtonUp(int x, int y, int Flags)
 		if (DragX != DestX || DragY != DestY || DragZ != DestZ) {
 			if (ObjectTypes().GetObjectFlag(Type, CUMULATIVE) && Count > 1 && (Flags & SHIFT_OR_BOTH_BUTTONS) == 0) {
 				// Patella-Plus, the option Drag Full Stacks: with it a pile moves whole without Ctrl and asks for the
-				// count with it, as on a slot (AsksForCount in ContentWindows.cpp).
+				// count with it, as on a slot (ItemSlots.cpp).
 				if (((Flags & KEY_CONTROL) != 0) != Preferences().GetDragFullStacks()) {
 					Communication().SendMoveObject(DragX, DragY, DragZ, Type, DragIndex, DestX, DestY, DestZ, Count);
 					return true;

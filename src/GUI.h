@@ -25,8 +25,6 @@
 #include <vector>
 
 void DrawSkin(int Surface, int x, int y, int width, int height, int skin, int srcx, int srcy);
-void DrawSkinClipped(int Surface, int x, int y, int width, int height, int skin, int ClipX, int ClipY,
-	int ClipWidth, int ClipHeight, int skinoffsetx, int skinoffsety);
 
 // --- Window classes -------------------------------------------------------
 
@@ -285,7 +283,6 @@ public:
 // SkinProperties and its types are Skins.h's (TGraphics' TSkins); InitSkinProperties, which fills it, is GUI.cpp's.
 
 void InitSkinProperties();
-void SetInventoryLayout(int Version); // Patella-Plus: the inventory of a client version
 
 class TMainWindow;
 
@@ -295,7 +292,7 @@ class TNetwork;       // Network.h
 class TCommunication; // Communication.h
 
 // The GUI's state, the sixth of TClient's subsystems: Talk.cpp's TTalk, Help.cpp's THelp and Status.cpp's TInteraction,
-// and the data of GUI.cpp (the timers and hotkeys), ContentWindows.cpp (the two mouse-over texts), Control.cpp (the
+// and the data of GUI.cpp (the timers and hotkeys), Control.cpp (the
 // window, the callbacks, the mouse's last move, the frame counter's switch) and MainWindow.cpp (ModalWindow, MainWindow
 // and the callbacks). GUI.cpp's timer and hotkey functions, Control.cpp's and MainWindow.cpp's functions are its
 // members of the same names. SkinProperties is TGraphics' (with Skins.cpp's table, TSkins: Skins.h).
@@ -378,7 +375,6 @@ public:
 	TInteraction Interaction; // Status.cpp's user interaction
 
 	// Data; public where another file reads it (named).
-	TFixedString<100> AutomapMouseOverText{}; // ContentWindows.cpp: a mark's text (TAutomapWindow::MouseHover)
 
 private:
 	// Control.cpp's.

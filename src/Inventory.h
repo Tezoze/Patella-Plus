@@ -18,6 +18,7 @@ struct TContainer {
 	TFixedString<30> Name;
 	int Capacity;
 	bool HasParent; // can move up
+	int Opening;    // ours: another number each time it is opened
 	int Count;
 	std::array<TObject, CONTAINER_OBJECTS> Objects;
 };
@@ -69,6 +70,7 @@ public:
 	char *GetContainerName(int Container);
 	[[nodiscard]] int GetContainerCapacity(int Container) const;
 	[[nodiscard]] bool HasContainerParent(int Container) const;
+	[[nodiscard]] int GetContainerOpening(int Container) const; // ours: another one each time it is opened
 	[[nodiscard]] int GetFreeContainer() const;
 	bool SetOwnOffer(const char *Name);
 	bool SetCounterOffer(const char *Name);
@@ -91,6 +93,7 @@ private:
 	TOffer CounterOffer{};
 	bool Trading = false, Answered = false, Accepted = false; // Patella-Plus
 	int OffersNumber = 0;                                     // Patella-Plus
+	int Openings = 0;                                         // Patella-Plus: of containers
 };
 
 } // namespace patella

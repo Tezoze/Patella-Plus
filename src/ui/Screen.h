@@ -50,6 +50,11 @@ struct THelpArea {
 	TArea Area;
 };
 
+struct TMinimapAt {
+	TMinimapView View;
+	TArea Area;
+};
+
 class IScreen : public IPage {
 public:
 	// Everything is placed anew at the next Update, and nothing more goes to the old ones.
@@ -82,11 +87,17 @@ public:
 	[[nodiscard]] virtual std::optional<TArea> HelpArea(std::string_view Name) = 0;
 	// Of the nearest element with creature="...", which stands for that creature with all that is in it. None: it is no number, or 0.
 	[[nodiscard]] virtual std::optional<std::uint32_t> CreatureAt(int x, int y) = 0;
-	[[nodiscard]] virtual int TextWidth(TNode Node, std::string_view Text) = 0; // in pixels, on one line in that element's font
-	[[nodiscard]] virtual std::string Cursor() = 0;                             // the style of the element that had the last MouseMove: "ns-resize"
+	// Of the nearest element with slot="...", which stands for a place for items with all that is in it. Empty: none.
+	[[nodiscard]] virtual std::string SlotAt(int x, int y, bool IsBelowGrip) = 0;
+	[[nodiscard]] virtual std::optional<TMinimapAt> MinimapAt(int x, int y, bool IsBelowGrip) = 0; // none: no <minimap/> is there
+	[[nodiscard]] virtual int TextWidth(TNode Node, std::string_view Text) = 0;                    // in pixels, on one line in that element's font
+	[[nodiscard]] virtual std::string Cursor() = 0;                                                // the style of the element that had the last MouseMove: "ns-resize"
 
-	// The left button was pressed there on a part, which has the mouse now. The page only hears of it: the event "partpress" goes to
-	// the part's element and those around it, and is no press.
+	// What the client tells all styles: a class of the body, such as "client-dragging".
+	virtual void SetState(std::string_view Class, bool On) = 0;
+
+	// The left button was pressed there on a part, a slot or a minimap, and is the client's. The page only hears of it: the event
+	// "partpress" goes to that element and those around it, and is no press.
 	virtual void PartPressed(int x, int y) = 0;
 
 	virtual std::vector<TNodeEvent> TakeNodeEvents() = 0; // in order. The actions, too: TakeActions has none

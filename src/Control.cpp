@@ -575,8 +575,12 @@ void patella::TGUI::NoteKey(bool Repeat, bool IsModifier, bool IsLetter)
 bool patella::TGUI::TakeModKey(int Key)
 {
 	const bool IsModifier = (Key & ~(KEY_SHIFT | KEY_CONTROL | KEY_ALT)) == 0;
-	if (KeyRepeats && ModHoldsKey && !IsModifier)
+	if (KeyRepeats && ModHoldsKey && !IsModifier) {
+		// A module's key with Alt goes on: they scroll the minimap for as long as they are held.
+		if ((Key & KEY_ALT) != 0 && ModalWindow == nullptr && MainWindow->IsOfGame() && !Mods().TakeKey(Key, true))
+			Mods().TakeModuleKey(Key & ~KEY_SHIFT, true);
 		return true;
+	}
 	const int Code = Key & KEY_CODE_MASK;
 	const bool IsLetter = Code >= 'a' && Code <= 'z';
 	// Return with Ctrl makes the character of Ctrl+J, which nobody pressed.
@@ -1493,7 +1497,6 @@ void patella::TGUI::InitControl(bool Gamemaster)
 		Graphics().Init(0xa00000);
 		SkinData().Init();
 		InitSkinProperties();
-		SetInventoryLayout(Preferences().GetClientVersion()); // Patella-Plus
 		::Network().Init(CallConnectionEstablished, CallReceivePackets, CallConnectionClosed);
 		::Communication().Init();
 		GUI().InitHotkeys();

@@ -14,10 +14,17 @@
 
 namespace patella::ui {
 
-inline constexpr std::array<std::string_view, 68> SkinNames{
-	"background", "border", "button", "button-down", "check-off", "check-on", "close", "close-down", "emblem-1", "emblem-2", "emblem-3", "field", "frame", "icon-battle", "icon-mod", "icon-skills", "icon-trade", "icon-vip", "line", "line-vertical", "minimize", "minimize-down",
-	"panel", "resizer", "restore", "restore-down", "scroll-back", "scroll-back-wide", "scroll-bar", "scroll-bar-wide", "scroll-down", "scroll-down-down", "scroll-left", "scroll-left-down", "scroll-right", "scroll-right-down", "scroll-up", "scroll-up-down", "shield-1", "shield-2", "shield-3", "shield-4", "shield-5", "shield-6", "shield-7", "shield-8",
-	"skull-1", "skull-2", "skull-3", "skull-4", "skull-5", "slot", "small-button", "small-button-down", "splitter", "up", "up-down", "vip-1", "vip-10", "vip-2", "vip-3", "vip-4", "vip-5", "vip-6", "vip-7", "vip-8", "vip-9", "window"};
+inline constexpr std::array<std::string_view, 135> SkinNames{
+	"background", "balanced", "balanced-down", "bar-back", "bar-health", "bar-mana", "border", "box", "button", "button-down", "chase", "chase-down", "check-off", "check-on", "close", "close-down",
+	"compass", "defensive", "defensive-down", "drop-area", "emblem-1", "emblem-2", "emblem-3", "empty-ammo", "empty-back", "empty-body", "empty-feet", "empty-finger", "empty-head", "empty-left",
+	"empty-legs", "empty-neck", "empty-right", "field", "floor-down", "floor-down-down", "floor-up", "floor-up-down", "frame", "help", "help-down", "icon-battle", "icon-health", "icon-mana", "icon-mod",
+	"icon-skills", "icon-trade", "icon-vip", "line", "line-vertical", "minimize", "minimize-down", "offensive", "offensive-down", "options", "options-down", "panel", "resizer", "restore",
+	"restore-down", "scroll-back", "scroll-back-wide", "scroll-bar", "scroll-bar-wide", "scroll-down", "scroll-down-down", "scroll-left", "scroll-left-down", "scroll-right", "scroll-right-down",
+	"scroll-up", "scroll-up-down", "secure", "secure-down", "shield-1", "shield-2", "shield-3", "shield-4", "shield-5", "shield-6", "shield-7", "shield-8", "skull-1", "skull-2", "skull-3", "skull-4",
+	"skull-5", "slot", "slot-body", "slot-highlight", "small-button", "small-button-down", "splitter", "stand", "stand-down", "state-burning", "state-cursed", "state-dazzled", "state-drowning",
+	"state-drunk", "state-electrified", "state-fighting", "state-freezing", "state-guildWar", "state-hasted", "state-manaShield", "state-paralysed", "state-poisoned", "state-protectionZone",
+	"state-protectionZoneBlock", "state-skull-1", "state-skull-2", "state-skull-3", "state-skull-4", "state-skull-5", "state-strengthened", "states", "states-edge", "up", "up-down", "vip-1", "vip-10",
+	"vip-2", "vip-3", "vip-4", "vip-5", "vip-6", "vip-7", "vip-8", "vip-9", "window", "zoom-in", "zoom-in-down", "zoom-out", "zoom-out-down"};
 
 // False: there is none, and it is told.
 bool HasSkin(std::string_view Name);

@@ -29,8 +29,6 @@ struct TFallbackKey {
 };
 inline constexpr TFallbackKey FallbackKeys[] = {{KEY_CONTROL | 'L', EVENT_LOGOUT}, {KEY_CONTROL | 'Q', EVENT_LOGOUT}, {KEY_ESCAPE, EVENT_STOP}};
 
-// TRADE_WINDOW is DialogWindow.h's (ContentWindows.cpp does not include this header).
-
 class TMainWindow : public TWindow {
 public:
 	TMainWindow(int Width, int Height);

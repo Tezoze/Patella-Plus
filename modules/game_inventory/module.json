@@ -1,0 +1,6 @@
+{
+	"id": "game_inventory",
+	"name": "Inventory",
+	"api": 1,
+	"needs": ["game_interface"]
+}

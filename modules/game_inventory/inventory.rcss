@@ -1,0 +1,86 @@
+/* The styles of all modules are of one screen: each rule here begins with .inventory, or it would be for the other windows, too. */
+.inventory { decorator: skin(background); }
+
+/* What you wear */
+.inventory .slot { position: absolute; width: 34px; height: 34px; decorator: skin(slot-body); }
+.inventory .slot .empty, .inventory .slot item { position: absolute; left: 1px; top: 1px; width: 32px; height: 32px; pointer-events: none; }
+/* Where the item goes that the mouse holds. */
+.inventory .aim { display: none; position: absolute; left: 0; top: 0; width: 32px; height: 32px; border: 1px #ffffff; pointer-events: none; }
+.client-dragging .inventory .slot:hover .aim, .client-dragging .inventory .drop:hover .aim { display: block; }
+/* The blinking after some of the client's hints for beginners. */
+.inventory .hint { display: none; position: absolute; left: 1px; top: 1px; width: 32px; height: 32px; pointer-events: none; }
+.client-hint-slot .inventory .hint.body { display: block; decorator: skin(slot-highlight); }
+
+/* Any free place, in the small size */
+.inventory .drop { position: absolute; left: 22px; top: 4px; width: 32px; height: 42px; decorator: skin(drop-area); }
+.inventory .drop .aim { width: 30px; height: 40px; }
+
+/* The capacity and the soul points */
+.inventory .amount { position: absolute; width: 34px; height: 21px; text-align: center; white-space: nowrap; decorator: skin(box); }
+.inventory .amount.capacity { left: 82px; top: 128px; }
+.inventory .amount.soul { left: 8px; top: 128px; }
+.inventory .drop .amount { left: 0; width: 34px; decorator: none; pointer-events: none; }
+.inventory .drop .amount.capacity { top: 0; }
+.inventory .drop .amount.soul { top: 21px; }
+.inventory .caption { position: absolute; left: 0; top: -1px; width: 100%; font-family: small; color: #ffffff; }
+.inventory .value { position: absolute; left: 0; top: 9px; width: 100%; }
+
+/* Your conditions, your skull and the guild war */
+.inventory .states { position: absolute; left: 8px; top: 151px; width: 108px; height: 13px; decorator: skin(states); }
+.inventory .states.small { left: 22px; top: 48px; width: 94px; }
+.inventory .states .edge { position: absolute; right: 0; top: 0; width: 1px; height: 13px; decorator: skin(states-edge); }
+.inventory .states.box { left: 8px; top: 128px; width: 34px; height: 21px; decorator: skin(box); }
+/* On the place for all that is let go. */
+.inventory .states.small.box { left: -1px; top: 20px; decorator: none; }
+.inventory .state { position: absolute; width: 9px; height: 9px; }
+
+/* The buttons. As large as their pictures. The mouse doesn't move the row with one. */
+.inventory button { position: absolute; width: 20px; height: 20px; padding: 0; drag: block; }
+.inventory button:active { padding: 0; }
+.inventory .size { width: 12px; height: 12px; }
+.inventory .size.minimize { left: 8px; top: 4px; decorator: skin(minimize); }
+.inventory .size.minimize:active:hover { decorator: skin(minimize-down); }
+.inventory .size.restore { left: 8px; top: 4px; decorator: skin(restore); }
+.inventory .size.restore:active:hover { decorator: skin(restore-down); }
+
+.inventory .combat { position: absolute; left: 124px; top: 19px; width: 43px; height: 134px; }
+.inventory .combat.quests { height: 150px; }
+.inventory .combat.small { left: 56px; top: 4px; width: 111px; height: 42px; }
+.inventory .information { position: absolute; left: 0; top: 62px; width: 43px; height: 88px; }
+.inventory .combat .offensive { left: 0; top: 0; decorator: skin(offensive); }
+.inventory .combat .balanced { left: 0; top: 20px; decorator: skin(balanced); }
+.inventory .combat .defensive { left: 0; top: 40px; decorator: skin(defensive); }
+.inventory .combat .stand { left: 23px; top: 0; decorator: skin(stand); }
+.inventory .combat .chase { left: 23px; top: 20px; decorator: skin(chase); }
+.inventory .combat .secure { left: 23px; top: 40px; decorator: skin(secure); }
+.inventory .combat.small .balanced { left: 20px; top: 0; }
+.inventory .combat.small .defensive { left: 40px; top: 0; }
+.inventory .combat.small .stand { left: 0; top: 22px; }
+.inventory .combat.small .chase { left: 20px; top: 22px; }
+.inventory .combat.small .secure { left: 40px; top: 22px; }
+.inventory .combat .offensive.pressed, .inventory .combat .offensive:active:hover { decorator: skin(offensive-down); }
+.inventory .combat .balanced.pressed, .inventory .combat .balanced:active:hover { decorator: skin(balanced-down); }
+.inventory .combat .defensive.pressed, .inventory .combat .defensive:active:hover { decorator: skin(defensive-down); }
+.inventory .combat .stand.pressed, .inventory .combat .stand:active:hover { decorator: skin(stand-down); }
+.inventory .combat .chase.pressed, .inventory .combat .chase:active:hover { decorator: skin(chase-down); }
+.inventory .combat .secure.pressed, .inventory .combat .secure:active:hover { decorator: skin(secure-down); }
+.inventory .combat .hint { left: 23px; top: 20px; width: 18px; height: 18px; border: 1px #ffa000; }
+.inventory .combat.small .hint { left: 20px; top: 22px; }
+.client-hint-chase .inventory .hint.of-chase { display: block; }
+
+.inventory button.text { left: 0; width: 43px; padding: 3px 0; decorator: skin(button); }
+.inventory button.text:active { padding: 3px 0; decorator: skin(button); }
+.inventory button.text:active:hover { padding: 4px 0 2px 2px; decorator: skin(button-down); }
+.inventory .combat .stop { top: 0; }
+.inventory .combat .options { top: 24px; }
+.inventory .combat .help { top: 46px; }
+.inventory .combat .questlog { top: 24px; }
+.inventory .combat.quests .options { top: 46px; }
+.inventory .combat.quests .help { top: 68px; }
+.inventory .combat .hint.of-quests { left: 0; top: 24px; width: 41px; }
+.client-hint-quests .inventory .hint.of-quests { display: block; }
+.inventory .combat.small .stop { left: 68px; }
+.inventory .combat.small .options { left: 68px; top: 22px; decorator: skin(options); }
+.inventory .combat.small .options:active:hover { decorator: skin(options-down); }
+.inventory .combat.small .help { left: 90px; top: 22px; decorator: skin(help); }
+.inventory .combat.small .help:active:hover { decorator: skin(help-down); }

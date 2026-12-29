@@ -17,7 +17,7 @@ type Row = { key: string, text: string, isPoor: boolean }
 local data = ui.data({
 	isBuying = true, buyTooltip = "", sellTooltip = "",
 	wares = {}, selected = "",
-	id = 0, count = 0, label = "", isLabelOnTop = false, amount = "0", price = "0", money = "0", offer = "", isFixed = true,
+	id = 0, count = 0, amount = "0", price = "0", money = "0", offer = "", isFixed = true,
 })
 local window: any = nil
 local bar: Element? = nil -- for the amount, while the window is open
@@ -168,7 +168,6 @@ local function showSummary(trade: NpcTrade)
 	end
 	data.isFixed = most <= 1
 	data.id, data.count = if ware then ware.id else 0, if ware then ware.data else 0
-	data.label, data.isLabelOnTop = if ware then ware.label else "", ware ~= nil and ware.isLabelOnTop
 	data.amount = string.format("%d", amount)
 	data.price, data.money = string.format("%d", total), string.format("%d", trade.money)
 	local verb = if isBuying then "buy" else "sell"

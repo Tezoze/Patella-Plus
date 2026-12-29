@@ -1,0 +1,37 @@
+<rml>
+<head>
+	<title>Inventory</title>
+	<link type="text/rcss" href="inventory.rcss"/>
+</head>
+<body>
+	<div class="inventory" id="inventory" help="small-inventory">
+		<button class="size restore" tooltip="Maximise inventory" data-event-click="resize('large')"/>
+		<div class="drop" slot="any">
+			<div class="amount capacity"><div class="caption">Cap:</div><div class="value">{{capacity}}</div></div>
+			<div class="amount soul" data-if="!hasBox"><div class="caption">Soul:</div><div class="value">{{soul}}</div></div>
+			<div class="states small box" data-if="hasBox">
+				<div class="state" data-for="state : states" data-attr-tooltip="state.text" data-style-left="state.left + 'px'" data-style-top="state.top + 'px'"
+					data-style-decorator="state.picture"><div/></div>
+			</div>
+			<div class="aim"/>
+		</div>
+		<div class="states small" data-if="!hasBox">
+			<div class="edge"/>
+			<div class="state" data-for="state : states" data-attr-tooltip="state.text" data-style-left="state.left + 'px'" data-style-top="state.top + 'px'"
+				data-style-decorator="state.picture"><div/></div>
+		</div>
+		<div class="combat small" help="small-combat">
+			<button class="offensive" tooltip="Offensive fighting" data-class-pressed="attack == 'offensive'" data-event-click="fight('offensive')"/>
+			<button class="balanced" tooltip="Balanced fighting" data-class-pressed="attack == 'balanced'" data-event-click="fight('balanced')"/>
+			<button class="defensive" tooltip="Defensive fighting" data-class-pressed="attack == 'defensive'" data-event-click="fight('defensive')"/>
+			<button class="stand" tooltip="Stand while fighting" data-class-pressed="!isChasing" data-event-click="chase(false)"/>
+			<button class="chase" tooltip="Chase opponent" data-class-pressed="isChasing" data-event-click="chase(true)"/>
+			<button class="secure" data-attr-tooltip="secureText" data-class-pressed="!isSecure" data-event-click="secure()"/>
+			<div class="hint of-chase"/>
+			<button class="text stop" tooltip="Stop current action (ESC)" data-event-click="stop()">Stop</button>
+			<button class="options" tooltip="Open options" data-event-click="run('options')"/>
+			<button class="help" tooltip="Open help menu" data-event-click="run('help')"/>
+		</div>
+	</div>
+</body>
+</rml>

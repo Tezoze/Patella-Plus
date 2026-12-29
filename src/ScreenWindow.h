@@ -33,8 +33,7 @@ public:
 	// Takes the part, which isn't shown before the page has a place for it. It isn't shown either where the page gives it less
 	// than the least size, or less than its GetMinimumHeight.
 	void AddPart(std::string_view Name, TComponent *Part, int LeastWidth, int LeastHeight);
-	void ExchangePart(TComponent *Old, TComponent *New, int LeastHeight); // under the same name; Old is deleted
-	void PlaceParts();                                                    // once more, where they are
+	void PlaceParts(); // once more, where they are
 
 	// ui::IParts
 	void Place(std::string_view Name, std::optional<ui::TArea> Area) override;
@@ -71,6 +70,7 @@ private:
 	std::map<std::string, ui::TArea, std::less<>> Areas; // of all that the page places, also before there is such a part
 	std::string Tooltip;
 	bool IsReady = false;
+	bool IsMinimapPressed = false;
 	bool HasHighlight = false; // this has marked a creature on the map
 
 	[[nodiscard]] bool IsSeen() const { return Screen != nullptr && IsReady; }
@@ -85,6 +85,11 @@ private:
 	void Highlight(int x, int y); // the creature at the mouse; x, y: the window's place
 	bool PressPage(int x, int y, int Flags);
 	void TellPress(int x, int y);
+	// The elements that stand for the client's own things: the places of items (ItemSlots.h) and the map of the island (Minimap.h).
+	bool PressOwn(int x, int y);
+	bool ReleaseOnOwn(int x, int y, int Flags);
+	bool RightClickOwn(int x, int y, int Flags);
+	void TellStates();
 	static void LetGoOfMouse();
 };
 

@@ -123,7 +123,7 @@ void OpenNpcTradeWindow(TMainWindow &MainWindow)
 	const int FreeHeight = patella::FreePartRoom();
 	if (!patella::IsPartOpen(NPC_TRADE_WINDOW)) {
 		ShownWares = 0;
-		patella::OpenPart(NPC_TRADE_WINDOW, nullptr);
+		patella::OpenPart(NPC_TRADE_WINDOW);
 		Mods().Settle();
 	}
 	if (!patella::IsPartOpen(NPC_TRADE_WINDOW)) // the modules had no room at all
@@ -136,7 +136,7 @@ void OpenNpcTradeWindow(TMainWindow &MainWindow)
 			return;
 	}
 	ShownWares = ++LastWares;
-	patella::OpenPart(NPC_TRADE_WINDOW, nullptr);
+	patella::OpenPart(NPC_TRADE_WINDOW);
 }
 
 // FUN_004d7040 (message 0x3d).

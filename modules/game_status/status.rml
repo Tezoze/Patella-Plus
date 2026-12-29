@@ -1,0 +1,17 @@
+<rml>
+<head>
+	<title>Status</title>
+	<link type="text/rcss" href="status.rcss"/>
+</head>
+<body>
+	<div class="status" id="status" help="status">
+		<div class="icon health"/>
+		<div class="icon mana"/>
+		<div class="back health"><div class="share" data-style-width="healthWidth + 'px'"><div class="bar"/></div></div>
+		<div class="back mana"><div class="share" data-style-width="manaWidth + 'px'"><div class="bar"/></div></div>
+		<div class="value health">{{health}}</div>
+		<div class="value mana">{{mana}}</div>
+		<div class="hint"/>
+	</div>
+</body>
+</rml>

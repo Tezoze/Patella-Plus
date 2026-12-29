@@ -265,7 +265,7 @@ public:
 	[[nodiscard]] std::vector<std::string> OpenAutomap(const std::string &FileName);
 	void SaveAutomap();
 	void SaveAutomapWhenDue(int Now);
-	bool TakeAutomapChanged();
+	[[nodiscard]] unsigned GetAutomapChanges() const { return AutomapChanges; } // Patella-Plus: another one with each change
 	void UpdateAutomap(int rx, int ry);
 	TRGBColor GetAutomapColor(int x, int y, int z);
 	void GetAutomapMarks(int x, int y, int z, std::vector<TMark> *Marks, int *Count);
@@ -307,7 +307,7 @@ private:
 	void (*CreatureCallback)(int CreatureID){}; // called for every creature ClearField removes
 	int AmbienteActualBrightness{};             // follows AmbienteBrightness step by step
 	int AmbienteBrightness{};                   // -1: take the next value at once
-	bool AutomapChanged{};
+	unsigned AutomapChanges{};
 	int LeastRecentBlock{}; // tail of the block cache's LRU list
 	int MostRecentBlock{};  // head
 	int EffectIteratorCount{};

@@ -25,9 +25,4 @@
 .npctrade .third { top: 52px; }
 .npctrade .slot { position: absolute; right: 4px; top: 4px; width: 34px; height: 34px; decorator: skin(slot); }
 .npctrade .slot item { position: absolute; left: 1px; top: 1px; width: 32px; height: 32px; pointer-events: none; }
-.npctrade .number {
-	position: absolute; right: 2px; bottom: 1px; height: 12px; line-height: 12px; white-space: nowrap; text-align: right; pointer-events: none;
-	font-family: bordered; color: #c0c0c0;
-}
-.npctrade .number.top { top: 2px; bottom: auto; }
 .npctrade #ok { left: 121px; top: 42px; }

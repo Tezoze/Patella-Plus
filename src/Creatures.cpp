@@ -907,11 +907,6 @@ int patella::TPlayerState::GetSkull() const
 	return Player != nullptr ? static_cast<int>(Player->PKFlag) : static_cast<int>(PK_NONE);
 }
 
-bool patella::TPlayerState::HasSkull() const
-{
-	return GetSkull() != PK_NONE;
-}
-
 // Party flag 1, 3 or 4; ContextMenus.cpp offers "Leave Party" then. Patella-Plus: in 8.60 also 5-10, its shared
 // experience shields (Tibia.exe 8.60 FUN_0045fc80).
 bool patella::TPlayerState::IsInParty() const

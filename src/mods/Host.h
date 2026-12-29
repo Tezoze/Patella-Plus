@@ -229,7 +229,7 @@ private:
 		Others };
 	void DeliverScreenEvents(TOnly Only);
 	[[nodiscard]] static TPush PushOf(const TScreenEvent &Its);
-	[[nodiscard]] static TPush PushOfClaim(bool IsOpen, const std::optional<TPartPlace> &Place);
+	[[nodiscard]] static TPush PushOfClaim(bool IsOpen, const std::optional<TPartPlace> &Place, const std::string &Name);
 	void UpdateScreen();
 
 	void SettleNow();
@@ -237,6 +237,7 @@ private:
 	void TakeParts(bool IsOwn = false);
 	void GiveParts();
 	bool TakeKeyFor(int Code, bool Repeat, bool OnlyModules);
+	void RepeatKey(int Code);
 	void TellParts(bool IsOfEnded = false);
 	void TellLast();
 	[[nodiscard]] bool WaitsForGame(TModuleSet &Its);

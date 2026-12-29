@@ -9,7 +9,6 @@
 #include "ClientVersion.h"
 #include "Communication.h"
 #include "ConsoleWindow.h"
-#include "ContentWindows.h"
 #include "ContextMenus.h"
 #include "Creatures.h"
 #include "GUI.h"
@@ -26,6 +25,7 @@
 #include "Utils.h"
 #include "common.h"
 #include "mods/ClientScreen.h"
+#include "mods/ClientStates.h"
 #include "mods/ClientWindows.h"
 #include "mods/Host.h"
 #include "mods/ModGame.h"
@@ -143,24 +143,23 @@ std::optional<TField> FieldInView(TPosition Position)
 	return TField{X, Y, Level};
 }
 
+// The number on it as TGraphics::DrawObject writes it.
 TItem ItemView(const TObject &Object)
 {
-	const bool IsPile = ::ObjectTypes().IsObjectType(Object.Type) && ::ObjectTypes().GetObjectFlag(Object.Type, CUMULATIVE);
-	return {Object.Type, IsPile ? (std::max)(Object.Data, 1) : 1};
-}
-
-// The number on it as TGraphics::DrawObject writes it.
-TTradeItem TradeItemView(const TObject &Object)
-{
-	TTradeItem View;
-	View.Id = Object.Type;
-	View.Count = Object.Data;
-	if (Object.Data > 1 && ::ObjectTypes().IsObjectType(Object.Type)) {
-		View.IsLabelOnTop = !::ObjectTypes().GetObjectFlag(Object.Type, CUMULATIVE);
-		if (!View.IsLabelOnTop || ::ObjectTypes().GetObjectCharges(Object.Type)) View.Label = std::format("{}", Object.Data);
-		if (View.Label.empty()) View.IsLabelOnTop = false;
+	const bool IsType = ::ObjectTypes().IsObjectType(Object.Type);
+	const bool IsPile = IsType && ::ObjectTypes().GetObjectFlag(Object.Type, CUMULATIVE);
+	TItem View{Object.Type, IsPile ? (std::max)(Object.Data, 1) : 1, Object.Data};
+	if (Object.Data > 1 && (IsPile || (IsType && ::ObjectTypes().GetObjectCharges(Object.Type)))) {
+		View.Label = std::format("{}", Object.Data);
+		View.IsLabelOnTop = !IsPile;
 	}
 	return View;
+}
+
+TTradeItem TradeItemView(const TObject &Object)
+{
+	TItem Its = ItemView(Object);
+	return {Its.Id, Its.Data, std::move(Its.Label), Its.IsLabelOnTop};
 }
 
 // What the NPC sent of it, and what the player can do with it now.
@@ -400,6 +399,8 @@ public:
 		for (int Slot = 1; Slot <= BODY_POSITIONS; ++Slot)
 			if (const TObject &Object = *::Inventory().GetBodyObject(Slot); Object.Type != 0)
 				View.Equipment[static_cast<std::size_t>(Slot) - 1] = ItemView(Object);
+		View.States = PlayerStates();
+		View.FightModes = {std::string(Word(AttackWords, static_cast<std::size_t>(::Preferences().GetAttackMode() - ATTACK_OFFENSIVE))), ::Preferences().GetChaseMode() != CHASE_STAND, ::Preferences().GetSecureMode()};
 		return View;
 	}
 
@@ -477,6 +478,9 @@ public:
 			View.Number = Container;
 			View.Name = text::Cp1252ToUtf8(::Inventory().GetContainerName(Container));
 			View.Capacity = ::Inventory().GetContainerCapacity(Container);
+			View.Icon = ::Inventory().GetContainerObject(Container).Type;
+			View.HasUp = ::Inventory().HasContainerParent(Container);
+			View.Opening = ::Inventory().GetContainerOpening(Container);
 			for (int Index = 0; Index < ::Inventory().GetContainerObjectCount(Container); ++Index)
 				View.Items.push_back(ItemView(::Inventory().GetContainerContent(Container, Index)));
 			Views.push_back(std::move(View));
@@ -865,6 +869,16 @@ public:
 		constexpr bool HasBuyMenu = !IsForced(OptionSortOrderBuy) || !IsForced(OptionBuyWithBackpacks) || !IsForced(OptionIgnoreCapacity);
 		constexpr bool HasSellMenu = !IsForced(OptionSortOrderSell) || !IsForced(OptionSellEquipped);
 		if (IsBuying ? HasBuyMenu : HasSellMenu) ::Interaction().AddMessage(MESSAGE_NPC_TRADE_MENU, IsBuying ? 1 : 0, 0);
+		return {};
+	}
+
+	std::string SetFightModes(std::string_view Attack, bool IsChasing, bool IsSecure) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		::Preferences().SetAttackMode(ATTACK_OFFENSIVE + static_cast<int>(WordIndex(AttackWords, Attack).value_or(1)));
+		::Preferences().SetChaseMode(IsChasing ? CHASE_ON : CHASE_STAND);
+		::Preferences().SetSecureMode(IsSecure);
+		::Communication().SendFightModes();
 		return {};
 	}
 

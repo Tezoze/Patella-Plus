@@ -6,6 +6,7 @@
 #include "mods/ModuleSet.h"
 #include "mods/Storage.h"
 #include "mods/UiApi.h"
+#include "platform/KeyInput.h"
 #include "types/Cp1252.h"
 
 #include <lua.h>
@@ -231,6 +232,15 @@ void CompareEach(const char *Words, const TPlayerView &Now, TPlayerView &Seen, c
 	}
 }
 
+// The handler gets no values: it asks for them.
+template <auto Member>
+void CompareSilently(const TPlayerView &Now, TPlayerView &Seen, const TChanged &Changed)
+{
+	if (Now.*Member == Seen.*Member) return;
+	Changed(Arguments());
+	Seen.*Member = Now.*Member;
+}
+
 const TApiEntry &FindEvent(std::string_view Area, std::string_view Name)
 {
 	for (const TApiEntry &Entry : ApiTable())
@@ -260,6 +270,8 @@ const std::vector<TPlayerEvent> &PlayerEvents()
 		{FindEvent("player", "onSkill"), [](const TPlayerView &Now, TPlayerView &Seen, const TChanged &Changed) { CompareEach<&TPlayerView::Skills>(SkillWords, Now, Seen, Changed); }},
 		{FindEvent("player", "onCondition"), [](const TPlayerView &Now, TPlayerView &Seen, const TChanged &Changed) { CompareEach<&TPlayerView::Conditions, false>(ConditionWords, Now, Seen, Changed); }},
 		{FindEvent("player", "onEquipment"), [](const TPlayerView &Now, TPlayerView &Seen, const TChanged &Changed) { CompareEach<&TPlayerView::Equipment>(SlotWords, Now, Seen, Changed); }},
+		{FindEvent("player", "onStates"), CompareSilently<&TPlayerView::States>},
+		{FindEvent("player", "onFightModes"), CompareSilently<&TPlayerView::FightModes>},
 	};
 	return Events;
 }
@@ -334,7 +346,7 @@ void Match(const TList<TView> &Before, const TList<TView> &Now, TVisit Visit)
 
 bool IsSame(const TContainerView &One, const TContainerView &Other)
 {
-	return One.Name == Other.Name && One.Capacity == Other.Capacity && One.Items == Other.Items;
+	return One.Name == Other.Name && One.Capacity == Other.Capacity && One.Icon == Other.Icon && One.HasUp == Other.HasUp && One.Opening == Other.Opening && One.Items == Other.Items;
 }
 
 // What the Battle window shows of a creature: not where it stands.
@@ -1400,12 +1412,26 @@ void THost::Abandon() noexcept
 	if (Calling != nullptr) Calling->Machine.EndCall();
 }
 
+// Home, the arrows and so on scroll for as long as they are held, in a module.
+void THost::RepeatKey(int Code)
+{
+	for (const std::unique_ptr<TMod> &Mod : Mods) {
+		const TMod::THandler *const Handler = Mod->IsModule() ? Mod->FindKey(Code) : nullptr;
+		if (Handler == nullptr) continue;
+		if (std::ranges::none_of(Presses, [&](const auto &Its) { return Its.Code == Code; })) Presses.push_back({Mod.get(), Handler->Number, Code}); // one at a time
+		return;
+	}
+}
+
 bool THost::TakeKeyFor(int Code, bool Repeat, bool OnlyModules)
 {
 	if (Abandoned) return false;
 	// A held key stays the mod's, also when its handler has ended itself or the mod: the client would take Ctrl+Shift+Q for its
 	// Ctrl+Q.
-	if (Repeat && Code != 0 && Code == HeldKey) return true;
+	if (Repeat && Code != 0 && Code == HeldKey) {
+		if ((Code & platform::KeyFlagAlt) != 0) RepeatKey(Code);
+		return true;
+	}
 	if (!Repeat) HeldKey = 0;
 	if (Mods.empty()) return false;
 	try {
@@ -3015,15 +3041,16 @@ void THost::QueuePart(TMod &Mod, const TPartsBook::TNews &News, const char *Even
 }
 
 // For a claim's handler.
-THost::TPush THost::PushOfClaim(bool IsOpen, const std::optional<TPartPlace> &Place)
+THost::TPush THost::PushOfClaim(bool IsOpen, const std::optional<TPartPlace> &Place, const std::string &Name)
 {
-	return [IsOpen, Place](lua_State *L) {
+	return [IsOpen, Place, Name](lua_State *L) {
 		lua_pushboolean(L, IsOpen ? 1 : 0);
 		if (Place)
 			PushView(L, *Place);
 		else
 			lua_pushnil(L);
-		return 2;
+		lua_pushlstring(L, Name.data(), Name.size());
+		return 3;
 	};
 }
 
@@ -3068,7 +3095,7 @@ void THost::TellParts(bool IsOfEnded)
 			if (!MayCall(Mod) && !Mod.IsOver && !Mod.IsStopped) return;
 			const bool IsOpening = News.Kind == TPartEvent::TKind::Opened;
 			const std::string Name = News.Part.Name;
-			const TPush Push = PushOfClaim(IsOpening, Its->Parts.PlaceOf(*Parts.Client, Name));
+			const TPush Push = PushOfClaim(IsOpening, Its->Parts.PlaceOf(*Parts.Client, Name), Name);
 			Book.News.pop_front();
 			bool HasFailed = false;
 			{
@@ -3190,7 +3217,7 @@ std::optional<TModuleFault> THost::LayOut()
 	for (const TPartsBook::TOpen &Part : All) {
 		const THearing Hearing = NewSet->Parts.HearOpen(Part);
 		if (Hearing.Owner != nullptr) {
-			std::optional<TModuleFault> Its = StartCall(static_cast<TMod &>(*Hearing.Owner), Hearing.Handler, PushOfClaim(true, NewSet->Parts.PlaceOf(*Parts.Client, Part.Name)));
+			std::optional<TModuleFault> Its = StartCall(static_cast<TMod &>(*Hearing.Owner), Hearing.Handler, PushOfClaim(true, NewSet->Parts.PlaceOf(*Parts.Client, Part.Name), Part.Name));
 			if (Abandoned || Its) return Its;
 		}
 		if (Hearing.Event == nullptr) continue;

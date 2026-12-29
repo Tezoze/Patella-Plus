@@ -78,7 +78,7 @@ inline constexpr std::size_t PageFonts = 4;
 struct TLetters {
 	TPixels Image; // grey on nothing
 	int PerLine = 0, CellWidth = 0, CellHeight = 0;
-	std::array<int, 224> Widths{};
+	std::array<int, 224> Widths{}, Heights{};
 	int Spacing = 0; // between two letters
 	int Height = 0;  // of the highest letter
 	int LineHeight = 0;
@@ -122,6 +122,22 @@ struct TOutfit {
 	int Type = 0, Head = 0, Body = 0, Legs = 0, Feet = 0, Addons = 0;
 };
 
+// What a map of the island shows.
+struct TMinimapView {
+	std::optional<std::array<int, 3>> At; // the middle's place in the world; none: the player's
+	int Zoom = 2;                         // 1, 2, 4 or 8: so many pixels are two fields
+	bool operator==(const TMinimapView &) const = default;
+};
+inline constexpr int MaxMinimapSize = 512; // in pixels, each side
+
+// All else that such a picture was made of, to see whether it is still right.
+struct TMinimapState {
+	std::array<int, 3> Centre{-1, -1, -1}, Player{-1, -1, -1};
+	unsigned Changes = 0; // of the map and of the client's files
+	bool HasHighlight = false;
+	bool operator==(const TMinimapState &) const = default;
+};
+
 // The client's pictures and what else the pages need of it. False: there is none.
 class IPictures {
 public:
@@ -140,6 +156,8 @@ public:
 	virtual bool Item(int Id, int Count, TThing &Out) = 0;
 	virtual bool Outfit(const TOutfit &Outfit, TThing &Out) = 0;
 	virtual bool Creature(std::uint32_t Id, TThing &Out) = 0; // only one that a mod may see
+	// Out is drawn anew where State isn't that of now any more, and State is then. False: there is no map.
+	virtual bool Minimap(const TMinimapView &View, int Width, int Height, TMinimapState &State, TPixels &Out) = 0;
 	virtual bool Png(std::string_view Bytes, TPixels &Out) = 0;
 	virtual std::string ClipboardText() = 0;
 	virtual void SetClipboardText(std::string_view Text) = 0;

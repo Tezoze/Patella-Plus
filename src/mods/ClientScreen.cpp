@@ -6,7 +6,6 @@
 #include "mods/ClientScreen.h"
 
 #include "Communication.h"
-#include "ContentWindows.h"
 #include "DialogElements.h"
 #include "DialogWindow.h"
 #include "GUI.h"
@@ -28,6 +27,7 @@
 #include <cstddef>
 #include <exception>
 #include <format>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -79,7 +79,6 @@ constexpr TPartName PartNames[] = {
 
 bool IsBag(int Identifier) { return Identifier >= CONTAINER_WINDOW; }
 bool IsFixed(int Identifier) { return Identifier < SKILLS_WINDOW; }
-bool MayBeClaimed(int Identifier) { return !IsFixed(Identifier) || Identifier == BUTTONS_WINDOW; }
 bool IsTrade(int Identifier) { return Identifier == TRADE_WINDOW || Identifier == NPC_TRADE_WINDOW; }
 bool KeepsHeight(int Identifier) { return Identifier == SKILLS_WINDOW || Identifier == BATTLE_WINDOW || Identifier == BUDDYLIST_WINDOW; }
 
@@ -90,6 +89,8 @@ std::string NameOf(int Identifier)
 	return Its == std::end(PartNames) ? std::string() : std::string(Its->Name);
 }
 
+std::string ClaimOf(int Identifier) { return IsBag(Identifier) ? "bags" : NameOf(Identifier); }
+
 std::string ToUtf8(char Letter) { return text::Cp1252ToUtf8({&Letter, 1}); }
 std::string ToClient(std::string_view Utf8) { return text::Utf8ToCp1252(Utf8); }
 
@@ -97,10 +98,10 @@ std::optional<TPartPlace> KeptPlace(int Identifier)
 {
 	const int Height = Identifier == CONSOLE_PART ? Preferences().GetConsoleHeight() : KeepsHeight(Identifier) ? Preferences().GetContentWindowSize(Identifier)
 																											   : 0;
-	if (Height <= 0) return std::nullopt;
 	TPartPlace Place;
-	Place.Height = Height;
-	return Place;
+	if (Height > 0) Place.Height = Height;
+	if (Identifier == INVENTORY_WINDOW || Identifier == SMALL_INVENTORY_WINDOW) Place.IsMinimized = Identifier == SMALL_INVENTORY_WINDOW;
+	return Place == TPartPlace() ? std::nullopt : std::optional(Place);
 }
 
 TPartView ViewOf(const TOpenPart &Part)
@@ -120,28 +121,16 @@ TPartView ViewOf(const TOpenPart &Part)
 		View.MinHeight = Part.Its->GetMinimumHeight();
 		return View;
 	}
-	if (IsFixed(Part.Identifier)) {
-		View.MinHeight = View.MaxHeight = Part.Height;
-		return View;
-	}
+	const TModPart &OfMod = *Part.OfMod; // all others are modules'
 	const auto *const Holder = static_cast<const TSubWindow *>(Part.Its);
 	View.MinHeight = Holder->Body->GetMinimumHeight();
 	View.MaxHeight = Holder->Body->GetMaximumHeight();
-	View.CanFloat = Part.OfMod || Preferences().GetFloatingWindows();
-	if (Part.Identifier == MOD_WINDOW) View.Icon = "icon-mod";
-	if (Part.OfMod) {
-		View.Title = Part.OfMod->Title;
-		View.TitleTooltip = Part.OfMod->Tooltip;
-		View.IsForced = Part.OfMod->IsForced;
-		View.Place = Part.OfMod->Place;
-		return View;
-	}
-	View.Title = text::Cp1252ToUtf8(Holder->Title);
-	if (IsBag(Part.Identifier)) {
-		View.Icon = Holder->IconType;
-		const int Container = Part.Identifier - CONTAINER_WINDOW;
-		View.HasUp = Inventory().IsContainerOpen(Container) && Inventory().HasContainerParent(Container);
-	}
+	View.CanFloat = true;
+	View.Icon = "icon-mod";
+	View.Title = OfMod.Title;
+	View.TitleTooltip = OfMod.Tooltip;
+	View.IsForced = OfMod.IsForced;
+	View.Place = OfMod.Place;
 	return View;
 }
 
@@ -254,23 +243,12 @@ public:
 	{
 		Try([&] {
 			for (const TOpenPart &Part : Parts)
-				if (Part.Its == nullptr && !std::ranges::contains(Claims, Part.Name) && std::ranges::contains(Names, Part.Name)) Note(TPartEvent::TKind::Opened, Part.Name, 0); // it waited
+				if (Part.Its == nullptr && !std::ranges::contains(Claims, ClaimOf(Part.Identifier)) && std::ranges::contains(Names, ClaimOf(Part.Identifier))) Note(TPartEvent::TKind::Opened, Part.Name, 0); // it waited
 			Claims = Names;
-			for (const std::string &Name : Names) {
-				const auto Part = std::ranges::find(Parts, Name, &TOpenPart::Name);
-				if (Part == Parts.end() || Part->Its == nullptr || !MayBeClaimed(Part->Identifier)) continue;
-				Part->Number = 0;
-				Window->DeleteChild(std::exchange(Part->Its, nullptr));
-			}
-			std::vector<int> Unclaimed;
+			std::vector<int> Refused; // all others wait for their modules
 			for (const TOpenPart &Part : Parts)
-				if (Part.Its == nullptr && Part.Identifier != BUTTONS_WINDOW && !std::ranges::contains(Names, Part.Name)) Unclaimed.push_back(Part.Identifier);
-			for (const int Identifier : Unclaimed) {
-				if (IsTrade(Identifier))
-					RefuseTrade(Identifier);
-				else
-					GUI().MainWindow->OpenContentWindow(Identifier);
-			}
+				if (IsTrade(Part.Identifier) && !std::ranges::contains(Names, Part.Name)) Refused.push_back(Part.Identifier);
+			for (const int Identifier : Refused) RefuseTrade(Identifier);
 		});
 	}
 
@@ -293,20 +271,26 @@ public:
 	{
 		Try([&] {
 			const auto Part = std::ranges::find(Parts, Name, &TOpenPart::Name);
-			if (Part == Parts.end() || Part->Its != nullptr || !IsTrade(Part->Identifier)) return;
+			if (Part == Parts.end() || Part->Its != nullptr) return;
 			const int Identifier = Part->Identifier;
+			if (IsBag(Identifier)) {
+				ClosePart(Identifier);
+				Communication().SendCloseContainer(Identifier - CONTAINER_WINDOW); // the last thing that is done: a send may end the game
+				return;
+			}
+			if (!IsTrade(Identifier)) return;
 			if (Why != nullptr) TellNoTrade(Identifier, Why);
 			EndTrade(Identifier);
 		});
 	}
 
-	void Press(int Number, std::string_view Button) override
+	void Press(std::string_view Name, std::string_view Button) override
 	{
 		Try([&] {
-			const auto Part = std::ranges::find(Parts, Number, &TOpenPart::Number);
-			if (Number == 0 || Part == Parts.end()) return;
+			const auto Part = std::ranges::find(Parts, Name, &TOpenPart::Name);
+			if (Part == Parts.end()) return;
 			if (Button == "up" && IsBag(Part->Identifier))
-				static_cast<TSubWindow *>(Part->Its)->Body->HandleEvent(EVENT_CONTAINER_UP);
+				GoUp(Part->Identifier - CONTAINER_WINDOW);
 			else if (Button == "small" && Part->Identifier == INVENTORY_WINDOW)
 				GUI().MainWindow->HandleEvent(EVENT_MINIMISE_INVENTORY);
 			else if (Button == "large" && Part->Identifier == SMALL_INVENTORY_WINDOW)
@@ -361,12 +345,22 @@ public:
 				if (Its->Identifier == CONSOLE_PART) Preferences().SetConsoleHeight(*Place.Height);
 				if (KeepsHeight(Its->Identifier)) Preferences().SetContentWindowSize(Its->Identifier, *Place.Height);
 			}
-			Now = KeptPlace(Its->Identifier);
+			Now = KeptPlace(Part != Parts.end() ? Part->Identifier : Its->Identifier);
 		});
 		return Now;
 	}
 
 private:
+	std::map<int, int> WentUp; // of each container the opening whose answer is still to come
+
+	// Once per opening: before the server's answer a second one would go up from there.
+	void GoUp(int Container)
+	{
+		if (!Inventory().IsContainerOpen(Container) || !Inventory().HasContainerParent(Container)) return;
+		const int Opening = Inventory().GetContainerOpening(Container);
+		if (std::exchange(WentUp[Container], Opening) != Opening) Communication().SendContainerUp(Container);
+	}
+
 	// What was opened and closed again since the last question never was there.
 	void DropPassed()
 	{
@@ -441,23 +435,16 @@ void NoteMainSize(int Width, int Height)
 
 // ---- The parts ----
 
-void OpenPart(int Identifier, TSubWindow *Holder)
+void OpenPart(int Identifier)
 {
-	if (Holder == nullptr) {
-		if (IsPartClaimed(Identifier)) Screen().Note(TPartEvent::TKind::Opened, NameOf(Identifier), 0);
-		return Screen().AddClaimed(Identifier);
-	}
-	const TRect &Edges = SkinProperties().SubWindow.Body;
-	Screen().Add({Identifier, NameOf(Identifier), 0, Holder, Holder->Height, {}, {}, {}}, SkinProperties().SideBarWidth - Edges.x + Edges.width, 0);
+	if (IsPartClaimed(Identifier)) Screen().Note(TPartEvent::TKind::Opened, NameOf(Identifier), 0);
+	Screen().AddClaimed(Identifier);
 }
 
-// The four at the top are as narrow as the side bar's border leaves them, and always as high as they are.
 void OpenFixedPart(int Identifier, TComponent *Component, int Height)
 {
-	const bool IsAtTop = Identifier != MAP_PART && Identifier != CONSOLE_PART;
-	const int Border = Skins()[SKIN_BORDER_EDGE_LEFT].width + Skins()[SKIN_BORDER_EDGE_RIGHT].width;
-	const int LeastWidth = IsAtTop ? SkinProperties().SideBarWidth - Border : (std::max)(LeastConsoleWidth, Component->GetMinimumWidth());
-	Screen().Add({Identifier, NameOf(Identifier), 0, Component, Height, {}, {}, {}}, LeastWidth, IsAtTop ? Height : 0);
+	PATELLA_ASSERT(Identifier==MAP_PART || Identifier==CONSOLE_PART);
+	Screen().Add({Identifier, NameOf(Identifier), 0, Component, Height, {}, {}, {}}, (std::max)(LeastConsoleWidth, Component->GetMinimumWidth()), 0);
 }
 
 void OpenModPart(TModPart Part, TSubWindow *Holder)
@@ -476,34 +463,20 @@ void ClosePart(int Identifier)
 	Screen().Parts.erase(Screen().Parts.begin() + (Part - Screen().Parts.data()));
 }
 
-TSubWindow *FindPart(int Identifier)
-{
-	PATELLA_ASSERT_VALUES(!IsFixed(Identifier), Identifier);
-	const TOpenPart *Part = Screen().Find(Identifier);
-	return Part == nullptr ? nullptr : static_cast<TSubWindow *>(Part->Its);
-}
-
 bool IsPartOpen(int Identifier)
 {
 	const TOpenPart *Part = Screen().Find(Identifier);
 	return Part != nullptr && (Part->Its != nullptr || IsPartClaimed(Identifier));
 }
 
-bool IsPartClaimed(int Identifier) { return std::ranges::contains(Screen().Claims, NameOf(Identifier)); }
+bool IsPartClaimed(int Identifier) { return std::ranges::contains(Screen().Claims, ClaimOf(Identifier)); }
 
-void ResizePart(int Identifier, int Height)
-{
-	if (TOpenPart *Part = Screen().Find(Identifier); Part != nullptr) Part->Height = Height;
-}
-
-void ExchangePart(int Old, int New, TContentWindow *Component)
+void ExchangePart(int Old, int New)
 {
 	TOpenPart *Part = Screen().Find(Old);
-	PATELLA_ASSERT(Part!=nullptr);
-	TComponent *const Before = std::exchange(Part->Its, Component);
+	if (Part == nullptr) return;
 	Part->Identifier = New;
-	Part->Height = Component->Height;
-	Screen().Window->ExchangePart(Before, Component, Component->Height);
+	if (IsPartClaimed(New)) Screen().Note(TPartEvent::TKind::Opened, Part->Name, 0);
 }
 
 int FreePartRoom()

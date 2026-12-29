@@ -23,7 +23,6 @@
 			<div class="line third">Money:<div class="value" id="money">{{money}}</div></div>
 			<div class="slot" id="slot" data-event-click="look()" data-event-rightclick="look()">
 				<item data-if="id != 0" data-attr-number="id" data-attr-count="count"/>
-				<div class="number" data-class-top="isLabelOnTop">{{label}}</div>
 			</div>
 			<button id="ok" data-attr-tooltip="offer" data-event-mousedown="press(offer)" data-event-click="confirm()">Ok</button>
 		</div>

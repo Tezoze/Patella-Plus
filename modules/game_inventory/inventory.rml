@@ -1,0 +1,39 @@
+<rml>
+<head>
+	<title>Inventory</title>
+	<link type="text/rcss" href="inventory.rcss"/>
+</head>
+<body>
+	<div class="inventory" id="inventory" help="inventory">
+		<div class="slot" data-for="slot : slots" data-attr-slot="slot.name" data-style-left="slot.left + 'px'" data-style-top="slot.top + 'px'">
+			<div class="empty" data-if="slot.id == 0" data-style-decorator="slot.empty"/>
+			<div class="hint" data-if="slot.id == 0" data-class-body="slot.name == 'body'"/>
+			<item data-if="slot.id > 0" data-attr-number="slot.id" data-attr-count="slot.count"/>
+			<div class="aim"/>
+		</div>
+		<button class="size minimize" tooltip="Minimise inventory" data-event-click="resize('small')"/>
+		<div class="amount capacity"><div class="caption">Cap:</div><div class="value">{{capacity}}</div></div>
+		<div class="amount soul" data-if="!hasBox"><div class="caption">Soul:</div><div class="value">{{soul}}</div></div>
+		<div class="states" data-class-box="hasBox">
+			<div class="state" data-for="state : states" data-attr-tooltip="state.text" data-style-left="state.left + 'px'" data-style-top="state.top + 'px'"
+				data-style-decorator="state.picture"><div/></div>
+		</div>
+		<div class="combat" help="combat" data-class-quests="hasQuests">
+			<button class="offensive" tooltip="Offensive fighting" data-class-pressed="attack == 'offensive'" data-event-click="fight('offensive')"/>
+			<button class="balanced" tooltip="Balanced fighting" data-class-pressed="attack == 'balanced'" data-event-click="fight('balanced')"/>
+			<button class="defensive" tooltip="Defensive fighting" data-class-pressed="attack == 'defensive'" data-event-click="fight('defensive')"/>
+			<button class="stand" tooltip="Stand while fighting" data-class-pressed="!isChasing" data-event-click="chase(false)"/>
+			<button class="chase" tooltip="Chase opponent" data-class-pressed="isChasing" data-event-click="chase(true)"/>
+			<button class="secure" data-attr-tooltip="secureText" data-class-pressed="!isSecure" data-event-click="secure()"/>
+			<div class="hint of-chase"/>
+			<div class="information" data-attr-help="informationHelp">
+				<button class="text stop" tooltip="Stop current action (ESC)" data-event-click="stop()">Stop</button>
+				<button class="text questlog" tooltip="Open quest log" data-if="hasQuests" data-event-click="run('quests')">Quests</button>
+				<button class="text options" tooltip="Open options" data-event-click="run('options')">Options</button>
+				<button class="text help" tooltip="Open help menu" data-event-click="run('help')">Help</button>
+				<div class="hint of-quests" data-if="hasQuests"/>
+			</div>
+		</div>
+	</div>
+</body>
+</rml>
