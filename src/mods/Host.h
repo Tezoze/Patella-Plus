@@ -47,9 +47,7 @@ public:
 	virtual bool Developer() = 0;
 	virtual std::vector<std::string> Mods() = 0; // the mods that are on, each as "id permission permission"
 	virtual void SetMods(const std::vector<std::string> &Entries) = 0;
-	virtual bool OwnModulesOnly() = 0;                 // the folder modules/ is never touched; asked once
-	virtual std::vector<std::string> ModulesOff() = 0; // ids
-	virtual void SetModulesOff(const std::vector<std::string> &Ids) = 0;
+	virtual bool OwnModulesOnly() = 0; // the folder modules/ is never touched; asked once
 	virtual bool SkinsAllowed() { return true; }
 	virtual std::string Skin() { return {}; } // an id, or empty; asked once
 	virtual void SetSkin(const std::string & /*Id*/) {}
@@ -123,7 +121,6 @@ public:
 	void SetOn(const std::string &Id, bool On) override;
 	void Reload(const std::string &Id) override;
 	void ShowWindows(const std::string &Id) override;
-	void Restore(const std::string &Id) override;
 	std::vector<TModEntry> MenuEntries(std::string_view Menu) override;
 	void ChooseEntry(int Number, TTarget Target) override { Answer(Number, std::move(Target)); }
 	void Picked(TTarget Target) override { Answer(std::exchange(Picking, 0), std::move(Target)); }
@@ -202,7 +199,6 @@ private:
 			Off,
 			Reload,
 			ShowWindows,
-			Restore,
 			Stop,
 			Close } Kind;
 		std::string Id;
@@ -245,7 +241,6 @@ private:
 	void DropNewcomers() noexcept;
 	void ShowHeld();
 	void EndModules() noexcept;
-	void FulfilForModule(const TRequest &Request);
 	void EnterGame();
 	void LeaveGame();
 	void TakeScreenEvents(TModuleSet &Its, std::deque<TScreenEvent> &To);
@@ -374,11 +369,10 @@ private:
 	int SkinVersion = 0;                           // of the game, when it was read
 	std::optional<std::vector<TStamp>> SkinStamps; // in developer mode
 	double NextSkinLook = 0;
-	std::string LastEnd;                                   // that fault, which was told
-	std::optional<std::vector<std::string>> ModulesOffNow; // the player's choice, where Patella.ini couldn't take it
-	std::set<std::string, std::less<>> ToldModules;        // whose errors the player has read in this game
-	bool ToldOfFolder = false;                             // that modules/ can't be read
-	int ModulesVersion = 0;                                // of the game, when they started
+	std::string LastEnd;                            // that fault, which was told
+	std::set<std::string, std::less<>> ToldModules; // whose errors the player has read in this game
+	bool ToldOfFolder = false;                      // that modules/ can't be read
+	int ModulesVersion = 0;                         // of the game, when they started
 	bool IsClosed = false;
 	std::deque<TScreenEvent> ScreenEvents;
 	std::shared_ptr<TPressState> LastClick;

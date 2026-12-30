@@ -153,8 +153,8 @@ private:
 	std::vector<TRow> Rows; // LineText has the names, cut
 };
 
-// Patella-Plus, not in the original: "Mods": the client's modules, the mods in the folder and what the selected one may do,
-// to switch it on and off. What is done here applies at once, and the page follows the mods, which run on behind it.
+// Patella-Plus, not in the original: "Mods": the mods in the folder and what the selected one may do, to switch it on
+// and off. What is done here applies at once, and the page follows the mods, which run on behind it.
 class TModsDialog final : public TWindow {
 public:
 	TModsDialog(const TModsDialog &) = delete;
@@ -181,10 +181,8 @@ private:
 	void SetRow(int Row, const std::string &Text);
 	void ShowBoxes(bool Shown);
 	void ShowWindowsButton(bool Shown);
-	void ShowRestoreButton(bool Shown);
-	void ChooseModule(int Event, const patella::mods::TModInfo &Module);
+	void ShowSettingsButton(bool Shown);
 	[[nodiscard]] const patella::mods::TModInfo *GetSelected() const;
-	[[nodiscard]] bool HasNoMods() const;
 	[[nodiscard]] bool IsAsked(const patella::mods::TModInfo &Mod) const;
 	[[nodiscard]] bool CanAgree() const;
 
@@ -202,7 +200,7 @@ private:
 	TTextButton *TurnButton;                    // "Turn on", "Agree and turn on" or "Turn off"
 	TTextButton *ReloadButton;                  // or the way to a running mod's new version
 	TTextButton *WindowsButton;                 // "Show windows", right of the state; a child only while the mod has closed ones
-	TTextButton *RestoreButton;                 // right of the keys; a child only while a module is selected, or a mod with settings: then it says so
+	TTextButton *SettingsButton;                // right of the keys; a child only while a mod with settings is selected
 	TCheckBox *Developer;                       // nullptr: forced
 };
 // NOLINTEND(cppcoreguidelines-pro-type-vararg)

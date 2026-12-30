@@ -1673,7 +1673,6 @@ void THost::Stop() { Ask(TRequest::TKind::Stop, {}); }
 void THost::SetOn(const std::string &Id, bool On) { Ask(On ? TRequest::TKind::On : TRequest::TKind::Off, Id); }
 void THost::Reload(const std::string &Id) { Ask(TRequest::TKind::Reload, Id); }
 void THost::ShowWindows(const std::string &Id) { Ask(TRequest::TKind::ShowWindows, Id); }
-void THost::Restore(const std::string &Id) { Ask(TRequest::TKind::Restore, Id); }
 
 void THost::Close() noexcept
 {
@@ -1895,13 +1894,9 @@ void THost::DescribeModules(std::vector<TModInfo> &Out) const
 		Info.Author = text::Utf8ToCp1252(Its.Package.Author);
 		Info.Version = Its.IsOwn ? "with the client" : text::Utf8ToCp1252(Its.Package.Version);
 		Info.State = text::Utf8ToCp1252(Its.State);
-		Info.On = Its.IsOn && !Its.IsAbsent;
-		Info.CanTurnOn = !Its.IsAbsent && (Its.IsOwn || Its.Package.Problem.empty()); // the client's copy can always run
 		Info.IsModule = true;
-		Info.CanRestore = Its.CanRestore;
-		Info.IsNeeded = Info.Id == std::format("@{}", StyleModule) || IsAlwaysNeeded(std::string_view(Info.Id).substr(1)); // one that takes their place can go: they are back then
-		Info.Remark = Its.Remark;
 		if (const TMod *Running = Find(Info.Id); Running != nullptr) {
+			Info.On = true;
 			Info.HasClosedWindows = std::ranges::any_of(Running->Windows, &TMod::CanShow);
 			Info.Keys = KeysOf(*Running);
 		}
@@ -2077,7 +2072,13 @@ void THost::Fulfil(const TRequest &Request)
 		if (Running != nullptr) Running->ShowWindows();
 		return;
 	}
-	if (Request.Kind == TRequest::TKind::Restore || Id.starts_with('@')) return FulfilForModule(Request);
+	if (Id.starts_with('@')) { // a module is always on
+		if (Request.Kind != TRequest::TKind::Reload || Shelf == nullptr || IsClosed) return;
+		Shelf->ForgiveAll();
+		Wish = TModuleShelf::TWhy::Asked;
+		NextStart = 0;
+		return;
+	}
 	const bool IsOff = Request.Kind == TRequest::TKind::Off;
 	Watched.erase(Id); // Start looks at the files anew
 	if (IsOff) {
@@ -3110,7 +3111,6 @@ bool THost::StartModules(TModuleShelf::TWhy Why, bool IsRetry)
 {
 	const bool IsSoonAfter = Why == TModuleShelf::TWhy::Failed && LastRepair && Game.Milliseconds() - *LastRepair < RepairMs;
 	if (!IsRetry && !IsSoonAfter) LastEnd.clear();
-	Shelf->SetOff(ModulesOffNow ? *ModulesOffNow : Settings.ModulesOff());
 	if (Session == TSession::Inside) NoteLogin();
 	ModulesVersion = Game.Version();
 	const bool HasRunning = Set != nullptr && Why != TModuleShelf::TWhy::Failed;
@@ -3395,39 +3395,6 @@ void THost::EndModules() noexcept
 	Fault.reset();
 	ScreenEvents.clear();
 	LastClick.reset();
-}
-
-void THost::FulfilForModule(const TRequest &Request)
-{
-	if (Shelf == nullptr || IsClosed) return;
-	const std::string Id = Request.Id.substr(Request.Id.starts_with('@') ? 1 : 0);
-	try {
-		using enum TRequest::TKind;
-		if (Request.Kind == On || Request.Kind == Off) {
-			std::vector<std::string> Ids = ModulesOffNow ? *ModulesOffNow : Settings.ModulesOff();
-			const bool WasOff = std::erase(Ids, Id) > 0;
-			if (Request.Kind == Off) Ids.push_back(Id);
-			if (ModulesOffNow || WasOff != (Request.Kind == Off)) {
-				ModulesOffNow = Ids; // it holds until the client ends, also when it can't be saved
-				try {
-					Settings.SetModulesOff(Ids);
-					ModulesOffNow.reset();
-				} catch (...) {
-					Print("Mods", std::format("the choice for \"{}\" could not be saved: {}", Id, CaughtText()), true);
-				}
-			}
-			Shelf->Forgive(Id);
-		} else if (Request.Kind == Restore) {
-			if (const std::string Problem = Shelf->Restore(Id); !Problem.empty()) return Print(Id, Problem, true);
-		} else {
-			Shelf->ForgiveAll();
-		}
-		Wish = TModuleShelf::TWhy::Asked;
-		NextStart = 0;
-	} catch (...) {
-		const std::string Text = CaughtText();
-		Print("Mods", std::format("the choice for \"{}\" could not be saved or read: {}", Id, Text), true);
-	}
 }
 
 // Before anything else of the game reaches them.

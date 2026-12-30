@@ -519,7 +519,7 @@ void EndTrade(int Identifier)
 void RefuseTrade(int Identifier)
 {
 	std::erase_if(Screen().Parts, [Identifier](const TOpenPart &Part) { return Part.Identifier == Identifier; }); // it has no module that could hear of it
-	TellNoTrade(Identifier, "is off");
+	TellNoTrade(Identifier, "doesn't run");
 	SendEndOfTrade(Identifier);
 }
 

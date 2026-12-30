@@ -177,7 +177,7 @@ inline constexpr std::optional<int> OptionClientVersion = optional; // (772)
 // leave every mod off, and there is no key for it in Patella.ini.
 inline constexpr std::optional<bool> OptionMods = optional;
 // The client's own modules, which make its windows (Patella-Plus), in the folder modules beside Patella.ini, where the
-// player may change them and add more. Forced false, the client runs the copies in its executable and never touches the
+// player may change them and add more; they are always on. Forced false, the client runs the copies in its executable and never touches the
 // folder; so does --own-modules on the command line, for once. true is the same as optional: there is no key for it in
 // Patella.ini.
 inline constexpr std::optional<bool> OptionModules = optional;

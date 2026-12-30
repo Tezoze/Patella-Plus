@@ -228,11 +228,8 @@ public:
 	void SetModDeveloper(bool Value);
 	[[nodiscard]] const std::vector<std::string> &GetMods() const;
 	[[nodiscard]] bool SetMods(std::vector<std::string> Value);
-	// Patella-Plus: the client's modules: whether those of the folder modules run, or the client's own copies; and the ids of
-	// those that the player switched off. SetModulesOff as SetMods.
+	// Patella-Plus: the client's modules: whether those of the folder modules run, or the client's own copies.
 	[[nodiscard]] bool GetModulesInFolder() const;
-	[[nodiscard]] const std::vector<std::string> &GetModulesOff() const;
-	[[nodiscard]] bool SetModulesOff(std::vector<std::string> Value);
 	// Patella-Plus: the skin that the player has chosen, by its id; empty: none.
 	[[nodiscard]] bool GetSkinsAllowed() const;
 	[[nodiscard]] std::string GetSkin() const;
@@ -291,7 +288,7 @@ private:
 	bool IgnoreCapacity{};
 	bool SellEquipped{};
 	// Patella-Plus: the mods that are on, and the modules that are off.
-	std::vector<std::string> Mods, ModulesOff;
+	std::vector<std::string> Mods;
 	bool ModDeveloper{};
 	std::string Skin;
 	bool LevelBar{};

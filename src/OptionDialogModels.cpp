@@ -131,8 +131,7 @@ public:
 			{"console", "Console", "Customise the console", MESSAGE_CONSOLE_OPTIONS_DIALOG}};
 		if (!UsesInterface800(VersionNow())) Pages.push_back({"network", "Network", "Change network settings", MESSAGE_NETWORK_OPTIONS_DIALOG});
 		Pages.push_back({"hotkeys", "Hotkeys", "Edit your hotkey texts", MESSAGE_HOTKEY_DIALOG});
-		const bool HasMods = Preferences().GetModsAllowed();
-		if (HasMods || Preferences().GetModulesInFolder()) Pages.push_back({"mods", HasMods ? "Mods" : "Modules", HasMods ? "Turn mods on and off" : "Turn modules on and off", MESSAGE_MODS_DIALOG});
+		if (Preferences().GetModsAllowed()) Pages.push_back({"mods", "Mods", "Turn mods on and off", MESSAGE_MODS_DIALOG});
 		if (Preferences().GetSkinsAllowed()) Pages.push_back({"skins", "Skins", "Change how the client\nlooks", MESSAGE_SKINS_DIALOG});
 		Pages.push_back({"motd", "Motd", "Show the most recent\nMessage of the Day", MESSAGE_MESSAGE_OF_THE_DAY});
 	}

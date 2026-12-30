@@ -33,9 +33,6 @@ namespace patella::mods {
 inline constexpr std::string_view ScreenModule = "game_interface";
 inline constexpr std::string_view StartModule = "client_start"; // what is seen before the game
 
-// Whether it, or the module in its place, always runs: the screen, and those that show what the client asks.
-[[nodiscard]] bool IsAlwaysNeeded(std::string_view Id);
-
 // What the client gives for its modules, and a test instead of it. Without MakeScreen there are no modules.
 struct TModuleParts {
 	std::span<const TOwnFile> Own; // OwnFiles(); outlives the host
@@ -111,7 +108,6 @@ public:
 
 	// Brings the folder up to date. OwnOnly: nothing in it is ever touched, and the client's copies run.
 	void Open(bool OwnOnly);
-	void SetOff(std::vector<std::string> Ids) { Off = std::set<std::string, std::less<>>(Ids.begin(), Ids.end()); }
 
 	// What has changed since the last look or start. A folder that can't be read now counts as it was.
 	[[nodiscard]] TNews Look();
@@ -141,23 +137,17 @@ public:
 	// After the pages have read them again: what was wrong with them.
 	void Restyled(const std::vector<std::string> &Problems, std::vector<TLine> &Lines);
 
-	// The player wants it to run again, whatever it did.
-	void Forgive(const std::string &Id) { Refused.erase(Id); }
+	// All may run again, whatever they did.
 	void ForgiveAll() { Refused.clear(); }
-	// Not empty: why not.
-	[[nodiscard]] std::string Restore(const std::string &Id);
 
-	// For the Mods page.
 	struct TShown {
 		TPackage Package;
-		std::string State, Remark;
-		bool IsOn = false, CanRestore = false;
-		bool IsOwn = false;    // the client has one of this name
-		bool IsAbsent = false; // the player removed it, or the folder is no module's: nothing to switch
-		bool IsError = false;  // it is on, but doesn't run as the player saved it
+		std::string State;
+		bool IsOwn = false;   // the client has one of this name
+		bool IsError = false; // it doesn't run as the player saved it
 	};
 	[[nodiscard]] std::vector<TShown> List() const;
-	// Whether any set runs; else each module that is on has the same State, which says why.
+	// Whether any set runs; else each module has the same State, which says why.
 	[[nodiscard]] bool AnyRuns() const { return IsRunning; }
 	// modules/ is there, but could not be read at the last start.
 	[[nodiscard]] bool IsFolderLocked() const;
@@ -187,9 +177,6 @@ private:
 	std::filesystem::path Folder;
 	std::span<const TOwnFile> Own;
 	bool OwnOnly = false, IsOpen = false;
-	std::set<std::string, std::less<>> Off;
-	std::set<std::string, std::less<>> OffThen;              // at the last Begin that was true
-	std::set<std::string, std::less<>> Waiting;              // the player's choice for them, until modules/ can be read
 	std::set<std::string, std::less<>> Unwritable;           // the client could not bring them up to date
 	std::map<std::string, TModuleState, std::less<>> States; // at the last Begin
 	bool HasFolder = true;                                   // at the last Begin
@@ -197,15 +184,13 @@ private:
 	TStamps Taken;                                           // what runs was made of
 	std::map<std::string, int, std::less<>> Locked;          // folders that can't be read, and how often in a row
 	std::set<std::string, std::less<>> ToldLocked;
-	std::set<std::string, std::less<>> WereThere; // folders that any look has found
 	TRefusals Refused;
 	TRefusals Before; // Refused, as it was when the start began
 	TWhy Why = TWhy::Asked;
 	TModulePlan Accepted;
-	std::map<std::string, std::string, std::less<>> NotTaken;   // by id: what is wrong with files that were saved since
-	std::map<std::string, std::string, std::less<>> Unrestored; // by id: why the last Restore could not
-	std::string Ended = "waits to start";                       // why nothing runs
-	bool HasFailed = false;                                     // Ended is an error
+	std::map<std::string, std::string, std::less<>> NotTaken; // by id: what is wrong with files that were saved since
+	std::string Ended = "waits to start";                     // why nothing runs
+	bool HasFailed = false;                                   // Ended is an error
 	bool IsRunning = false;
 };
 

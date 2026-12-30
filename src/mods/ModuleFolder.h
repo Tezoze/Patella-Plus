@@ -1,6 +1,6 @@
 // ModuleFolder.h: the folder modules/, where the player finds the client's own modules and changes them. The client writes its
-// files there and brings them up to date, but never replaces or removes one that it didn't write. Portable: the standard
-// library only.
+// files there and brings them up to date, but never replaces or removes one that it didn't write. A module whose folder the
+// player deletes is written again. Portable: the standard library only.
 
 #pragma once
 
@@ -19,7 +19,7 @@ enum class TModuleState {
 	Own,       // as in the executable
 	Changed,   // by the player; the client's has not changed since
 	Outdated,  // by the player, and the client has a newer one
-	Removed,   // by the player: the whole folder is gone
+	Removed,   // the whole folder is gone: the copy inside runs until UpdateModules writes it again
 	Unwritable // a link, or a folder that can't be written: the copy inside runs
 };
 
@@ -33,11 +33,7 @@ enum class TModuleState {
 // player's: Changed. Never throws.
 [[nodiscard]] TModuleState ModuleState(const std::filesystem::path &Folder, std::string_view Module, std::span<const TOwnFile> Files);
 
-// Puts the client's own module in the place of the player's, which becomes Module.old, or .old2 and so on. Not empty: why not,
-// a line for the player, and the player's is where it was, or the text says where it is. Never throws.
-[[nodiscard]] std::string RestoreModule(const std::filesystem::path &Folder, std::string_view Module, std::span<const TOwnFile> Files);
-
-// A folder of modules/ that is never loaded: an old one that RestoreModule put aside ("corelib.old2"), or an unfinished new one.
+// A folder of modules/ that is never loaded: an old one that an earlier client put aside ("corelib.old2"), or an unfinished new one.
 [[nodiscard]] bool IsSetAside(std::string_view FolderName);
 
 } // namespace patella::mods

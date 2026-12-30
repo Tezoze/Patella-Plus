@@ -26,7 +26,6 @@ constexpr std::size_t MaxNoteBytes = std::size_t{1} << 20;
 constexpr std::size_t HashDigits = 16;
 // A module's folder with more in it, folders too, isn't looked at to its end: it is no longer the client's.
 constexpr int MaxEntries = 10000;
-constexpr int MaxAside = 1000;
 
 using TNames = std::map<std::string, std::string, std::less<>>; // a file's name in its module, and the hash of its bytes
 using TNote = std::map<std::string, TNames, std::less<>>;       // by module: what the client wrote
@@ -74,12 +73,6 @@ fs::path WithParent(const fs::path &Folder)
 {
 	const fs::path Whole = fs::absolute(Folder);
 	return Whole.has_filename() ? Whole : Whole.parent_path();
-}
-
-bool IsThere(const fs::path &Path)
-{
-	std::error_code Error;
-	return fs::symlink_status(Path, Error).type() != fs::file_type::not_found;
 }
 
 // ---- .client.json ----
@@ -329,7 +322,7 @@ TModuleState UpdateModule(const fs::path &Folder, TNames &Noted, const TOwnModul
 {
 	const TLook Look = LookInto(Folder, Noted, Own);
 	TModuleState State = StateOf(Look, Noted, Own);
-	if (State == TModuleState::Removed && Noted.empty()) State = TModuleState::Own; // new in this client
+	if (State == TModuleState::Removed) State = TModuleState::Own; // new in this client, or deleted: all of them are always there
 	if (State == TModuleState::Own && !BringUpToDate(Folder, Look.Found, Noted, Own)) State = TModuleState::Unwritable;
 	// Nobody knows which client's it was. From now on a newer client can tell that it is newer.
 	if (State == TModuleState::Changed && Noted.empty()) Noted = Own.Hashes;
@@ -347,79 +340,6 @@ bool DropModule(const fs::path &Folder, TNames &Noted)
 	std::error_code Error;
 	fs::remove(Folder, Error); // if it is empty
 	return true;
-}
-
-// ---- Restoring ----
-
-// A new module while it is written, which goes again unless it has been renamed.
-class TStaging {
-public:
-	explicit TStaging(const fs::path &Modules) : Path(Modules / TemporaryName()) {}
-	TStaging(const TStaging &) = delete;
-	TStaging &operator=(const TStaging &) = delete;
-	~TStaging()
-	{
-		if (!IsMade) return;
-		try {
-			std::error_code Error;
-			fs::remove_all(Path, Error);
-		} catch (...) { // it stays, and is never loaded
-		}
-	}
-
-	bool Write(const TOwnModule &Own)
-	{
-		std::error_code Error;
-		IsMade = fs::create_directory(Path, Error);
-		if (!IsMade) return false;
-		return std::ranges::all_of(Own.Bytes, [&](const auto &File) {
-			const fs::path Place = Path / FromUtf8(File.first);
-			fs::create_directories(Place.parent_path(), Error);
-			return WriteTextFile(Place, File.second);
-		});
-	}
-
-	bool MoveTo(const fs::path &Place)
-	{
-		std::error_code Error;
-		fs::rename(Path, Place, Error);
-		if (!Error) IsMade = false;
-		return !Error;
-	}
-
-private:
-	fs::path Path;
-	bool IsMade = false;
-};
-
-// Not empty: why it isn't restored.
-std::string PutInPlace(const fs::path &Folder, const std::string &Module, const TOwnModule &Own)
-{
-	const std::string Shown = "modules/" + Module;
-	const fs::path Place = Folder / Module;
-	if (std::string Wrong = NotAFolder(Folder, "modules"); !Wrong.empty()) return Wrong;
-	if (std::string Wrong = NotAFolder(Place, Shown); !Wrong.empty()) return Wrong;
-	std::error_code Error;
-	fs::create_directories(Folder, Error); // what is wrong shows when the files are written
-	std::string NotWritten = Shown + " can't be written";
-	TStaging Staging(Folder);
-	if (!Staging.Write(Own)) return NotWritten;
-	if (!IsThere(Place)) return Staging.MoveTo(Place) ? std::string() : NotWritten;
-
-	std::string Aside = Module + ".old";
-	for (int Number = 2; IsThere(Folder / Aside); ++Number) {
-		if (Number > MaxAside) return std::format("there are too many old folders beside {}", Shown);
-		Aside = std::format("{}.old{}", Module, Number);
-	}
-	// All texts and paths are made before the first renaming, so that no lack of memory can end it between the two.
-	const fs::path AsidePath = Folder / Aside;
-	std::string NotPutBack = std::format("{}; what was there is in modules/{}", NotWritten, Aside);
-	fs::rename(Place, AsidePath, Error);
-	if (Error) return std::format("{} can't be renamed to {}", Shown, Aside);
-	if (Staging.MoveTo(Place)) return {};
-	fs::rename(AsidePath, Place, Error);
-	if (Error) return NotPutBack; // moved, not copied: it needs no memory
-	return NotWritten;
 }
 
 } // namespace
@@ -470,31 +390,6 @@ TModuleState ModuleState(const fs::path &Modules, std::string_view Module, std::
 		return StateOf(LookInto(Folder / Own->first, Noted, Own->second), Noted, Own->second);
 	} catch (...) {
 		return TModuleState::Unwritable;
-	}
-}
-
-std::string RestoreModule(const fs::path &Modules, std::string_view Module, std::span<const TOwnFile> Files)
-{
-	try {
-		const TOwnModules Client = ByModule(Files);
-		const auto Own = Client.find(Module);
-		if (Own == Client.end()) return "this client has no module of that name";
-		const fs::path Folder = WithParent(Modules);
-		if (std::string Wrong = PutInPlace(Folder, Own->first, Own->second); !Wrong.empty()) return Wrong;
-		// It is restored, whatever becomes of the note.
-		try {
-			auto [Note, OldText, IsReadable] = ReadNote(Folder);
-			if (IsReadable) {
-				Note[Own->first] = Own->second.Hashes;
-				WriteNote(Folder, Note, OldText);
-			}
-		} catch (...) {
-		}
-		return {};
-	} catch (const std::bad_alloc &) {
-		return "out of memory"; // both fit the small buffer of a string, so that they need no memory
-	} catch (...) {
-		return "cannot be saved";
 	}
 }
 

@@ -837,7 +837,7 @@ private:
 			TMod &Mod = ModOf(Request);
 			if (!Show(Window, Request, Place, Force)) {
 				if (Mod.WithoutRoom.insert(Request.Name).second)
-					Tell(Request.ModName, std::format("{}: no room in the side bar. Options, Mods, \"Show windows\" opens it.", Window.Page->Title()), false);
+					Tell(Request.ModName, std::format("{}: no room in the side bar.{}", Window.Page->Title(), Request.ModId.starts_with('@') ? "" : " Options, Mods, \"Show windows\" opens it."), false);
 				Remove(Its);
 				return std::nullopt;
 			}

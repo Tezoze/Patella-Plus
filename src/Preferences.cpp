@@ -667,20 +667,6 @@ bool TPreferences::GetModulesInFolder() const
 	return patella::buildconfig::Enforce(patella::buildconfig::OptionModules, true);
 }
 
-const std::vector<std::string> &TPreferences::GetModulesOff() const
-{
-	static const std::vector<std::string> None;
-	return GetModulesInFolder() ? ModulesOff : None; // the page doesn't show them then
-}
-
-bool TPreferences::SetModulesOff(std::vector<std::string> Value)
-{
-	if (!patella::settings::ModsValue(Value))
-		return false;
-	ModulesOff = std::move(Value);
-	return true;
-}
-
 // As GetModsAllowed; the choice itself is Patella.ini's.
 bool TPreferences::GetSkinsAllowed() const
 {
@@ -770,7 +756,6 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	IgnoreCapacity = false;
 	SellEquipped = false;
 	Mods.clear(); // Patella-Plus
-	ModulesOff.clear();
 	Skin.clear();
 	ModDeveloper = false;
 	for (int i = 0; i < SKILLS; i++)
@@ -1317,7 +1302,6 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.IgnoreCapacity = IgnoreCapacity;
 	Values.SellEquipped = SellEquipped;
 	Values.Mods = Mods; // Patella-Plus
-	Values.ModulesOff = ModulesOff;
 	Values.ModDeveloper = ModDeveloper;
 	Values.Skin = Skin;
 	for (std::size_t i = 0; i < SKILLS; i++)
@@ -1431,7 +1415,6 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	IgnoreCapacity = Values.IgnoreCapacity;
 	SellEquipped = Values.SellEquipped;
 	Mods = Values.Mods; // Patella-Plus
-	ModulesOff = Values.ModulesOff;
 	ModDeveloper = Values.ModDeveloper;
 	Skin = Values.Skin;
 	for (std::size_t i = 0; i < SKILLS; i++)

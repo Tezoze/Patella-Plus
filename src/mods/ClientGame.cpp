@@ -1132,14 +1132,6 @@ public:
 	}
 
 	bool OwnModulesOnly() override { return !::Preferences().GetModulesInFolder() || platform::HasArgument("--own-modules"); }
-	std::vector<std::string> ModulesOff() override { return ::Preferences().GetModulesOff(); }
-
-	void SetModulesOff(const std::vector<std::string> &Ids) override
-	{
-		if (!::Preferences().SetModulesOff(Ids)) throw std::runtime_error("Patella.ini can't hold this list of modules");
-		Save();
-	}
-
 	bool SkinsAllowed() override { return ::Preferences().GetSkinsAllowed(); }
 	std::string Skin() override { return platform::HasArgument("--own-modules") ? std::string() : ::Preferences().GetSkin(); }
 
@@ -1265,10 +1257,6 @@ public:
 	void ShowWindows(const std::string &Id) override
 	{
 		if (Host) Host->ShowWindows(Id);
-	}
-	void Restore(const std::string &Id) override
-	{
-		if (THost *Used = MakeHost()) Used->Restore(Id);
 	}
 	std::vector<TModEntry> MenuEntries(std::string_view Menu) override { return Host ? Host->MenuEntries(Menu) : std::vector<TModEntry>(); }
 	void ChooseEntry(int Number, TTarget Target) override

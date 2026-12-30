@@ -54,11 +54,9 @@ struct TModInfo {
 	bool HasClosedWindows = false; // that ShowWindows opens
 	bool HasSettings = false;      // SettingsOf has something for the player to choose
 
-	// One of the client's own modules, or one of the player's beside them: Id is "@game_skills".
+	// One of the client's own modules, or one of the player's beside them: Id is "@game_skills". It is always on, and the
+	// page doesn't show it.
 	bool IsModule = false;
-	bool CanRestore = false; // the player changed or removed it, and the client has its own
-	bool IsNeeded = false;   // the screen needs it: the page doesn't switch it off
-	std::string Remark;      // of a module, a few words for the list: "client's", "changed by you", "error"
 
 	bool operator==(const TModInfo &) const = default;
 };
@@ -97,9 +95,8 @@ public:
 	virtual std::vector<TModInfo> List() = 0;                                                       // reads the folder again
 	virtual std::string Folder() = 0;                                                               // where the mods are put
 	virtual void SetOn(const std::string &Id, bool On) = 0;                                         // On also agrees to the permissions that List showed last, and starts it again after errors
-	virtual void Reload(const std::string &Id) = 0;                                                 // starts it afresh from its files, if it is on
+	virtual void Reload(const std::string &Id) = 0;                                                 // starts it afresh from its files, if it is on; a module: all of them
 	virtual void ShowWindows(const std::string &Id) = 0;                                            // opens those of its windows that are closed
-	virtual void Restore(const std::string &Id) = 0;                                                // a module: the client's own again; the player's is put aside
 
 	// The hooks. The numbers are never used again, and one that is gone does nothing. Each answer of the player is a press of its own.
 	virtual std::vector<TModEntry> MenuEntries(std::string_view Menu) = 0; // of MenuWords
