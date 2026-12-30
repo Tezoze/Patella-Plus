@@ -765,6 +765,21 @@ public:
 		return {};
 	}
 
+	std::string Start(std::string_view Name) override
+	{
+		if (HasGameWindow()) return "only outside of the game";
+		if (::GUI().ModalWindow != nullptr) return DialogIsOpen;
+		if (Session().GetConnectionState() != CONNECTION_OFFLINE) return {};
+		constexpr int Messages[] = {MESSAGE_LOGIN_DIALOG, 0, MESSAGE_OPTIONS_DIALOG, MESSAGE_INFO_DIALOG, 0};
+		static_assert(std::size(Messages) == WordCount(StartWords) && Word(StartWords, 1) == "account" && Word(StartWords, 4) == "exit");
+		const std::optional<std::size_t> Index = WordIndex(StartWords, Name);
+		if (!Index) return "there is no such button";
+		if (Name == "account") ::GUI().OpenURLCallback(buildconfig::LinkAccount);
+		else if (Name == "exit") ::GUI().ExitProgramCallback();
+		else Interaction().AddMessage(Messages[*Index], 0, 0);
+		return {};
+	}
+
 	bool RunOwnKey(int Code) override
 	{
 		const auto *const Its = std::ranges::find(FallbackKeys, Code, &TFallbackKey::Key);

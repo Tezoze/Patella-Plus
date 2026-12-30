@@ -1,10 +1,9 @@
 // MainWindow.h: the main game window, the window that fills the client
 // area and holds every other window except the modal one.
 //
-// TMainWindow has two modes. Out of the game it holds the start window
-// (TStartWindow): the background picture and a frame with the buttons "Enter
-// Game", "Access Account", "Options", "Info" and "Exit Game". In the game its
-// child is the modules' screen (ScreenWindow.h, Patella-Plus) with the map
+// TMainWindow has two modes, in each of which its child is the modules'
+// screen (ScreenWindow.h, Patella-Plus). Out of the game that shows the start
+// screen, the module client_start. In the game it is there with the map
 // frame (MapWindow.h) and the modules' windows: the console, the side-bar windows, the containers and
 // the skill, battle, VIP and trade windows. The keys and hotkeys of the game window are
 // handled here (walking, turning and the Ctrl shortcuts).
@@ -17,8 +16,6 @@
 #include <vector>
 
 class TMapFrame; // MapWindow.h
-class TBorder;   // DialogElements.h
-class TStartWindow;
 namespace patella {
 class TChats;        // Chats.h
 class TScreenWindow; // ScreenWindow.h
@@ -49,13 +46,12 @@ public:
 	void CloseContainer(int Container) const;
 	void OpenTrade() const;
 	void CloseTrade() const;
-	[[nodiscard]] bool IsOfGame() const { return InGame; } // Patella-Plus: not the start window's
+	[[nodiscard]] bool IsOfGame() const { return InGame; } // Patella-Plus: not the start screen's
 	void OpenContentWindow(int Identifier) const;
 	void CloseContentWindow(int Identifier) const;
 
 	// The children; all NULL in the mode that does not use them.
 	TMapFrame *MapFrame;
-	TStartWindow *StartWindow;
 	patella::TScreenWindow *Screen; // Patella-Plus: the only child in the game, with all its windows
 	bool InGame;
 	std::unique_ptr<patella::TChats> Chats; // Patella-Plus: the console's channels, in the game
@@ -70,17 +66,6 @@ private:
 	void PressConsole(int Key);
 	void EndChats();
 	int LastHeldWalk{}; // when WalkHeldKey last walked (GetMilliseconds)
-};
-
-// The window behind the start dialogs.
-class TStartWindow final : public TWindow {
-public:
-	TStartWindow();
-	void Draw(int Surface, int x, int y) override;
-	void SetSize(int Width, int Height) override;
-	void HandleEvent(int Event) override;
-
-	TBorder *Frame; // around the buttons
 };
 
 // ModalWindow and MainWindow are TGUI's members (GUI.h):

@@ -1029,6 +1029,15 @@ std::string CommandProblem(const TCallContext &Call)
 	return Call.Context.TakePress();
 }
 
+std::string StartProblem(const TCallContext &Call)
+{
+	if (Call.Context.Game.HasWindow()) return "only outside of the game";
+	Call.Context.Refresh();
+	return Call.Context.TakePress();
+}
+
+int ClientStart(TCallContext &Call) { return Done(Call, Call.Context.Game.Start(Call.Text(1))); }
+
 int ClientRun(TCallContext &Call) { return Done(Call, Call.Context.Game.Command(Call.Text(1))); }
 
 std::string RoomProblem(const TCallContext &Call)
@@ -1346,6 +1355,8 @@ std::vector<TApiEntry> MakeTable()
 		ForModules(MakeEvent("client", "onOpenChange", {{"name", Text, false, ToggleWords}, {"isOpen", Boolean}}, "Calls handler when client.isOpen of a window has changed, whoever changed it.")),
 		ForModulesInGame(MakeFunction("client", "run", {{"command", Text, false, CommandWords}}, Nothing,
 			"Runs one of the client's commands. An action: one per key press or click. An error while a dialog is open, or in a version without it.", ClientRun, false, CommandProblem)),
+		ForModules(MakeFunction("client", "start", {{"button", Text, false, StartWords}}, Nothing,
+			"Does what a button of the start screen does. An action: one per key press or click. Nothing happens while a connection is made.", ClientStart, false, StartProblem)),
 		ForModules(MakeFunction("client", "toggle", {{"name", Text, false, ToggleWords}}, Nothing,
 			"Opens or closes a window, also one that a module makes. Only in answer to a press, which it doesn't use up.", ClientToggle, false, PressProblem)),
 		ForModules(MakeFunction("client", "isOpen", {{"name", Text, false, ToggleWords}}, Boolean, "Whether a window is open, as its button shows it; also of one that a module makes.", ClientIsOpen)),

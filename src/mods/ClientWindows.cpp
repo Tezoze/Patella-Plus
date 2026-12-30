@@ -546,8 +546,11 @@ public:
 	std::string ClipboardText() override
 	{
 		if (IsClipboardEmpty()) return {};
-		const char *Text = GetClipboardText();
-		return Text == nullptr ? std::string() : text::Cp1252ToUtf8(Text);
+		char *const Text = GetClipboardText();
+		if (Text == nullptr) return {};
+		std::string Its = text::Cp1252ToUtf8(Text);
+		for (volatile char *Letter = Text; *Letter != 0; ++Letter) *Letter = 0; // it may be a password, and the client's copy stays until the next one
+		return Its;
 	}
 	void SetClipboardText(std::string_view Text) override { ::Interaction().CheckClipboardText(text::Utf8ToCp1252(Text)); }
 

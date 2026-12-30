@@ -139,7 +139,7 @@ std::vector<TStamp> WithoutEmpty(std::vector<TStamp> Files, const std::vector<TS
 
 } // namespace
 
-bool IsAlwaysNeeded(std::string_view Id) { return Id == ScreenModule || std::ranges::contains(DialogKinds, Id, &TDialogKind::Module); }
+bool IsAlwaysNeeded(std::string_view Id) { return Id == ScreenModule || Id == StartModule || std::ranges::contains(DialogKinds, Id, &TDialogKind::Module); }
 
 std::string TSetDialogs::Claim(TModContext &Owner, std::string_view Its, int Handler)
 {
@@ -455,6 +455,7 @@ TModulePlan TModuleShelf::Plan() const
 		Result.Notes.insert_or_assign(std::string(Id), TModuleNote{"the client's own runs: the game needs it"});
 	};
 	Keep(ScreenModule);
+	Keep(StartModule);
 	for (const TDialogKind &Kind : DialogKinds) Keep(Kind.Module);
 	for (bool IsDone = false; !std::exchange(IsDone, true);) {
 		std::vector<std::string> Missing;

@@ -1,0 +1,18 @@
+<rml>
+<head>
+	<title>Start screen</title>
+	<link type="text/rcss" href="start.rcss"/>
+</head>
+<body>
+	<div class="client-start">
+		<part name="start"/>
+		<div class="panel">
+			<button id="start-enterGame">Enter Game</button>
+			<button id="start-account">Access Account</button>
+			<button id="start-options">Options</button>
+			<button id="start-info">Info</button>
+			<button id="start-exit">Exit Game</button>
+		</div>
+	</div>
+</body>
+</rml>

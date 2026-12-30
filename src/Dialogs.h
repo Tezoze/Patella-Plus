@@ -1,8 +1,8 @@
 // Dialogs.h: the dialogs of the client.
 //
 // Every creator returns the new modal window (Control.cpp's ProcessEvents).
-// Patella-Plus: a module shows the dialogs (DialogModels.h). The login, the
-// character list and the page of the mods are a TDialog (the frame: caption,
+// Patella-Plus: a module shows the dialogs (DialogModels.h). The page of the
+// mods is a TDialog (the frame: caption,
 // separator, the OK, Cancel and extra buttons, dragging) around a body
 // window that builds the controls and handles its keys and events; a body
 // closes the dialog with SetActionState(0), which makes ProcessEvents delete
@@ -49,8 +49,8 @@ TWindow *CreateQuestionDialog(const char *Caption, const char *Text, TComponent 
 TWindow *CreateLogoutDialog(const char *Caption, const char *Text, TComponent *Receiver);
 TWindow *CreateInfoDialog(void (*OpenURL)(const char *URL));
 TWindow *CreateMoveObjectsDialog();
-TDialog *CreateLoginDialog(void (*OpenURL)(const char *URL));
-TDialog *CreateCharacterListDialog(int Timeout);
+TWindow *CreateLoginDialog(void (*OpenURL)(const char *URL));
+TWindow *CreateCharacterListDialog(int Timeout);
 TWindow *CreateTextDialog(const int *ObjectData, const char *Author, const char *Text);
 TWindow *CreateEditListDialog(int *HouseData, const char *Text);
 TWindow *CreateOutfitDialog(int *Data, const char *Names); // Names: 8.00's (Patella-Plus), else nullptr
@@ -126,61 +126,6 @@ public:
 	TFixedString<100> Caption;
 	TCallback OkCallback;     // Return
 	TCallback CancelCallback; // Escape
-};
-
-// --- Login and character list ------------------------------------------------
-
-// "Enter Game": account number (8.60: name) and password, both shown as stars, and a
-// link to the account creation. Patella-Plus: above them the client version
-// (a drop-down list of the versions whose data files are there; a choice
-// reads them at once) and the server as host:port, each gone when a
-// developer forced it (BuildConfig.h).
-class TLoginDialog final : public TWindow {
-public:
-	TLoginDialog(const TLoginDialog &) = delete;
-	TLoginDialog &operator=(const TLoginDialog &) = delete;
-	TLoginDialog(void (*OpenURL)(const char *URL));
-	~TLoginDialog() override { FocusGroup.reset(); }
-	void KeyPress(int Key) override;
-	void HandleEvent(int Event) override;
-
-	TPasswordEditLine *Account; // Patella-Plus: room for 8.60's name (30), MaxLength 8 for 7.72's and 8.00's number
-	TPasswordEditLine *Password;
-	TLabel *AccountLabel;      // Patella-Plus: "Account number:" or 8.60's "Account name:"
-	TCheckBox *Remember;       // Patella-Plus, not in the original
-	TDropDown *VersionList;    // Patella-Plus, not in the original; nullptr: forced
-	TEditLine *Server;         // Patella-Plus, not in the original: host:port; nullptr: both forced
-	std::vector<int> Versions; // Patella-Plus: VersionList's entries, the versions with their data files
-	std::unique_ptr<TFocusGroup> FocusGroup;
-
-private:
-	bool ShowAccount(); // Patella-Plus: the account row and the saved login of the client's version
-};
-
-// "Select Character": the account's characters and its premium state. With a
-// timeout the selection is confirmed when the timer runs out; every key and
-// click starts it again.
-class TCharacterListDialog final : public TWindow {
-public:
-	TCharacterListDialog(const TCharacterListDialog &) = delete;
-	TCharacterListDialog &operator=(const TCharacterListDialog &) = delete;
-	TCharacterListDialog();
-	~TCharacterListDialog() override
-	{
-		Timer.reset();
-		Timer = nullptr;
-	}
-	bool LeftButtonDown(int x, int y, int Flags) override;
-	bool RightButtonUp(int x, int y, int Flags) override;
-	bool MouseWheel(int x, int y, int Code) override;
-	void KeyPress(int Key) override;
-	void HandleEvent(int Event) override;
-	void PositionChanged() override;
-	virtual void SetTimeout(int seconds);
-
-	TListBox *ListBox;
-	std::unique_ptr<TTimer> Timer; // event 31
-	int Seconds;
 };
 
 // The channel ID of the offer that opens an own private channel, and the premium days of a gratis premium account.

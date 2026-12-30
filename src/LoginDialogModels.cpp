@@ -1,0 +1,288 @@
+// LoginDialogModels.cpp (Patella-Plus, not in the original): what the login window and the character list ask (DialogModels.h). The
+// account, the password and the server that gets them are in neither's values nor answers: a <secret/> of the page takes them
+// straight into LoginSecrets.
+
+#include "DialogModels.h"
+
+#include "BuildConfig.h"
+#include "ClientVersion.h"
+#include "Communication.h"
+#include "Dialogs.h"
+#include "Events.h"
+#include "graphics.h"
+#include "Network.h"
+#include "Objects.h"
+#include "Preferences.h"
+#include "Status.h"
+#include "Talk.h"
+#include "ui/LoginSecrets.h"
+
+#include <charconv>
+#include <cstdint>
+#include <format>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace patella {
+
+ui::TLoginSecrets &LoginSecrets()
+{
+	static ui::TLoginSecrets Secrets;
+	return Secrets;
+}
+
+namespace {
+
+using namespace model;
+
+constexpr bool IsVersionShown = !buildconfig::IsForced(buildconfig::OptionClientVersion);
+constexpr bool IsServerShown = !buildconfig::IsServerForced(buildconfig::ServerAddressOverride, buildconfig::ServerPortOverride);
+constexpr bool IsRememberShown = !buildconfig::IsForced(buildconfig::OptionRememberLogin);
+static_assert(ui::TLoginSecrets::MaxServer == buildconfig::MaxHostName + 6); // host:port
+
+// A message that comes when this window has gone.
+void TellProblem(const std::string &Its)
+{
+	char *const Copy = new char[Its.size() + 1]; // NOLINT(cppcoreguidelines-owning-memory): the message's, whose handler deletes it
+	Copy[Its.copy(Copy, Its.size())] = 0;
+	Interaction().AddMessage(0x01, reinterpret_cast<std::intptr_t>("Enter Game"), reinterpret_cast<std::intptr_t>(Copy));
+}
+
+// The server every login goes to (TNetwork::ApplyServerOverride). Without ":port" the build's port stays; empty, the build's server.
+// Not empty: what is wrong with it.
+std::string ApplyServer(const std::string &Text)
+{
+	std::string Host = Text;
+	int Port = 0;
+	if (const std::size_t Colon = Text.rfind(':'); Colon != std::string::npos) {
+		Host = Text.substr(0, Colon);
+		const char *const Digits = Text.data() + Colon + 1, *const End = Text.data() + Text.size();
+		const auto [Read, Error] = std::from_chars(Digits, End, Port);
+		if (Digits == End || *Digits == '-' || Read != End || Error != std::errc() || !buildconfig::check::IsPort(Port))
+			return "The port after the colon must be a number\nfrom 1 to 65535, as in 127.0.0.1:7171.";
+	}
+	if (!Host.empty() && !buildconfig::check::IsHost(Host.c_str())) return "The server must be a host name or an IP address\nwith its port, as in 127.0.0.1:7171.";
+	if (Host.empty() && Port != 0) return "The server needs its address before the port,\nas in 127.0.0.1:7171.";
+	Preferences().SetServer(Host.c_str(), Port);
+	::Network().InitServerList(); // the build's servers again, then this one over them
+	return {};
+}
+
+// Its data files (data/772, data/800) are read where it is not the current one. With a message where its folder has no Tibia.dat; the
+// current version stays then.
+void SwitchClientVersion(int Version)
+{
+	const int Current = Preferences().GetClientVersion();
+	if (Version == Current) return;
+	Preferences().SetClientVersion(Version);
+	if (!Preferences().SelectGameData() && Version != CLIENT_VERSION_772) {
+		Preferences().SetClientVersion(Current);
+		Preferences().SelectGameData();
+		const auto *const Name = ClientVersionName(Version);
+		if (HasObjectTable(Version)) TellProblem(std::format("The data files of {} are missing.\nPut Tibia.dat, Tibia.spr, Tibia.pic and {}\ninto the folder {}.", Name, buildconfig::ObjectTableFileName, GameDataFolder(Version)));
+		else TellProblem(std::format("The data files of {} are missing.\nPut Tibia.dat, Tibia.spr and Tibia.pic of {} into\nthe folder {}.", Name, Name, GameDataFolder(Version)));
+		return;
+	}
+	try {
+		ObjectTypes().Load(buildconfig::DataFileName, Version);
+	} catch (...) {
+		throw TProgramError{PROGRAM_ERROR::OBJECTS_FILE};
+	}
+	Graphics().ReloadFiles();
+	Preferences().SavePreferences(Talk());
+}
+
+// "Enter Game".
+class TLoginModel final : public TDialogModel {
+public:
+	explicit TLoginModel(void (*ItsOpenURL)(const char *URL)) : TDialogModel("login"), OpenURL(ItsOpenURL)
+	{
+		for (const int Known : ClientVersions)
+			if (Preferences().HasGameData(Known) || Known == Preferences().GetClientVersion()) Versions.push_back(Known);
+		const settings::TServerValues &Its = Preferences().GetServerValues();
+		if constexpr (IsServerShown) LoginSecrets().FillServer(Its.Port != 0 && !Its.Address.empty() ? std::format("{}:{}", Its.Address, Its.Port) : std::string(Its.Address));
+		FillAccount();
+		Focus = !LoginSecrets().Account().empty() ? "password" : IsServerShown && LoginSecrets().Server().empty() ? "server"
+																												  : "account";
+		Open = this;
+	}
+	~TLoginModel() override
+	{
+		if (Open != this) return;
+		LoginSecrets().End();
+		Open = nullptr;
+	}
+
+	// What a developer has forced is missing.
+	TJson Values() override
+	{
+		TTable Its{{"title", Text("Enter Game")}, {"asksForName", Flag(HasNames)}, {"focus", Text(Focus)}};
+		if constexpr (IsVersionShown) {
+			TList Names;
+			for (std::size_t Index = 0; Index < Versions.size(); ++Index) {
+				Names.push_back(Text(ClientVersionName(Versions[Index])));
+				if (Versions[Index] == Preferences().GetClientVersion()) Its.insert_or_assign("version", Number(static_cast<double>(Index) + 1));
+			}
+			Its.insert_or_assign("versions", TJson{std::move(Names)});
+		}
+		if constexpr (IsServerShown) Its.insert_or_assign("asksForServer", Flag(true));
+		if constexpr (IsRememberShown) Its.insert_or_assign("remembers", Flag(Preferences().GetRememberLogin()));
+		return {std::move(Its)};
+	}
+
+	// "account": the page for a new one. "version": the client's at once.
+	std::string Answer(std::string_view Button, const TJson &Its) override
+	{
+		if (Button == "account") {
+			OpenURL(buildconfig::LinkSignup);
+			return {};
+		}
+		if (Button == "version") {
+			if constexpr (IsVersionShown) {
+				const int Index = NumberOf(Its, "version", 0);
+				if (Index >= 1 && std::cmp_less_equal(Index, Versions.size())) Later([this, To = Versions[static_cast<std::size_t>(Index) - 1]] {
+					if (Open == this) Switch(To);
+				});
+			}
+			return {};
+		}
+		if (Button == "ok") {
+			if constexpr (IsRememberShown)
+				if (!HasFlag(Its, "remembers")) return NoValues;
+			LogIn(Its);
+		}
+		LoginSecrets().End();
+		Close();
+		return {};
+	}
+
+private:
+	static inline const TLoginModel *Open = nullptr;
+	void (*OpenURL)(const char *URL);
+	std::vector<int> Versions; // those with their data files
+	const char *Focus = "account";
+	bool HasNames = false; // 8.60: the account is a name
+
+	// The account of the client's version, with the login that is saved for it.
+	void FillAccount()
+	{
+		const TPreferences &Saved = Preferences();
+		HasNames = HasAccountNames(Saved.GetClientVersion());
+		LoginSecrets().Begin(HasNames);
+		if (!Saved.GetRememberLogin()) return;
+		if (HasNames && Saved.GetLoginAccountName()[0] != 0) LoginSecrets().Fill(Saved.GetLoginAccountName(), Saved.GetLoginNamePassword());
+		if (!HasNames && Saved.GetLoginAccount() > 0) {
+			std::string Number = std::format("{}", Saved.GetLoginAccount());
+			LoginSecrets().Fill(Number, Saved.GetLoginPassword());
+			ui::Wipe(Number);
+		}
+	}
+
+	// What was typed stays where the kind of account is the same.
+	void Switch(int To)
+	{
+		SwitchClientVersion(To);
+		if (HasAccountNames(Preferences().GetClientVersion()) != HasNames) {
+			FillAccount();
+			Focus = LoginSecrets().Account().empty() ? "account" : "password";
+		}
+		++Version;
+	}
+
+	// It saves the login, or forgets a saved one. A bad server shows why, and nothing is sent.
+	static void LogIn(const TJson &Its)
+	{
+		if constexpr (IsServerShown) {
+			if (const std::string Wrong = ApplyServer(LoginSecrets().Server()); !Wrong.empty()) return TellProblem(Wrong);
+		}
+		TPreferences &Saved = Preferences();
+		bool Remembers = Saved.GetRememberLogin(); // forced: the developer's value
+		if constexpr (IsRememberShown) Remembers = FlagOf(Its, "remembers");
+		const bool Stores = Remembers || Saved.GetRememberLogin();
+		const std::string &Account = LoginSecrets().Account(), &Password = LoginSecrets().Password();
+		if (HasAccountNames(Saved.GetClientVersion())) { // as typed (Tibia.exe 8.60 FUN_00485fb0)
+			Session().SetAccountName(Account.c_str(), Password.c_str());
+			if (Stores) Saved.SetLoginName(Remembers, Account.c_str(), Password.c_str());
+		} else {
+			int Number = 0; // the field takes digits only
+			(void)std::from_chars(Account.data(), Account.data() + Account.size(), Number);
+			Session().SetAccount(Number, Password.c_str());
+			if (Stores) Saved.SetLogin(Remembers, Number, Password.c_str());
+		}
+		Saved.SavePreferences(Talk()); // also the server and the version
+		Interaction().AddMessage(MESSAGE_CONNECT_LOGIN_SERVER, 0, 0);
+		Interaction().AddMessage(MESSAGE_CONNECTING_LOGIN_DIALOG, 0, 0);
+	}
+};
+
+// "Select Character". It closes when nothing was pressed for a time.
+class TCharactersModel final : public TDialogModel {
+public:
+	explicit TCharactersModel(int Tenths) : TDialogModel("characters"), Time(Tenths) { Pressed(); }
+
+	TJson Values() override
+	{
+		TList Characters;
+		const int Count = Session().GetAccountCharacters();
+		for (int Index = 0; Index < Count; ++Index) Characters.push_back({TTable{{"name", Text(Session().GetCharacterName(Index))}, {"world", Text(Session().GetCharacterWorld(Index))}}});
+		const bool HasPlayed = Session().GetConnectionState() == CONNECTION_IN_GAME && Session().GetActiveCharacter() < Count;
+		TTable Status;
+		AddParts(Status, StatusText().c_str(), 200, 28);
+		return {TTable{{"title", Text("Select Character")}, {"characters", {std::move(Characters)}}, {"selected", Number(HasPlayed ? Session().GetActiveCharacter() + 1 : 1)}, {"status", {std::move(Status)}}}};
+	}
+
+	// It logs out of a running game first.
+	std::string Answer(std::string_view Button, const TJson &Its) override
+	{
+		const int Index = NumberOf(Its, "character", 0);
+		if (Button == "ok" && Index >= 1 && Index <= Session().GetAccountCharacters()) {
+			Session().SetActiveCharacter(Index - 1);
+			if (Session().GetConnectionState() == CONNECTION_IN_GAME || Session().GetConnectionState() == CONNECTION_GAME_LOGIN_ANSWERED) {
+				// Not while drawing: a server that closes at once would end the game before the client knows that it comes back.
+				Later([] {
+					Interaction().AddMessage(MESSAGE_RECONNECT, 0, 0);
+					Communication().SendLogout();
+				});
+			} else {
+				Interaction().AddMessage(MESSAGE_CONNECT_GAME_SERVER, 0, 0);
+				Interaction().AddMessage(MESSAGE_CONNECTING_GAME_DIALOG, 0, 0);
+			}
+		}
+		Close();
+		return {};
+	}
+	void Tick() override
+	{
+		if (Timer != nullptr && Timer->IsExpired()) Close();
+	}
+	void Pressed() override
+	{
+		if (Time > 0) Timer = std::make_unique<TTimer>(Time, TCallback(nullptr, 0));
+	}
+
+private:
+	int Time;
+	std::unique_ptr<TTimer> Timer;
+
+	static std::string StatusText()
+	{
+		const TRGBColor Color = SkinProperties().Dialog.TextFont.Color;
+		const std::string Plain = std::format("<font=4><red={}><green={}><blue={}>", Color.R, Color.G, Color.B), Front = Plain + "Account Status:\n";
+		const int Days = Session().GetPremiumDays();
+		if (Days == 0) return Front + "Free Account";
+		if (Days == PREMIUM_DAYS_GRATIS) return Front + "Gratis Premium Account\n";
+		const std::string Left = std::format("{} day{} left", Days, Days < 2 ? "" : "s");
+		return Days < 14 ? std::format("{}Premium Account (<red=248><green=96><blue=96>{}{})", Front, Left, Plain.substr(Plain.find("<red"))) : std::format("{}Premium Account ({})", Front, Left);
+	}
+};
+
+} // namespace
+
+TDialogModelOwner LoginModel(void (*OpenURL)(const char *URL)) { return std::make_unique<TLoginModel>(OpenURL); }
+
+TDialogModelOwner CharactersModel(int Timeout) { return std::make_unique<TCharactersModel>(Timeout); }
+
+} // namespace patella

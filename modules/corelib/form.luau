@@ -90,6 +90,7 @@ end
 function Form.field(self: Form, options: Place & { name: string?, text: string?, most: number?, isLong: boolean?, isReadOnly: boolean? }): Field
 	local element = ui.load(if options.isLong then "area.rml" else "field.rml", { parent = self.parent })
 	put(element, options.x, options.y, options.width, options.height or 20)
+	element:setClass("low", options.height == 16)
 	if options.most then
 		element:setAttribute("maxlength", options.most)
 	end
@@ -134,6 +135,71 @@ function Form.field(self: Form, options: Place & { name: string?, text: string?,
 		self.controls[options.name] = field :: any
 	end
 	return field
+end
+
+-- For what no module may know: the player types it, and the client has it. What is typed is in no event and no value.
+function Form.secret(self: Form, options: Place & { secret: string }): { element: Element, focus: () -> () }
+	local element = ui.create("secret", self.parent)
+	element:setClass("corelib-field", true)
+	element:setAttribute("name", options.secret)
+	put(element, options.x, options.y, options.width, options.height or 20)
+	return {
+		element = element,
+		focus = function()
+			element:focus()
+		end,
+	}
+end
+
+-- One line with the chosen text; a click shows all of them below it.
+function Form.dropdown(self: Form, options: Place & { name: string, choices: { string }, chosen: number }): { set: (index: number) -> (), get: () -> number }
+	local height = options.height or 16
+	local element = make(self.parent, "corelib-dropdown", options, height)
+	element:setAttribute("id", options.name)
+	local text = make(element, "text", { x = 3, y = 1, width = options.width - 18 }, LINE)
+	for row = 0, 3 do
+		make(element, "arrow", { x = options.width - 11 + row, y = (height - 4) // 2 + row, width = 7 - 2 * row }, 1)
+	end
+	local now = 0
+	local list: Element? = nil
+	local function set(index: number)
+		now = index
+		text.text = options.choices[index] or ""
+	end
+	local function close()
+		if list then
+			list:remove()
+			list = nil
+		end
+	end
+	element:on("click", function()
+		-- Below the list is what takes a click beside it.
+		local cover = make(self.parent, "corelib-dropdown-cover", { x = -1000, y = -1000, width = 3000 }, 3000)
+		list = cover
+		cover:on("click", close)
+		local rows = make(cover, "corelib-dropdown-list", { x = options.x + 1000, y = options.y + height - 1 + 1000, width = options.width }, #options.choices * 16 + 2)
+		for index, choice in options.choices do
+			local row = make(rows, "row", { x = 1, y = (index - 1) * 16 + 1, width = options.width - 2 }, 16)
+			row:setClass("chosen", index == now)
+			row.text = choice
+			row:on("click", function()
+				close()
+				if index ~= now then
+					set(index)
+					told(self, options.name)
+				end
+			end)
+		end
+	end)
+	set(options.chosen)
+	local its = {
+		get = function()
+			return now
+		end,
+		set = set,
+	}
+	self.controls[options.name] = its
+	return its
 end
 
 local function box(form: Form, options: Place & { text: string, tooltip: string? }, isOn: boolean, onPress: () -> ()): Box

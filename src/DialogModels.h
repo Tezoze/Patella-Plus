@@ -23,6 +23,10 @@ struct TTalkLine;
 
 namespace patella {
 
+namespace ui {
+class TLoginSecrets; // ui/LoginSecrets.h
+}
+
 class TDialogModel {
 public:
 	explicit TDialogModel(std::string_view ItsKind) : Kind(ItsKind) {}
@@ -35,6 +39,7 @@ public:
 	virtual std::string Answer(std::string_view Button, const mods::TJson &Its) = 0;
 	virtual void Note([[maybe_unused]] const mods::TJson &Its) {} // what is chosen so far
 	virtual void Tick() {}                                        // with each picture
+	virtual void Pressed() {}                                     // each key and click of the player, before what it does
 	virtual void Cancel();                                        // Escape, where no module shows it
 
 	const std::string Kind; // of mods::DialogKinds
@@ -74,6 +79,10 @@ using TDialogModelOwner = std::unique_ptr<TDialogModel>;
 [[nodiscard]] TDialogModelOwner HelpModel(void (*OpenURL)(const char *URL));
 [[nodiscard]] TDialogModelOwner HintsModel();
 [[nodiscard]] TDialogModelOwner TutorialHintModel(int Hint);
+// LoginDialogModels.cpp's.
+[[nodiscard]] TDialogModelOwner LoginModel(void (*OpenURL)(const char *URL));
+[[nodiscard]] TDialogModelOwner CharactersModel(int Timeout); // tenths of a second, 0: none
+[[nodiscard]] ui::TLoginSecrets &LoginSecrets();              // the one login window's
 // TextDialogModels.cpp's.
 [[nodiscard]] TDialogModelOwner LetterModel(const int *ObjectData, const char *Author, const char *Text); // CreateTextDialog's three numbers
 [[nodiscard]] TDialogModelOwner EditListModel(int Type, std::uint32_t Identifier, const char *Text);

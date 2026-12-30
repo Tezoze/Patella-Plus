@@ -1,5 +1,4 @@
-// MainWindow.cpp: the main game window (TMainWindow) and the start window shown
-// before the game (TStartWindow); see MainWindow.h.
+// MainWindow.cpp: the main game window (TMainWindow); see MainWindow.h.
 //
 // In the game the window has one child, the modules' screen
 // (ScreenWindow.h, Patella-Plus), which says where the map, the console, the
@@ -46,7 +45,6 @@ namespace {
 // The texts of the user interface that this file shows. The numbers are their places in the original's table of
 // texts, a header every file included.
 const char *TextNoBugReportRight = "You are not authorised to send bug reports."; // 124
-const char *TextAccountURL = patella::buildconfig::LinkAccount;                   // 143
 
 // The step of a walking key of TMainWindow::KeyPress into dx and dy: the arrow keys, and the keypad's diagonal keys
 // (which walk with Diagonal set); false for every other key, a walking key with a modifier included. The original's
@@ -145,7 +143,7 @@ void patella::TGUI::ExitMainWindow()
 	ModalWindow = nullptr;
 }
 
-// Out of the game an error while drawing the start window becomes
+// Out of the game an error while drawing the start screen becomes
 // PROGRAM_ERROR 12 (the code is shared with the surface errors of
 // Control.cpp, Player.cpp and Surface.cpp).
 void TMainWindow::Draw(int Surface, int x, int y)
@@ -153,7 +151,6 @@ void TMainWindow::Draw(int Surface, int x, int y)
 	if (!InGame) {
 		try {
 			TWindow::Draw(Surface, x, y);
-			patella::DrawOutside(); // Patella-Plus
 		} catch (...) {
 			throw TProgramError{PROGRAM_ERROR::SURFACE};
 		}
@@ -168,9 +165,8 @@ void TMainWindow::SetSize(int Width, int Height)
 	TWindow::SetSize(Width, Height);
 	Interaction().SetWindowSize(Width, Height);
 	patella::NoteMainSize(Width, Height);
-	TWindow *Child = InGame ? static_cast<TWindow *>(Screen) : StartWindow;
-	Child->SetSize(Width, Height);
-	Child->SetPosition(0, 0);
+	FirstChild->SetSize(Width, Height); // the screen, or that of the start
+	FirstChild->SetPosition(0, 0);
 	Arrange();
 }
 
@@ -190,6 +186,9 @@ int HeldKeyOf(int Key)
 // is released (WalkHeldKey).
 void TMainWindow::KeyPress(int Key)
 {
+	// Patella-Plus: the way to the login window also where the start screen's module has no button that works.
+	if (Session().GetConnectionState() == CONNECTION_OFFLINE && !IsOfGame() && Key == KEY_RETURN && !GUI().IsKeyRepeat())
+		Interaction().AddMessage(MESSAGE_LOGIN_DIALOG, 0, 0);
 	if (Session().GetConnectionState() != CONNECTION_IN_GAME)
 		return;
 	const int Held = HeldKeyOf(Key);
@@ -463,7 +462,7 @@ void TMainWindow::EndChats()
 	if (Ended != nullptr) Ended->End();
 }
 
-// Rebuilds the window for the game (InGame) or for the start window. The
+// Rebuilds the window for the game (InGame) or for the start screen. The
 // open sub-windows are stored in the preferences first and read back when
 // the game starts: the side-bar windows 1-5 (missing ones are added at the
 // top: 3, 4, the inventory and 5) and the skill, battle and VIP windows (not
@@ -482,7 +481,6 @@ void TMainWindow::ChangeMode(bool InGame)
 		DeleteChild(FirstChild);
 	MapFrame = nullptr;
 	Screen = nullptr;
-	StartWindow = nullptr;
 	this->InGame = InGame;
 	if (InGame) {
 		Screen = patella::MakeScreenWindow();
@@ -529,9 +527,7 @@ void TMainWindow::ChangeMode(bool InGame)
 		for (const TFallbackKey &Its : FallbackKeys)
 			GUI().AddHotkey(Its.Key, TCallback(this, Its.Event));
 	} else {
-		StartWindow = new TStartWindow;
-		InsertChild(StartWindow);
-		patella::BeginOutside(); // Patella-Plus
+		InsertChild(patella::MakeOutsideWindow());
 		for (const TFallbackKey &Its : FallbackKeys)
 			GUI().RemoveHotkey(Its.Key);
 	}
@@ -601,76 +597,6 @@ void TMainWindow::OpenContentWindow(int Identifier) const
 void TMainWindow::CloseContentWindow(int Identifier) const
 {
 	patella::ClosePart(Identifier);
-}
-
-// --- TStartWindow ----------------------------------------------------------
-
-// The buttons sit on a plain window that the frame (skins 0x34-0x3c)
-// surrounds.
-TStartWindow::TStartWindow()
-{
-	TWindow *Panel = new TWindow;
-	Panel->SetSize(SkinProperties().StartWindow.PanelWidth, SkinProperties().StartWindow.PanelHeight);
-	TComponent *Button = new TTextButton(0, 0, "Enter Game", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_ENTER_GAME), nullptr);
-	Panel->InsertChild(Button);
-	Panel->SetChildPosition(Button, SkinProperties().StartWindow.EnterGameButton.x, SkinProperties().StartWindow.EnterGameButton.y);
-	Button = new TTextButton(0, 0, "Options", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_START_OPTIONS), nullptr);
-	Panel->InsertChild(Button);
-	Panel->SetChildPosition(Button, SkinProperties().StartWindow.OptionsButton.x, SkinProperties().StartWindow.OptionsButton.y);
-	Button = new TTextButton(0, 0, "Info", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_INFO), nullptr);
-	Panel->InsertChild(Button);
-	Panel->SetChildPosition(Button, SkinProperties().StartWindow.InfoButton.x, SkinProperties().StartWindow.InfoButton.y);
-	Button = new TTextButton(0, 0, "Exit Game", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_EXIT_PROGRAM), nullptr);
-	Panel->InsertChild(Button);
-	Panel->SetChildPosition(Button, SkinProperties().StartWindow.ExitGameButton.x, SkinProperties().StartWindow.ExitGameButton.y);
-	Button = new TTextButton(0, 0, "Access Account", SKIN_LARGE_BUTTON_UP, SKIN_LARGE_BUTTON_DOWN, TCallback(this, EVENT_ACCOUNT_URL), nullptr);
-	Panel->InsertChild(Button);
-	Panel->SetChildPosition(Button, SkinProperties().StartWindow.AccessAccountButton.x, SkinProperties().StartWindow.AccessAccountButton.y);
-	Frame = new TBorder(Panel, SKIN_PANEL_CORNER_TOPLEFT, SKIN_PANEL_EDGE_TOP, SKIN_PANEL_CORNER_TOPRIGHT, SKIN_PANEL_EDGE_LEFT, SKIN_PANEL_EDGE_RIGHT, SKIN_PANEL_CORNER_BOTTOMLEFT, SKIN_PANEL_EDGE_BOTTOM, SKIN_PANEL_CORNER_BOTTOMRIGHT, SKIN_PANEL_BACKGROUND, SkinProperties().StartWindowBorder);
-	InsertChild(Frame);
-	Frame->FitToWindow();
-}
-
-// Picture 1, the start screen, goes to the 640x480 surface 2 and is
-// stretched over the window.
-void TStartWindow::Draw(int Surface, int x, int y)
-{
-	Graphics().DrawPicture(2, 0, 0, 1);
-	GraphicsEngine().GetSurface()->StretchBlitRect(Surface, TRect(x, y, Width, Height), 2, TRect(0, 0, 640, 480));
-	TWindow::Draw(Surface, x, y);
-}
-
-void TStartWindow::SetSize(int Width, int Height)
-{
-	TWindow::SetSize(Width, Height);
-	SetChildPosition(Frame, SkinProperties().StartWindow.FramePosition.x, SkinProperties().StartWindow.FramePosition.y);
-}
-
-// The buttons work only while there is no connection.
-void TStartWindow::HandleEvent(int Event)
-{
-	const patella::TGUI &GUI = ::GUI();
-	if (Session().GetConnectionState() != CONNECTION_OFFLINE)
-		return;
-	switch (Event) {
-	case EVENT_ENTER_GAME:
-		Interaction().AddMessage(MESSAGE_LOGIN_DIALOG, 0, 0);
-		break;
-	case EVENT_INFO:
-		Interaction().AddMessage(MESSAGE_INFO_DIALOG, 0, 0);
-		break;
-	case EVENT_START_OPTIONS:
-		Interaction().AddMessage(MESSAGE_OPTIONS_DIALOG, 0, 0);
-		break;
-	case EVENT_EXIT_PROGRAM:
-		GUI.ExitProgramCallback();
-		break;
-	case EVENT_ACCOUNT_URL:
-		GUI.OpenURLCallback(TextAccountURL);
-		break;
-	default:
-		break;
-	}
 }
 
 // --- The main window -------------------------------------------------------

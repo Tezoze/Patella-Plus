@@ -31,6 +31,7 @@ inline constexpr const char *FeatureWords = "soul stamina itemHotkeys quests npc
 // options that they show and set.
 inline constexpr const char *CommandWords = "logout askLogout characterList options quests fullscreen bugReport help helpMode tutorChannel report ruleViolation reportOffence "
 											"channels ignoreList hotkeyOptions";
+inline constexpr const char *StartWords = "enterGame account options info exit"; // the buttons of the start screen
 inline constexpr const char *ToggleWords = "skills battle vip";
 inline constexpr const char *OptionWords = "experienceBar levelBar magicLevelBar staminaBar fistBar clubBar swordBar axeBar distanceBar shieldingBar fishingBar floatingWindows wasdWalking";
 
@@ -251,6 +252,7 @@ struct TDialogKind {
 inline constexpr TDialogKind DialogKinds[] = {
 	{"add-vip", "client_texts"},
 	{"bug-report", "client_texts"},
+	{"characters", "client_login"},
 	{"connecting", "client_dialogs"},
 	{"death", "client_dialogs"},
 	{"edit-list", "client_texts"},
@@ -264,6 +266,7 @@ inline constexpr TDialogKind DialogKinds[] = {
 	{"ignore-list", "client_texts"},
 	{"info", "client_dialogs"},
 	{"invite", "client_texts"},
+	{"login", "client_login"},
 	{"logout", "client_dialogs"},
 	{"mark", "client_texts"},
 	{"menu", "client_menus"},
@@ -335,6 +338,7 @@ public:
 	virtual double Milliseconds() = 0;
 	// For the client's own modules.
 	virtual std::string Command(std::string_view Name) = 0; // of CommandWords; answers as an action
+	virtual std::string Start(std::string_view Name) = 0;   // of StartWords; answers as an action. Nothing happens while there is a connection
 	virtual bool RunOwnKey(int Code) = 0;                   // of the three keys of KeyTaken: does what the client's own does; false: it is none
 	virtual bool Option(std::string_view Name) = 0;         // of OptionWords
 	virtual bool IsOptionForced(std::string_view Name) = 0; // by who built the client: SetOption does nothing

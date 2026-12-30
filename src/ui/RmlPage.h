@@ -121,6 +121,7 @@ public:
 	virtual void Loaded(Rml::ElementDocument *) {}
 	// A <part> or <map> is drawn; one in a mod's page is nothing.
 	virtual void DrawPart(TPartElement &) {}
+	virtual ISecrets *GetSecrets() { return nullptr; } // for a <secret/>: only the modules' screen has them
 	void Hear(std::string_view Message, bool IsAssertion);
 	void SetCursor(const std::string &Its) { CursorName = Its; }
 	void Join(Rml::String &Joined, const Rml::String &From, const Rml::String &Path);

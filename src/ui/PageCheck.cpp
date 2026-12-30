@@ -98,6 +98,7 @@ public:
 		};
 		if (Tag == "link" && Rml::StringUtilities::ToLower(Text("type")) == "text/template") Report("<link type=\"text/template\"> isn't allowed in a page");
 		if (Tag == "input" && Rml::StringUtilities::ToLower(Text("type")) == "password") Report("<input type=\"password\">: a page has no password fields");
+		if (Tag == "secret" && !Check.IsScreen) Report("<secret>: only the client's own modules have such a field, and it gives them nothing of what is typed");
 		if (const std::string Source = Text("src"); !Source.empty()) {
 			if (const std::string Problem = Check.Picture(Source); !Problem.empty()) Report(Problem);
 		}

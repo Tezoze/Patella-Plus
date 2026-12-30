@@ -6,6 +6,7 @@
 #include "ClientVersion.h"
 #include "Communication.h"
 #include "Creatures.h"
+#include "DialogModels.h"
 #include "Help.h"
 #include "ItemSlots.h"
 #include "MainWindow.h"
@@ -17,6 +18,7 @@
 #include "Talk.h"
 #include "types/Cp1252.h"
 #include "mods/ClientScreen.h"
+#include "ui/LoginSecrets.h"
 
 #include <algorithm>
 #include <array>
@@ -84,6 +86,7 @@ void TScreenWindow::SetScreen(ui::IScreen *Its)
 	if (Screen != nullptr) {
 		if (std::string Text = Screen->IdleText(); !Text.empty()) KeptLine = std::move(Text);
 		Screen->SetParts(NoParts());
+		Screen->SetSecrets(nullptr);
 	}
 	Screen = Its;
 	Areas.clear();
@@ -94,6 +97,7 @@ void TScreenWindow::SetScreen(ui::IScreen *Its)
 	if (Screen == nullptr) return;
 	Page.emplace(*Screen, ToUtf8);
 	Screen->SetParts(*this);
+	Screen->SetSecrets(&LoginSecrets());
 	Screen->SetState("client-outside", !IsInside);
 }
 
@@ -157,7 +161,7 @@ void TScreenWindow::Draw(std::string_view Name, ui::TArea Area, platform::TEdgeR
 		Part->Its->Draw(SCREEN_SURFACE, Area.x, Area.y);
 		// It draws every pixel of its own, as in the original, which cleared nothing below it.
 		const bool IsWhole = Clip.left <= Area.x && Clip.top <= Area.y && Clip.right >= Area.x + Its.Width && Clip.bottom >= Area.y + Its.Height;
-		if (IsWhole && Name == "map") Part->Covered = {Area.x, Area.y, Its.Width, Its.Height};
+		if (IsWhole && (Name == "map" || Name == "start")) Part->Covered = {Area.x, Area.y, Its.Width, Its.Height};
 	} catch (...) {
 		KeepException();
 	}
@@ -298,15 +302,6 @@ void TScreenWindow::LeaveFront()
 void TScreenWindow::EndFront()
 {
 	if (Screen != nullptr) (void)Screen->SetFront(0);
-}
-
-void TScreenWindow::DrawFront(int x, int y)
-{
-	ThrowKept();
-	if (!HasFront()) return;
-	Page->NoteMouse();
-	Screen->Draw(PagePainter(), x, y, {x, y, x + Width, y + Height});
-	ThrowKept();
 }
 
 // ---- The console's line ----

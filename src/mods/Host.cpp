@@ -2777,10 +2777,16 @@ std::optional<TModuleFault> THost::TryModules(const TModulePlan &Plan)
 		Owner.clear();
 		if (std::optional<TModuleFault> Its = LayOut()) return Abandoned ? std::nullopt : std::move(Its);
 		if (Abandoned) return std::nullopt;
-		// Without a map nobody can play. The module that makes the screen has it from the start, also while there is no game.
-		const auto Other = Plan.Replaced.find(ScreenModule);
-		Owner = Other == Plan.Replaced.end() ? std::string(ScreenModule) : Other->second;
-		if (Plan.Find(Owner) != nullptr && !NewSet->Screen->HasMap()) return Failure("the screen has no <map/>");
+		// Without a map nobody can play, and without the start screen nobody gets there. The modules that make them have them from the
+		// start, also while the other one is shown.
+		constexpr struct {
+			std::string_view Module, Part, Problem;
+		} Needed[] = {{ScreenModule, "map", "the screen has no <map/>"}, {StartModule, "start", "the start screen has no <part name=\"start\"/>"}};
+		for (const auto &One : Needed) {
+			const auto Other = Plan.Replaced.find(One.Module);
+			Owner = Other == Plan.Replaced.end() ? std::string(One.Module) : Other->second;
+			if (Plan.Find(Owner) != nullptr && !NewSet->Screen->HasPart(One.Part)) return Failure(std::string(One.Problem));
+		}
 		if (const std::string Kind = UnclaimedDialog(Plan, Owner); !Kind.empty()) return Failure(std::format("shows no dialog \"{}\"", Kind));
 		return std::nullopt;
 	} catch (const std::bad_alloc &) {

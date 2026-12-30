@@ -180,6 +180,7 @@ public:
 	}
 	bool LeftButtonDown(int x, int y, int Flags) override
 	{
+		Model->Pressed();
 		if (TScreenWindow *const Page = FrontPage(); Page != nullptr && !IsMenu()) Page->FrontButtonDown(x + OffsetX, y + OffsetY, Flags);
 		return true;
 	}
@@ -196,12 +197,14 @@ public:
 	}
 	bool RightButtonUp(int x, int y, int Flags) override
 	{
+		Model->Pressed();
 		if (IsMenu()) Model->Cancel();
 		else if (TScreenWindow *const Page = FrontPage()) (void)Page->FrontRightButtonUp(x + OffsetX, y + OffsetY, Flags);
 		return true;
 	}
 	bool MouseWheel(int x, int y, int Direction) override
 	{
+		Model->Pressed();
 		if (TScreenWindow *const Page = FrontPage()) Page->FrontMouseWheel(x + OffsetX, y + OffsetY, Direction);
 		return true;
 	}
@@ -213,6 +216,7 @@ public:
 	void KeyPress(int Key) override
 	{
 		if (IsAnswered()) return;
+		Model->Pressed();
 		TScreenWindow *const Page = FrontPage();
 		const bool IsEscape = (Key & KEY_CODE_MASK) == KEY_ESCAPE && !GUI().IsKeyRepeat();
 		if (IsEscape && (Page == nullptr || IsMenu() || std::exchange(HadEscape, true))) Model->Cancel();

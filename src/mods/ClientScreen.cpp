@@ -377,6 +377,16 @@ private:
 	}
 };
 
+// Picture 1 goes to the 640x480 surface 2 and is stretched over the start screen's part.
+class TStartPicture final : public TWindow {
+public:
+	void Draw(int Surface, int x, int y) override
+	{
+		Graphics().DrawPicture(2, 0, 0, 1);
+		GraphicsEngine().GetSurface()->StretchBlitRect(Surface, TRect(x, y, Width, Height), 2, TRect(0, 0, 640, 480));
+	}
+};
+
 TClientScreen &Screen()
 {
 	static TClientScreen TheScreen;
@@ -397,7 +407,7 @@ TScreenWindow *MakeScreenWindow()
 
 void ShowScreen()
 {
-	if (Screen().Window != nullptr) Screen().Window->Show();
+	if (TScreenWindow *const Its = DialogPage()) Its->Show();
 }
 
 // From the top to the bottom, the four at the top first. Not the bags; nor the mods' windows, which their mods open.
@@ -428,27 +438,20 @@ void NoteMainSize(int Width, int Height)
 	if (Events.empty() || Events.back().Kind != TPartEvent::TKind::Resized) Screen().Note(TPartEvent::TKind::Resized, {}, 0);
 	Events.back().Width = Width;
 	Events.back().Height = Height;
-	if (Screen().Outside != nullptr) Screen().Outside->SetSize(Width, Height);
 }
 
-void BeginOutside()
+TScreenWindow *MakeOutsideWindow()
 {
-	EndOutside();
-	Screen().Outside = new TScreenWindow(ToUtf8, ToClient, false);
-	Screen().Outside->SetScreen(Screen().Screen);
+	auto *Window = new TScreenWindow(ToUtf8, ToClient, false);
+	Screen().Outside = Window;
+	Window->AddPart("start", new TStartPicture, 1, 1);
+	Window->SetScreen(Screen().Screen);
+	return Window;
 }
 
 void EndOutside()
 {
-	TScreenWindow *const Window = std::exchange(Screen().Outside, nullptr);
-	if (Window == nullptr) return;
-	Window->SetScreen(nullptr);
-	DeleteComponent(Window);
-}
-
-void DrawOutside()
-{
-	if (Screen().Outside != nullptr) Screen().Outside->DrawFront(0, 0);
+	if (TScreenWindow *const Window = std::exchange(Screen().Outside, nullptr)) Window->SetScreen(nullptr);
 }
 
 TScreenWindow *DialogPage() { return Screen().Window != nullptr ? Screen().Window : Screen().Outside; }

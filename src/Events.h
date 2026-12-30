@@ -161,12 +161,6 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_DEVICE_GPU = 801,
 	EVENT_DEVICE_CPU = 802,
 	EVENT_REPORT_OFFENCE = 803, // Patella-Plus: 8.60's Ctrl+J (Tibia.exe 8.60 FUN_004d4ea0, event 0x323)
-	// TStartWindow.
-	EVENT_ENTER_GAME = 501,
-	EVENT_INFO = 502,
-	EVENT_START_OPTIONS = 503,
-	EVENT_ACCOUNT_URL = 508,
-
 	// TOptionsDialog and TGraphicsOptionsDialog.
 	EVENT_OPTIONS_NETWORK = 400,
 	EVENT_OPTIONS_GRAPHICS = 401,

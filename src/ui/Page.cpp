@@ -9,6 +9,7 @@
 #include "ui/MinimapElement.h"
 #include "ui/PageCheck.h"
 #include "ui/RmlPage.h"
+#include "ui/SecretElement.h"
 #include "ui/Skin.h"
 #include "ui/Sprites.h"
 
@@ -159,6 +160,7 @@ struct TShared {
 	TThingInstancer Things;
 	TMinimapInstancer Minimaps;
 	TChatInstancer Chats;
+	TSecretInstancer SecretFields;
 	TLoadPlugin Plugin;
 	std::unique_ptr<TSkinInstancer> Skins;                                          // made when RmlUi runs
 	Rml::SharedPtr<Rml::StyleSheetContainer> FirstRules, OverlayRules, ScreenRules; // BaseStyle.h's
@@ -226,7 +228,7 @@ void TLoadPlugin::OnDocumentLoad(Rml::ElementDocument *Document)
 
 TShared::TShared(IPictures &From) : Pictures(From),
 									Drawing([](const std::string &Path, TPixels &Out) { return Asking() != nullptr && Asking()->ReadPicture(Path, Out); }),
-									Fonts(From, Drawing), Sprites(From, Drawing, Fonts), Things(Sprites), Minimaps(From, Drawing), Chats(From, Drawing, Fonts)
+									Fonts(From, Drawing), Sprites(From, Drawing, Fonts), Things(Sprites), Minimaps(From, Drawing), Chats(From, Drawing, Fonts), SecretFields(From, Drawing, Fonts)
 {
 }
 
@@ -855,7 +857,7 @@ Rml::Element *TRmlPage::TextField() const
 {
 	Rml::Element *Its = Context != nullptr ? Context->GetFocusElement() : nullptr;
 	if (Its == nullptr || Its->HasAttribute("disabled") || !IsInFront(Its)) return nullptr;
-	if (Its->GetTagName() == "textarea") return Its;
+	if (Its->GetTagName() == "textarea" || IsSecret(*Its)) return Its;
 	return Its->GetTagName() == "input" && Its->IsClassSet("text") ? Its : nullptr;
 }
 
@@ -1010,7 +1012,9 @@ std::string TRmlPage::TooltipAt(int x, int y)
 void TRmlPage::Text(std::string_view Utf8)
 {
 	Do([&] {
-		if (const Rml::Element *const Field = TextField(); Field != nullptr && !Field->HasAttribute("readonly")) (void)Context->ProcessTextInput(CutText(std::string(Utf8)));
+		Rml::Element *const Field = TextField();
+		if (Field != nullptr && IsSecret(*Field)) return TypeSecret(*Field, Utf8);
+		if (Field != nullptr && !Field->HasAttribute("readonly")) (void)Context->ProcessTextInput(CutText(std::string(Utf8)));
 	});
 }
 
@@ -1053,6 +1057,7 @@ void TRmlPage::KeyPress(TPageKey Key, bool Shift, bool Control)
 	Do([&] {
 		Rml::Element *const Field = TextField();
 		if (Field == nullptr) return;
+		if (IsSecret(*Field) && Key != TPageKey::Tab) return PressSecret(*Field, Key, Control);
 		if (Field->HasAttribute("readonly") && (Key == TPageKey::Return || Key == TPageKey::HeldReturn || Key == TPageKey::Backspace || Key == TPageKey::Delete || Key == TPageKey::V || Key == TPageKey::X)) return;
 		if (Field->GetTagName() == "input") {
 			if (Key == TPageKey::HeldReturn) return;
@@ -1148,6 +1153,7 @@ bool StartPages(IPictures &Pictures)
 			Rml::Factory::RegisterElementInstancer("outfit", &Shared->Things);
 			Rml::Factory::RegisterElementInstancer("minimap", &Shared->Minimaps);
 			Rml::Factory::RegisterElementInstancer("chat", &Shared->Chats);
+			Rml::Factory::RegisterElementInstancer("secret", &Shared->SecretFields);
 			for (const char *Tag : {"part", "map"}) Rml::Factory::RegisterElementInstancer(Tag, &PartInstancer());
 			for (const char *Event : {"rightclick", "bothclick", "partpress", "key"}) (void)Rml::RegisterEventType(Event, true, true);
 			const TOwnStyles Own;

@@ -31,6 +31,7 @@ namespace patella::mods {
 
 // Makes the screen: it, or the module in its place, always runs.
 inline constexpr std::string_view ScreenModule = "game_interface";
+inline constexpr std::string_view StartModule = "client_start"; // what is seen before the game
 
 // Whether it, or the module in its place, always runs: the screen, and those that show what the client asks.
 [[nodiscard]] bool IsAlwaysNeeded(std::string_view Id);

@@ -264,6 +264,7 @@ BOOL InitSdlWindow(bool Gamemaster, const char *ClassName)
 			return FALSE;
 		}
 	}
+	Mods().Update(); // Patella-Plus: the modules' start screen is in the first picture
 	GUI().Redraw(false);
 	int x, y, Width, Height;
 	bool Maximized;

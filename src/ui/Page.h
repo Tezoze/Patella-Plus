@@ -181,6 +181,23 @@ public:
 	virtual void SetClipboardText(std::string_view Text) = 0;
 };
 
+// What the player types into a <secret/> of the modules' screen: the account and the password, and the server that gets them. It is
+// the client's own memory, and no module sees more of it than whether it is empty, or changes it.
+class ISecrets {
+public:
+	ISecrets() = default;
+	ISecrets(const ISecrets &) = delete;
+	ISecrets &operator=(const ISecrets &) = delete;
+	virtual ~ISecrets() = default;
+
+	virtual std::string *Text(std::string_view Name) = 0; // Windows-1252; nullptr: nobody asks for it now
+	virtual int Most(std::string_view Name) = 0;          // letters
+	virtual bool TakesDigitsOnly(std::string_view Name) = 0;
+	virtual bool IsReadable(std::string_view Name) = 0; // by the player: letters, and no stars
+	[[nodiscard]] virtual unsigned Changes() const = 0; // another number: not by the player's keys
+};
+void Wipe(std::string &Its) noexcept; // its letters, too, and not only its length
+
 // TSurface's functions for the pages.
 class IPainter {
 public:

@@ -18,7 +18,7 @@ class TCreature;
 
 namespace patella {
 
-// The main window's only child in the game. Out of it there is another one, for the dialogs (mods/ClientScreen.h).
+// The main window's only child: one in the game, and another one out of it, with the start screen.
 class TScreenWindow final : public TWindow, public ui::IParts {
 public:
 	using TToClient = std::string (*)(std::string_view Utf8);
@@ -43,8 +43,7 @@ public:
 	void FrontHover(int x, int y);
 	void FrontKey(int Key, bool IsRepeat);
 	void LeaveFront();
-	void EndFront();              // the keys are the screen's again
-	void DrawFront(int x, int y); // out of the game, where nothing else of the page is shown
+	void EndFront(); // the keys are the screen's again
 
 	// Takes the part, which isn't shown before the page has a place for it. It isn't shown either where the page gives it less
 	// than the least size, or less than its GetMinimumHeight.
@@ -84,12 +83,12 @@ private:
 		TComponent *Its;
 		int LeastWidth, LeastHeight;
 		bool IsShown = false;
-		std::optional<ui::TArea> Covered = {}; // of the map: where the last picture had all of it
+		std::optional<ui::TArea> Covered = {}; // of the map and the start screen's picture: where the last picture had all of it
 	};
 
 	TPageBody::TToUtf8 ToUtf8;
 	TToClient ToClient;
-	bool IsInside; // false: over the start window, and no child of the main window
+	bool IsInside; // in the game
 	ui::IScreen *Screen = nullptr;
 	std::optional<TPageBody> Page;                       // Screen's, for the mouse and the keyboard
 	std::vector<TPart> Parts;                            // each is a child

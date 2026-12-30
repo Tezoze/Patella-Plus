@@ -24,7 +24,7 @@ button, input.button, input.submit, input.reset, tab {
 button:active, input.button:active, input.submit:active, input.reset:active, tab:selected { decorator: skin(button-down); padding: 4px 7px 2px 9px; }
 button:disabled, input:disabled, textarea:disabled, select:disabled { color: #707070; }
 
-input.text, textarea, select {
+input.text, textarea, select, secret {
 	display: inline-block; box-sizing: border-box; width: 100px; height: 20px; padding: 3px; vertical-align: middle;
 	decorator: skin(field); color: #e0e0e0; caret-color: #ffffff; text-align: left;
 }
@@ -124,7 +124,8 @@ scrollbarvertical sliderarrowinc { width: 12px; height: 12px; decorator: skin(sc
 
 /* Before the login nothing else of the modules is seen. */
 .client-outside > * { visibility: hidden; }
-.client-outside > .corelib-dialogs, .client-outside > .client-menus { visibility: visible; }
+.client-outside > .corelib-dialogs, .client-outside > .client-menus, .client-outside > .client-start { visibility: visible; }
+.client-outside > .client-start { display: block; }
 
 .corelib-dialogs { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 100; }
 .corelib-dialog {
@@ -156,7 +157,14 @@ scrollbarvertical sliderarrowinc { width: 12px; height: 12px; decorator: skin(sc
 .corelib-dialog .corelib-button.large.shut { decorator: skin(large-button); }
 
 .corelib-field { position: absolute; }
-input.corelib-field { padding: 3px; }
+.corelib-dropdown, .corelib-dropdown-list { position: absolute; decorator: skin(field); color: #e0e0e0; }
+.corelib-dropdown > .text { position: absolute; overflow: hidden; clip: always; white-space: nowrap; }
+.corelib-dropdown > .arrow { position: absolute; background-color: #e0e0e0; }
+.corelib-dropdown-cover { position: absolute; z-index: 1; }
+.corelib-dropdown-list > .row { position: absolute; box-sizing: border-box; padding: 1px 0 0 2px; overflow: hidden; clip: always; white-space: nowrap; }
+.corelib-dropdown-list > .row:hover { background-color: #808080; }
+input.corelib-field, secret.corelib-field { padding: 3px; }
+input.corelib-field.low { padding: 1px 3px; }
 textarea.corelib-field { padding: 1px 3px 3px 3px; }
 .corelib-field.shut { decorator: skin(field-shut); color: #b0b0b0; caret-color: transparent; }
 

@@ -4,6 +4,7 @@
 #include "ui/MinimapElement.h"
 #include "ui/PageCheck.h"
 #include "ui/RmlPage.h"
+#include "ui/SecretElement.h"
 
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/ElementText.h>
@@ -148,6 +149,12 @@ public:
 	void Abandon() { Waiting.clear(); }
 	[[nodiscard]] TNode NextNode() { return ++LastNode; }
 
+	ISecrets *GetSecrets() override { return Secrets; }
+	void SetSecrets(ISecrets *Its)
+	{
+		Secrets = Its;
+		Do([] {});
+	}
 	void SetParts(IParts &Its)
 	{
 		Parts = &Its;
@@ -167,7 +174,7 @@ public:
 	[[nodiscard]] TNode Find(TNode Inside, std::string_view Id);
 	[[nodiscard]] TNode Parent(TNode Node);
 	[[nodiscard]] bool IsThere(TNode Node) const { return ElementOf(Node) != nullptr; }
-	[[nodiscard]] bool HasMap() const { return !PartIsThere("map").empty(); }
+	[[nodiscard]] bool HasPart(std::string_view Its) const { return !PartIsThere(std::string(Its)).empty(); }
 	[[nodiscard]] std::optional<TArea> Box(TNode Node) const;
 	[[nodiscard]] std::string PartAt(int x, int y, bool IsBelowGrip);
 	[[nodiscard]] std::optional<THelpArea> HelpAt(int x, int y);
@@ -289,6 +296,7 @@ private:
 
 	void SendKey(Rml::Element &To, const std::string &Word);
 	void FrontKey(TPageKey Key, bool Shift, bool Control);
+	[[nodiscard]] bool AsksForSecrets();
 	void NextField(bool IsBack);
 	void TendIdleField();
 	[[nodiscard]] bool ChatKey(TPageKey Key);
@@ -297,6 +305,8 @@ private:
 	void ProcessEvent(Rml::Event &Event) override;
 
 	IParts *Parts;
+	ISecrets *Secrets = nullptr;
+	unsigned SecretsSeen = 0;
 	bool IsAnew = false;                                                      // Parts is new: it knows nothing yet
 	std::map<std::string, Rml::ObserverPtr<Rml::Element>, std::less<>> Named; // the parts by their names
 	std::map<std::string, std::optional<TArea>, std::less<>> Told;            // to Parts
@@ -546,6 +556,7 @@ std::string TScreenCore::Focus(TNode Node, bool IsAll)
 		if (!IsInFront(&Its)) return "something else is in front";
 		(void)Its.Focus();
 		if (TextField() != &Its) return "it is no text field that can have the keyboard";
+		if (IsSecret(Its)) EndSecret(Its);
 		const auto Put = [IsAll](auto &Field) { Field.SetSelectionRange(IsAll ? 0 : MaxSelection, MaxSelection); };
 		if (auto *const Field = rmlui_dynamic_cast<Rml::ElementFormControlInput *>(&Its)) Put(*Field);
 		if (auto *const Field = rmlui_dynamic_cast<Rml::ElementFormControlTextArea *>(&Its)) Put(*Field);
@@ -566,7 +577,7 @@ void TScreenCore::NextField(bool IsBack)
 {
 	std::vector<Rml::Element *> Fields;
 	(void)FirstIn(*Front.get(), [&](Rml::Element &Its) {
-		const bool IsField = Its.GetTagName() == "textarea" || (Its.GetTagName() == "input" && Its.IsClassSet("text"));
+		const bool IsField = Its.GetTagName() == "textarea" || IsSecret(Its) || (Its.GetTagName() == "input" && Its.IsClassSet("text"));
 		if (IsField && !Its.HasAttribute("disabled") && Its.IsVisible(true)) Fields.push_back(&Its);
 		return false;
 	});
@@ -580,8 +591,9 @@ void TScreenCore::FrontKey(TPageKey Key, bool Shift, bool Control)
 {
 	constexpr std::array Words{"Escape", "Return", "", "Tab", "Backspace", "Delete", "Left", "Right", "Up", "Down", "Home", "End", "PageUp", "PageDown"};
 	constexpr std::array OfTheFront{TPageKey::Escape, TPageKey::Return, TPageKey::Up, TPageKey::Down, TPageKey::PageUp, TPageKey::PageDown};
-	Rml::Element *const Field = TextField();
+	Rml::Element *Field = TextField();
 	if (Field != nullptr && Key == TPageKey::Tab) return NextField(Shift);
+	if (Field != nullptr && AsksForSecrets() && !IsSecret(*Field)) Field = nullptr; // it gets nothing of a paste, either
 	const bool IsFields = Field != nullptr && (Field->GetTagName() == "textarea" && !Field->HasAttribute("readonly") ? Key != TPageKey::Escape : !std::ranges::contains(OfTheFront, Key));
 	if (IsFields) return TRmlPage::KeyPress(Key, Shift, Control);
 	const auto Index = static_cast<std::size_t>(Key);
@@ -589,14 +601,19 @@ void TScreenCore::FrontKey(TPageKey Key, bool Shift, bool Control)
 	SendKey(*Front.get(), Key == TPageKey::Tab && Shift ? "Shift+Tab" : Words[Index]);
 }
 
+// While the client asks for the password, letters go nowhere else: the player may take any field for the one that asks.
+bool TScreenCore::AsksForSecrets() { return GetSecrets() != nullptr && GetSecrets()->Text("password") != nullptr; }
+
 void TScreenCore::Text(std::string_view Utf8)
 {
+	if (AsksForSecrets() && (TextField() == nullptr || !IsSecret(*TextField()))) return;
 	if (HasFront() && TextField() == nullptr) return SendKey(*Front.get(), std::string(Utf8));
 	TRmlPage::Text(Utf8);
 }
 
 void TScreenCore::KeyPress(TPageKey Key, bool Shift, bool Control)
 {
+	if (!HasFront() && AsksForSecrets()) return;
 	if (HasFront()) return FrontKey(Key, Shift, Control);
 	Rml::Element *const Field = Idle.get();
 	if (HasTextFocus() || Field == nullptr || !Field->IsVisible(true)) return TRmlPage::KeyPress(Key, Shift, Control);
@@ -1145,6 +1162,7 @@ std::string TScreenCore::Update()
 	if (Busy) return {};
 	if (IsAnew) Pending = 2;
 	TendIdleField();
+	if (Secrets != nullptr && std::exchange(SecretsSeen, Secrets->Changes()) != Secrets->Changes()) Do([] {}); // other stars
 	const std::string Result = TRmlPage::Update();
 	RunWaiting();
 	return Result.empty() ? Problem : Result;
@@ -1291,6 +1309,7 @@ public:
 	double TakeSpentMs() override { return Core->TakeSpentMs(); }
 
 	void SetParts(IParts &Parts) override { Core->SetParts(Parts); }
+	void SetSecrets(ISecrets *Secrets) override { Core->SetSecrets(Secrets); }
 	std::expected<TNode, std::string> Load(const TPageSource &Source, TNode Parent) override
 	{
 		return Make([Parent](TScreenCore &Its, const TPageSource &File, TNode Number) { return Its.Load(File, Parent, Number); }, Source);
@@ -1344,7 +1363,7 @@ public:
 		return Look<TNode>([=](TScreenCore &Its) { return Its.Parent(Node); });
 	}
 	bool IsThere(TNode Node) override { return Core->IsThere(Node); }
-	[[nodiscard]] bool HasMap() const override { return Core->HasMap(); }
+	[[nodiscard]] bool HasPart(std::string_view Name) const override { return Core->HasPart(Name); }
 	std::optional<TArea> Box(TNode Node) override
 	{
 		return Look<std::optional<TArea>>([=](TScreenCore &Its) { return Its.Box(Node); });

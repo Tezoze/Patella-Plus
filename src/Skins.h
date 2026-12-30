@@ -400,20 +400,6 @@ struct TGUIPoint {
 // what it does with the value. Some TRects hold two positions (x, y and width, height):
 // their comments say which.
 
-// The start window's buttons (MainWindow.cpp): the size of
-// their panel, its position and the positions of "Enter Game", "Options",
-// "Info", "Exit Game" and "Access Account" in it.
-struct TStartWindowProperties {
-	int PanelWidth;
-	int PanelHeight;
-	TGUIPoint FramePosition;       // the position of the frame around the panel (SetChildPosition)
-	TGUIPoint EnterGameButton;     // "Enter Game"
-	TGUIPoint OptionsButton;       // "Options"
-	TGUIPoint InfoButton;          // "Info"
-	TGUIPoint ExitGameButton;      // "Exit Game"
-	TGUIPoint AccessAccountButton; // "Access Account"
-};
-
 // The frame of a sub window, which the modules draw.
 struct TSubWindowProperties {
 	TRect Icon; // the icon's area
@@ -612,12 +598,10 @@ struct TSkinProperties {
 	int MenuSeparatorHeight;           // the height of a menu separator
 	TRGBColor MenuHighlightBackground; // the background of the menu entry under the mouse
 	int MenuTextMargin;                // the space around a menu entry's text
-	TStartWindowProperties StartWindow;
-	int StartWindowBorder;      // the border of the start window's frame
-	int SplitterHeight;         // the height of the bar between the map and the console
-	int MapFrameBorder;         // the border of the map's frame (TMapFrame, MapWindow.cpp)
-	TRect MapHintButton;        // the area of the map window's hint button (TMapWindow::Arrange)
-	int HelpBubbleMinimumWidth; // the help bubble's minimum width and height (ContextMenus.cpp)
+	int SplitterHeight;                // the height of the bar between the map and the console
+	int MapFrameBorder;                // the border of the map's frame (TMapFrame, MapWindow.cpp)
+	TRect MapHintButton;               // the area of the map window's hint button (TMapWindow::Arrange)
+	int HelpBubbleMinimumWidth;        // the help bubble's minimum width and height (ContextMenus.cpp)
 	int HelpBubbleMinimumHeight;
 	int HelpBubbleMaximumWidth; // its maximum width and height
 	int HelpBubbleMaximumHeight;
@@ -646,19 +630,7 @@ struct TSkinProperties {
 	TListBoxProperties ListBox;
 	int ListBoxSelectionMargin; // the selected line's background is larger than its text by this
 	TDialogProperties Dialog;
-	int LoginDialogWidth;
-	int LoginDialogHeight;
-	TRect LoginDialogAccountLabel;
-	TRect LoginDialogAccount; // the login dialog's account number
-	TRect LoginDialogPasswordLabel;
-	TRect LoginDialogPassword;  // its password
-	TRect LoginDialogLink;      // its link
 	int ReconnectWindowSpacing; // between the reconnect window's text, bar and time (TReconnectWindow)
-	int CharacterListDialogWidth;
-	int CharacterListDialogHeight;
-	TRect CharacterListDialogLabel;  // the character list's label
-	TRect CharacterListDialogList;   // its list
-	TRect CharacterListDialogStatus; // its account status
 	int MoveObjectsDialogWidth;
 	int MoveObjectsDialogHeight;
 	TRect MoveObjectsDialogScrollBar; // the move dialog's scroll bar

@@ -64,6 +64,7 @@ class IScreen : public IPage {
 public:
 	// Everything is placed anew at the next Update, and nothing more goes to the old ones.
 	virtual void SetParts(IParts &Parts) = 0;
+	virtual void SetSecrets(ISecrets *Secrets) = 0; // for each <secret/>; nullptr: they take nothing
 
 	// The body's children of Source's file go to the end of Parent (0: the screen itself), its styles after those there are. The
 	// number is that of the first element. It stands for the whole file where that has more than one: Find looks into all of
@@ -82,7 +83,7 @@ public:
 	[[nodiscard]] virtual TNode Find(TNode Inside, std::string_view Id) = 0; // Inside 0: anywhere
 	[[nodiscard]] virtual TNode Parent(TNode Node) = 0;                      // 0: the screen itself
 	[[nodiscard]] virtual bool IsThere(TNode Node) = 0;
-	[[nodiscard]] virtual bool HasMap() const = 0; // a <map/>, shown or not
+	[[nodiscard]] virtual bool HasPart(std::string_view Name) const = 0; // a <part/> with that name, or a <map/> for "map", shown or not
 
 	// As the last layout, which Update makes, has it.
 	[[nodiscard]] virtual std::optional<TArea> Box(TNode Node) = 0; // on the screen; none: not shown
