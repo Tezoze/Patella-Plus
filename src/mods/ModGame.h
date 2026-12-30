@@ -33,7 +33,7 @@ inline constexpr const char *CommandWords = "logout askLogout characterList opti
 											"channels ignoreList hotkeyOptions";
 inline constexpr const char *StartWords = "enterGame account options info exit"; // the buttons of the start screen
 inline constexpr const char *ToggleWords = "skills battle vip";
-inline constexpr const char *OptionWords = "experienceBar levelBar magicLevelBar staminaBar fistBar clubBar swordBar axeBar distanceBar shieldingBar fishingBar floatingWindows wasdWalking";
+inline constexpr const char *OptionWords = "experienceBar levelBar magicLevelBar staminaBar fistBar clubBar swordBar axeBar distanceBar shieldingBar fishingBar floatingWindows wasdWalking actionBar leftSidePanel rightSidePanel";
 
 inline constexpr const char *MenuWords = "creature player item vip"; // the client's menus that take entries of mods
 inline constexpr const char *VolumeWords = "say whisper yell";
@@ -353,7 +353,9 @@ public:
 	virtual std::string Look(TPosition Position) = 0;
 	virtual std::string UseItem(int ItemId, std::string_view On) = 0; // On: "", "self", "target"
 	virtual std::string Crosshair(int ItemId) = 0;
-	virtual std::string PickTarget() = 0; // the crosshair for IMods::Picked; answers as an action
+	virtual std::string UseInPlace(int ItemId) = 0; // as a click on it where the player has it
+	virtual bool NeedsTarget(int ItemId) = 0;       // it is used on something
+	virtual std::string PickTarget() = 0;           // the crosshair for IMods::Picked; answers as an action
 	virtual double Milliseconds() = 0;
 	// For the client's own modules.
 	virtual std::string Command(std::string_view Name) = 0; // of CommandWords; answers as an action
@@ -383,6 +385,7 @@ public:
 	// As the console's line. Rest: what stands in it next; nothing: the text had the account's data in it, and isn't to be kept.
 	virtual std::string SendChat(std::string_view Key, std::string_view Text, std::optional<std::string> &Rest) = 0;
 	virtual void SetVolume(std::string_view Volume) = 0; // of VolumeWords; "say" again after a line
+	virtual void OpenLine() = 0;                         // where the letters walk: they write until the line is sent
 	// Of what the client asks. Answer: a button's name, or the number of a menu's entry; what is wrong with the values, for the player to read, or
 	// nothing: it is answered. One that isn't open any more does nothing. Note: what the player has chosen so far.
 	virtual TDialogState DialogState() = 0;

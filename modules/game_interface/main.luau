@@ -1,6 +1,6 @@
 --!strict
 -- The screen of the game: the map and the console in the middle, at the right the panel and below it a column of windows.
--- Other modules can add columns at both sides, and put something of their own over the map.
+-- Two more columns come with the player's options. Other modules can add some, too, and put something of their own over the map.
 
 local corelib = modules.require("corelib")
 local panel = require("panel")
@@ -10,6 +10,7 @@ local WIDTH = 176 -- of a column
 local SPLITTER = 5
 local MAP_FRAME = 5 -- around what is seen of the world, which is 15 tiles wide and 11 high
 local PANEL_FRAME = 2
+local LEAST_MIDDLE = 240 -- the client draws no map that is less wide
 
 local function idIn(root: Element, id: string): Element
 	return root:find(id) :: Element
@@ -19,6 +20,7 @@ local page = ui.load("screen.rml")
 local screen, layer = idIn(page, "screen"), idIn(page, "layer")
 local left, middle, right = idIn(screen, "left"), idIn(screen, "middle"), idIn(screen, "right")
 local mapElement, splitter, consoleElement = idIn(middle, "map"), idIn(middle, "splitter"), idIn(middle, "console")
+local barElement = idIn(middle, "under-map")
 local gap, background = idIn(middle, "gap"), idIn(middle, "background")
 local panelElement, rows = idIn(right, "panel"), idIn(right, "rows")
 
@@ -32,6 +34,7 @@ local console: Console? = nil -- while a module makes it; else the map has its r
 local isStarting = true -- what is open already is told before any timer runs
 local isSaved = false -- this set of modules came while the game was open: the player has saved a file
 local mapHeight = 0
+local barHeight = 0 -- between the splitter and the console, or below the map; 0: there is none
 local slack = 0 -- what the map had besides: its picture is made for both
 local panelHeight = 0 -- of its rows
 local isLaidOut = false -- this game has had a layout
@@ -46,8 +49,13 @@ local told: Boxes? = nil -- as they heard it last, in this game
 
 -- ---- The layout ----
 
+-- Between the map and the console: the splitter and the bar.
+local function between(): number
+	return SPLITTER + barHeight
+end
+
 local function mostOfMap(itsMap: Part, itsConsole: Console): number
-	return math.max(height - itsConsole.minHeight - SPLITTER, itsMap.minHeight)
+	return math.max(height - itsConsole.minHeight - between(), itsMap.minHeight)
 end
 
 -- The map is only as high as what is seen of the world, whose sides are always 15 to 11.
@@ -60,10 +68,10 @@ end
 local function firstHeights(itsMap: Part, itsConsole: Console, itsWidth: number)
 	keptHeight = if itsConsole.place then itsConsole.place.height else nil
 	local wanted = math.max(keptHeight or itsConsole.height, itsConsole.minHeight)
-	if height - wanted - SPLITTER < itsMap.minHeight then
+	if height - wanted - between() < itsMap.minHeight then
 		wanted = itsConsole.minHeight
 	end
-	mapHeight = math.max(height - wanted - SPLITTER, itsMap.minHeight)
+	mapHeight = math.max(height - wanted - between(), itsMap.minHeight)
 	local kept = if isSaved then storage.getShared("slack") else nil
 	slack = if type(kept) == "number" and kept % 1 == 0 then math.clamp(kept, -1, math.max(height - mapHeight, 0)) else 0
 	-- "Don't stretch" may have been switched off since: the client would now make a higher picture for it.
@@ -74,7 +82,7 @@ end
 
 -- The map gets what the console leaves, and the console what the map doesn't take of that.
 local function newHeights(itsMap: Part, itsConsole: Console, itsConsoleHeight: number, itsWidth: number)
-	local room = math.clamp(height - itsConsoleHeight - SPLITTER, itsMap.minHeight, mostOfMap(itsMap, itsConsole))
+	local room = math.clamp(height - itsConsoleHeight - between(), itsMap.minHeight, mostOfMap(itsMap, itsConsole))
 	mapHeight = heightIn(itsMap, room, itsWidth)
 	if slack ~= room - mapHeight then
 		slack = room - mapHeight
@@ -119,17 +127,17 @@ local function layOut(isAnew: boolean)
 	local leftWidth, rightWidth = math.min(#leftSide * WIDTH, width), math.min(#rightSide * WIDTH, width)
 	local middleWidth = math.max(width - leftWidth - rightWidth, 0)
 	if itsConsole == nil then
-		mapHeight = heightIn(itsMap, math.max(height, itsMap.minHeight), middleWidth)
-		slack = math.max(height - mapHeight, 0)
+		mapHeight = heightIn(itsMap, math.max(height - barHeight, itsMap.minHeight), middleWidth)
+		slack = math.max(height - barHeight - mapHeight, 0)
 	elseif not isLaidOut then
 		isLaidOut = true
 		firstHeights(itsMap, itsConsole, middleWidth)
 		isAnew = not isSaved
 	end
 	if isAnew and itsConsole then
-		newHeights(itsMap, itsConsole, height - SPLITTER - mapHeight, middleWidth)
+		newHeights(itsMap, itsConsole, height - between() - mapHeight, middleWidth)
 	end
-	local below = if itsConsole then mapHeight + SPLITTER else height
+	local below = if itsConsole then mapHeight + between() else height
 	local now = math.max(height - below, 0)
 	if itsConsole then
 		local kept = math.max(now, itsConsole.minHeight - 1) -- one less by the rounding of the map's height
@@ -143,6 +151,7 @@ local function layOut(isAnew: boolean)
 	corelib.put(gap, 0, mapHeight + slack, middleWidth, math.max(-slack, 0))
 	corelib.put(background, 0, -mapHeight - slack, middleWidth, mapHeight) -- its tiles begin at the top of the screen
 	corelib.put(splitter, 0, mapHeight, middleWidth, if itsConsole then SPLITTER else 0)
+	corelib.put(barElement, 0, below - barHeight, middleWidth, barHeight)
 	corelib.put(consoleElement, 0, below, middleWidth, now)
 
 	corelib.put(left, 0, 0, leftWidth, height)
@@ -175,6 +184,47 @@ end
 local function hideConsole()
 	console, isLaidOut = nil, false
 	layOut(false)
+end
+
+-- ---- The map beside the player's columns ----
+
+-- A map that gets narrower gets lower, too. It is as high as before when the columns go, if nobody has changed it since: also at
+-- another start. The heights are with the bar's: it comes later than the map.
+local function widerMap(): number?
+	local kept: any = storage.getShared("wider-map")
+	if type(kept) == "table" and type(kept.height) == "number" and kept.now == mapHeight + barHeight then
+		return kept.height
+	end
+	return nil
+end
+
+local function keepWiderMap(its: number?)
+	local kept = if its and its > mapHeight + barHeight then { height = its, now = mapHeight + barHeight } else nil
+	pcall(storage.setShared, "wider-map", kept) -- there may be no room for it
+end
+
+local function layOutSides()
+	if not isLaidOut then
+		return layOut(true)
+	end
+	local wide = widerMap() or mapHeight + barHeight
+	mapHeight = wide - barHeight
+	layOut(true)
+	keepWiderMap(wide)
+end
+
+-- ---- The bar ----
+
+-- What it takes and gives back is the map's: the console stays as high as it is.
+local function setBar(its: number)
+	local hasHeights = isLaidOut
+	local wide = widerMap()
+	mapHeight -= its - barHeight
+	barHeight = its
+	layOut(true)
+	if hasHeights then
+		keepWiderMap(wide)
+	end
 end
 
 -- ---- The windows ----
@@ -316,6 +366,68 @@ local function change(its: Open, part: Part)
 	end
 end
 
+-- ---- The columns of the player's options ----
+
+-- The first one stays longer where the screen gets too narrow for both.
+local SIDES = {
+	{ option = "leftSidePanel", name = "left-panel", list = leftSide, parent = left },
+	{ option = "rightSidePanel", name = "right-panel", list = rightSide, parent = right },
+}
+
+local function addSide(name: string, list: { Side }, parent: Element)
+	local element = ui.create("div", parent)
+	element:setClass("column", true)
+	corelib.column(name, element)
+	table.insert(list, { name = name, element = element })
+end
+
+-- A window goes where there is room. Without any it floats, also where it may not be pulled out: no other has to close.
+local function removeSide(name: string, list: { Side })
+	for _, id in corelib.order(name) do
+		local its = windows[id]
+		if its then
+			local window = its.window
+			for _, column in { "right", "left-panel", "right-panel" } do
+				if window.column and window.column.name == name and column ~= name and hasColumn(column) and corelib.room(column) >= window.least then
+					window:dock(column)
+				end
+			end
+		end
+	end
+	for index, side in list do
+		if side.name == name then
+			corelib.removeColumn(name)
+			table.remove(list, index)
+			side.element:remove()
+			break
+		end
+	end
+end
+
+-- Whether there is another one now, or one less.
+local function changeSides(): boolean
+	local count = 0 -- of those that others have added, and the first
+	for _, list in { leftSide, rightSide } do
+		for _, side in list do
+			count += if side.name == "left-panel" or side.name == "right-panel" then 0 else 1
+		end
+	end
+	local isAnother = false
+	for _, its in SIDES do
+		local isWanted = options.get(its.option :: any) and (width == 0 or width - (count + 1) * WIDTH >= LEAST_MIDDLE)
+		count += if isWanted then 1 else 0
+		if isWanted ~= hasColumn(its.name) then
+			isAnother = true
+			if isWanted then
+				addSide(its.name, its.list, its.parent)
+			else
+				removeSide(its.name, its.list)
+			end
+		end
+	end
+	return isAnother
+end
+
 -- ---- The windows that other modules make themselves ----
 
 local PANEL = { minimap = true, status = true, inventory = true, buttons = true }
@@ -361,6 +473,9 @@ local function showWindow(window: any, place: Place?, isRefused: boolean?)
 end
 
 options.onChange(function(name, now)
+	if (name == "leftSidePanel" or name == "rightSidePanel") and changeSides() then
+		layOutSides()
+	end
 	for _, its in if name == "floatingWindows" then windows else {} do
 		if its.isOwn then
 			its.part = table.clone(its.part)
@@ -564,9 +679,11 @@ local function measure()
 	if box and (box.width ~= width or box.height ~= height) then
 		mapHeight += box.height - height -- the console stays as high as it is
 		width, height = box.width, box.height
+		changeSides()
 		layOut(true)
 	end
 end
+changeSides()
 screen:on("resize", measure)
 timers.after(50, function()
 	isStarting = false
@@ -600,10 +717,12 @@ return {
 		elseif hasColumn(name) then
 			error(`there is a column "{name}" already`, 2)
 		end
-		local element = ui.create("div", if side == "left" then left else right)
-		element:setClass("column", true)
-		corelib.column(name, element)
-		table.insert(if side == "left" then leftSide else rightSide, { name = name, element = element })
+		if side == "left" then
+			addSide(name, leftSide, left)
+		else
+			addSide(name, rightSide, right)
+		end
+		changeSides() -- there may be no room for the player's own now
 		modules.call(layOut, true) -- as this module's own: what it keeps is its
 	end,
 
@@ -636,6 +755,22 @@ return {
 	end,
 	hideConsole = function()
 		modules.call(hideConsole)
+	end,
+
+	-- A row of your own as wide as the map, between it and the console; it stays there when the player moves the console's edge. Gives
+	-- the element for it, which is empty. hideBar takes out what you have put into it.
+	showBar = function(itsHeight: number): Element
+		if not isHeight(itsHeight) then
+			error("height must be a number from 1 to 100000", 2)
+		elseif barHeight > 0 then
+			error("there is a bar already", 2)
+		end
+		modules.call(setBar, itsHeight // 1)
+		return barElement
+	end,
+	hideBar = function()
+		barElement.text = ""
+		modules.call(setBar, 0)
 	end,
 
 	-- Over the map and the columns' background, below the windows. See screen.rcss.

@@ -22,6 +22,8 @@
 //	DragFullStacks                        Patella-Plus, not in Tibia.cfg
 //	HeldKeyWalking                        Patella-Plus, not in Tibia.cfg: a held walking key walks on at once (yes)
 //	FloatingWindows                       Patella-Plus, not in Tibia.cfg: the client's own windows can leave their column (yes)
+//	ActionBar                             Patella-Plus, not in Tibia.cfg: the slots between the map and the console (no)
+//	LeftSidePanel, RightSidePanel         Patella-Plus, not in Tibia.cfg: one more column of windows at that side (no)
 //	Antialiasing                          Patella-Plus, not in Tibia.cfg: stretched pictures are smoothed
 //	WasdWalking                           Patella-Plus, not in Tibia.cfg: W, A, S and D walk, Enter opens the console's line
 //	RememberLogin                         Patella-Plus, not in Tibia.cfg: the login dialog fills in the next two
@@ -162,6 +164,9 @@ struct TPreferenceValues {
 	bool DragFullStacks = false;
 	bool HeldKeyWalking = true;
 	bool FloatingWindows = true;
+	bool ActionBar = false;
+	bool LeftSidePanel = false;
+	bool RightSidePanel = false;
 	bool Antialiasing = false;
 	bool WasdWalking = false;
 	bool RememberLogin = false;

@@ -582,6 +582,10 @@ bool patella::TGUI::TakeModKey(int Key)
 	const bool IsLetter = Code >= 'a' && Code <= 'z';
 	// Return with Ctrl makes the character of Ctrl+J, which nobody pressed.
 	const bool IsOtherKey = IsLetter && !KeyIsLetter && (Key & KEY_CONTROL) != 0;
+	if (!KeyRepeats && !IsModifier && !IsOtherKey && IsModuleDialog(ModalWindow) && Mods().TakeNextKey(IsLetter ? Key - ('a' - 'A') : Key)) {
+		ModHoldsKey = true;
+		return true;
+	}
 	if (IsOtherKey || ModalWindow != nullptr || !MainWindow->IsOfGame()) {
 		if (!KeyRepeats)
 			Mods().TakeKey(0, false); // no mod's key, but it ends the one held before

@@ -46,6 +46,7 @@ public:
 
 	[[nodiscard]] bool HasTextFocus() const { return Page.HasTextFocus(); }
 	void LeaveText() { Page.LeaveText(); }
+	void EnterText();                      // of a dialog that has just opened, after its first picture
 	bool KeyPress(int Key, bool IsRepeat); // while it has the text focus; false: the key is the client's
 
 	// What is in front of all else (ui::IScreen::SetFront) has all presses and keys, without the text focus above.
@@ -65,7 +66,8 @@ private:
 
 [[nodiscard]] ui::IPainter &PagePainter(); // draws with the surface that there is
 
-// The text field of a page that has the keyboard. Only a click on one gives it, and any other click ends it.
+// The text field of a page that has the keyboard. Only a click on one gives it, or a dialog that opens with one for it, and any other click
+// ends it.
 [[nodiscard]] bool HasPageText();
 bool PressPageKey(int Key, bool IsRepeat); // true: the key was the field's
 void EndPageText();
@@ -162,12 +164,14 @@ struct TModDialogInfo {
 	int Window; // the owner's number
 	std::string Title, ModName;
 	int Width, Height; // of the page, where there is room for it
+	bool IsModules;    // its text field may have the keyboard at once. In a mod's the player clicks on it first
 };
 void AskForModDialog(TModDialogInfo Info);
 [[nodiscard]] TWindow *CreateModDialog(int Window); // for Control.cpp; nullptr: it was closed meanwhile
 void LimitModDialog();                              // the main window has another size
 void CloseModDialog(int Window);                    // asked for or open; not from its own functions
 [[nodiscard]] bool IsModDialog(const TWindow *Window);
+[[nodiscard]] bool IsModuleDialog(const TWindow *Window); // one of a module's
 
 // A module's menu, opened as the dialog is (MESSAGE_MOD_MENU): one at a time. An empty entry is a line, and shown only between two
 // others. Whoever asked for it asks for its end, too: nothing here knows them.

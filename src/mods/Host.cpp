@@ -451,6 +451,7 @@ struct THost::TKept {
 // A mod, or one of the modules: those of a set have its machine together, each with all else of its own.
 class THost::TMod final : public TModContext {
 public:
+	static constexpr int NextKey = -1; // the key of a handler that waits for any of them
 	struct THandler {
 		int Number;
 		const TApiEntry *Event; // nullptr for a key
@@ -589,18 +590,24 @@ public:
 		std::string Problem;
 		return Text == nullptr ? std::nullopt : KeyCode(*Text, Problem);
 	}
-	std::expected<int, std::string> Bind(int Code, std::string_view Label, int Handler)
+	std::string KeyProblem(int Code) const override
 	{
-		if (std::string Problem = HandlerProblem(); !Problem.empty()) return std::unexpected(std::move(Problem));
 		for (const auto *List : {&Host.Mods, &Host.Newcomers}) {
 			for (const auto &Mod : *List) {
 				if (Mod->IsOver || Mod->FindKey(Code) == nullptr) continue;
 				if (IsModule() && (!Mod->IsModule() || Mod->Set != Set)) continue; // a mod loses it, the old set goes when this one takes over
-				if (Mod.get() == this) return std::unexpected(std::format("{} is bound already", KeyText(Code)));
-				return std::unexpected(std::format("{} belongs to \"{}\"", KeyText(Code), Mod->ModName));
+				if (Mod.get() == this) return std::format("{} is bound already", KeyText(Code));
+				return std::format("{} belongs to \"{}\"", KeyText(Code), Mod->ModName);
 			}
 		}
-		if (Game.KeyTaken(Code, IsModule())) return std::unexpected(std::format("{} is the client's", KeyText(Code)));
+		if (Game.KeyTaken(Code, IsModule())) return std::format("{} is the client's", KeyText(Code));
+		return {};
+	}
+	std::expected<int, std::string> Bind(int Code, std::string_view Label, int Handler)
+	{
+		std::string Problem = HandlerProblem();
+		if (Problem.empty()) Problem = KeyProblem(Code);
+		if (!Problem.empty()) return std::unexpected(std::move(Problem));
 		Handlers.push_back({LastNumber + 1, nullptr, Code, std::string(Label), Handler, 0, KeyText(Code)});
 		if (IsModule() && !IsStarting()) TakeKeysFromMods();
 		return ++LastNumber;
@@ -621,6 +628,13 @@ public:
 				}
 			}
 		}
+	}
+
+	std::expected<int, std::string> TakeNextKey(int Handler) override
+	{
+		if (std::string Problem = HandlerProblem(); !Problem.empty()) return std::unexpected(std::move(Problem));
+		Handlers.push_back({LastNumber + 1, nullptr, NextKey, {}, Handler});
+		return ++LastNumber;
 	}
 
 	std::expected<int, std::string> AddTimer(double Ms, bool Repeats, int Handler) override
@@ -1717,6 +1731,26 @@ bool THost::TakeKeyFor(int Code, bool Repeat, bool OnlyModules)
 	return false;
 }
 
+// Escape stays the dialog's: it closes it. The repeats are nobody's (HeldKey).
+bool THost::TakeNextKey(int Code)
+{
+	if (Abandoned) return false;
+	try {
+		std::string Problem;
+		if (Code == platform::KeyCodeEscape || (Code != platform::KeyCodeReturn && KeyCode(KeyText(Code), Problem) != Code)) return false;
+		for (const std::unique_ptr<TMod> &Mod : Mods) {
+			const TMod::THandler *const Waiting = Mod->HasKeys() ? Mod->FindKey(TMod::NextKey) : nullptr;
+			if (Waiting == nullptr || Presses.size() >= MaxPresses) continue;
+			Presses.push_back({Mod.get(), Waiting->Number, Code});
+			HeldKey = Code;
+			return true;
+		}
+	} catch (...) {
+		// It is as if nobody waited.
+	}
+	return false;
+}
+
 void THost::Talk(int Mode, const char *Speaker, int Level, int Channel, const char *Text)
 {
 	const std::string_view Kind = TalkWord(Mode);
@@ -2648,6 +2682,12 @@ void THost::DeliverPresses()
 			continue;
 		}
 		Presses.erase(Presses.begin() + static_cast<std::ptrdiff_t>(Index));
+		if (Handler->Key == TMod::NextKey) {
+			const int Reference = Handler->Reference; // let go of after the call
+			Mod->Disconnect(Handler->Number);
+			(void)Call(*Mod, Reference, [Name = Press.Code == platform::KeyCodeReturn ? std::string("Return") : KeyText(Press.Code)](lua_State *L) { return lua_pushlstring(L, Name.data(), Name.size()), 1; }, true);
+			continue;
+		}
 		TPressState State = TPressState::Fresh;
 		const bool HasFailed = Call(*Mod, Handler->Reference, [](lua_State *) { return 0; }, true, &State);
 		// What it has done isn't done again.

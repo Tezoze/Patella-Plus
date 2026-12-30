@@ -97,6 +97,7 @@ constexpr std::int64_t DeepStackBytes = std::int64_t{8} << 20;
 const char *const DialogIsOpen = "a dialog is open";
 const char *const NotInGame = "there is no character in the game";
 const char *const OutOfView = "this place is not in view on your floor";
+const char *const NotAtHand = "this item is not in your equipment or in an open container";
 const char *const NoSuchItem = "there is no item with this number";
 const char *const NoSuchCreature = "there is no such creature in view";
 const char *const ButtonIsHeld = "a mouse button is held";
@@ -326,6 +327,9 @@ constexpr TOption Options[] = {
 	{"floatingWindows", buildconfig::IsForced(buildconfig::OptionFloatingWindows), [] { return ::Preferences().GetFloatingWindows(); }, [](bool Value) { ::Preferences().SetFloatingWindows(Value); }},
 	{"wasdWalking", buildconfig::IsForced(buildconfig::OptionWasdWalking), [] { return OpenChats() != nullptr ? OpenChats()->IsWalking() : ::Preferences().GetWasdWalking(); },
 		[](bool Value) { OpenChats() != nullptr ? OpenChats()->SetWalking(Value) : ::Preferences().SetWasdWalking(Value); }},
+	{"actionBar", buildconfig::IsForced(buildconfig::OptionActionBar), [] { return ::Preferences().GetActionBar(); }, [](bool Value) { ::Preferences().SetActionBar(Value); }},
+	{"leftSidePanel", buildconfig::IsForced(buildconfig::OptionLeftSidePanel), [] { return ::Preferences().GetLeftSidePanel(); }, [](bool Value) { ::Preferences().SetLeftSidePanel(Value); }},
+	{"rightSidePanel", buildconfig::IsForced(buildconfig::OptionRightSidePanel), [] { return ::Preferences().GetRightSidePanel(); }, [](bool Value) { ::Preferences().SetRightSidePanel(Value); }},
 };
 static_assert(std::size(Options) == WordCount(OptionWords));
 static_assert(std::ranges::all_of(Options, [](const TOption &Its) { return WordIndex(OptionWords, Its.Name) == static_cast<std::size_t>(&Its - Options); }));
@@ -728,6 +732,21 @@ public:
 		return {};
 	}
 
+	// As UseSlot's click (ItemSlots.cpp): what opens on the body gets a window of its own, what is in a bag opens in that bag's window.
+	std::string UseInPlace(int ItemId) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		if (!IsItem(ItemId)) return NoSuchItem;
+		if (NeedsTarget(ItemId)) return "this item needs a target: use act.useOn or act.crosshair";
+		const std::optional<TPlace> Place = FindItem(ItemId);
+		if (!Place) return NotAtHand;
+		const bool IsInBag = Place->Y >= POSITION_CONTAINER_BASE;
+		::Communication().SendUseObject(Place->X, Place->Y, Place->Z, ItemId, Place->Index, IsInBag ? Place->Y - POSITION_CONTAINER_BASE : ::Inventory().GetFreeContainer());
+		return {};
+	}
+
+	bool NeedsTarget(int ItemId) override { return IsItem(ItemId) && ::ObjectTypes().GetObjectFlag(ItemId, MULTIUSE); }
+
 	// Letting go of a button would choose the target at once, wherever the mouse is. The left one may be down in every state: it went
 	// down in a dialog that a key has closed. The pending action knows it.
 	static std::string CrosshairProblem(int Own)
@@ -759,7 +778,7 @@ public:
 			::Interaction().SetUseObject(TObject{ItemId, ItemData(ItemId)}, 0, POSITION_NOT_ON_MAP, 0, 0);
 		} else {
 			const std::optional<TPlace> Place = FindItem(ItemId);
-			if (!Place) return "this item is not in your equipment or in an open container";
+			if (!Place) return NotAtHand;
 			::Interaction().SetUseObject(Place->Object, Place->Index, Place->X, Place->Y, Place->Z);
 		}
 		// Not MESSAGE_USE_WITH, which would come later: a button may be down by then.
@@ -1001,6 +1020,10 @@ public:
 		TChats *const All = OpenChats();
 		if (const std::optional<std::size_t> Its = WordIndex(VolumeWords, Volume); All != nullptr && Its) All->SetVolume(TALK_SAY + static_cast<int>(*Its));
 	}
+	void OpenLine() override
+	{
+		if (TChats *const All = OpenChats(); All != nullptr) All->OpenLine();
+	}
 
 	TDialogState DialogState() override { return DialogStateNow(); }
 	std::optional<TDialogView> Dialog() override { return DialogNow(); }
@@ -1212,6 +1235,7 @@ public:
 	}
 	bool TakeKey(int Code, bool Repeat) override { return Host && Host->TakeKey(Code, Repeat); }
 	bool TakeModuleKey(int Code, bool Repeat) override { return Host && Host->TakeModuleKey(Code, Repeat); }
+	bool TakeNextKey(int Code) override { return Host && Host->TakeNextKey(Code); }
 	void Talk(int Mode, const char *Speaker, int Level, int Channel, const char *Text) override
 	{
 		if (Host) Host->Talk(Mode, Speaker, Level, Channel, Text);

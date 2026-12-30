@@ -210,4 +210,12 @@ else
 	print("this screen has no place for the console: it gives no showConsole")
 end
 
-return {}
+return {
+	-- Puts a text into the line in place of what is there, for the player to go on with.
+	write = function(text: string)
+		if type(text) ~= "string" then
+			error("text must be a text", 2)
+		end
+		setLine(text)
+	end,
+}

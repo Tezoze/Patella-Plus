@@ -115,6 +115,7 @@ public:
 	void Abandon() noexcept override;
 	bool TakeKey(int Code, bool Repeat) override { return TakeKeyFor(Code, Repeat, false); }
 	bool TakeModuleKey(int Code, bool Repeat) override { return TakeKeyFor(Code, Repeat, true); }
+	bool TakeNextKey(int Code) override;
 	void Talk(int Mode, const char *Speaker, int Level, int Channel, const char *Text) override;
 	void ServerText(int Mode, const char *Text) override;
 	std::vector<TModInfo> List() override;

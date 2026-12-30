@@ -1,0 +1,18 @@
+<rml>
+<head>
+	<title>Edit Hotkey</title>
+	<style>
+		.key { height: 30px; line-height: 30px; text-align: center; font-family: bordered; color: #ffffff; decorator: skin(field); }
+		.key.none { color: #909090; }
+		.text { margin-top: 8px; }
+		.note { height: 28px; margin: 4px 0; color: #f75f5f; }
+		button { margin-right: 6px; }
+	</style>
+</head>
+<body>
+	<div class="key" data-class-none="key == ''">{{key == '' ? 'Press the new hotkey' : key}}</div>
+	<div class="text">Slot {{number}}: F1 to F12, also with Shift or Ctrl, or Ctrl with a letter or digit. "Clear" removes the hotkey.</div>
+	<div class="note">{{note}}</div>
+	<button data-event-click="accept()">Ok</button><button data-event-click="clear()">Clear</button>
+</body>
+</rml>

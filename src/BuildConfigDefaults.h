@@ -118,6 +118,11 @@ inline constexpr std::optional<bool> OptionHeldKeyWalking = optional; // (true)
 // Patella-Plus: the player can pull the client's own windows (bags, Battle, Skills, ...) out of their column, so that they float
 // over the map; off, they stay in it as in the original. Mods' windows can float in either case.
 inline constexpr std::optional<bool> OptionFloatingWindows = optional; // (true)
+// Patella-Plus: a row of slots for items and texts between the map and the console, and one more column for windows at the left, and
+// at the right beside the first one.
+inline constexpr std::optional<bool> OptionActionBar = optional;      // (false)
+inline constexpr std::optional<bool> OptionLeftSidePanel = optional;  // (false)
+inline constexpr std::optional<bool> OptionRightSidePanel = optional; // (false)
 // Advanced Graphics.
 inline constexpr std::optional<bool> OptionLightEffects = optional;        // (true) off: the original's dithered darkness
 inline constexpr std::optional<int> OptionNoStretching = optional;         // (chosen at the first start) 1 don't stretch the map, 0 stretch it

@@ -1,0 +1,17 @@
+<rml>
+<head>
+	<title>Action bar</title>
+	<link type="text/rcss" href="bar.rcss"/>
+</head>
+<body>
+	<div class="actionbar">
+		<div class="slot" data-for="slot : slots" data-attr-tooltip="slot.tooltip"
+			data-event-click="use(slot.number)" data-event-rightclick="menu(slot.number)" data-event-itemdrop="drop(slot.number, ev.item)">
+			<item data-if="slot.item != 0" data-attr-number="slot.item"/>
+			<div class="text" data-if="slot.text != ''" data-class-sent="slot.isSent">{{slot.text}}</div>
+			<div class="key" data-if="slot.key != ''">{{slot.key}}</div>
+			<div class="frame" data-if="slot.isMarked"/>
+		</div>
+	</div>
+</body>
+</rml>

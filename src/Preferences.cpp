@@ -325,6 +325,14 @@ bool TPreferences::GetFloatingWindows() const
 	return patella::buildconfig::Enforce(patella::buildconfig::OptionFloatingWindows, FloatingWindows);
 }
 
+// Patella-Plus, not in the original: the slots below the map, and the other columns. The modules make them.
+void TPreferences::SetActionBar(bool Value) { ActionBar = Value; }
+bool TPreferences::GetActionBar() const { return patella::buildconfig::Enforce(patella::buildconfig::OptionActionBar, ActionBar); }
+void TPreferences::SetLeftSidePanel(bool Value) { LeftSidePanel = Value; }
+bool TPreferences::GetLeftSidePanel() const { return patella::buildconfig::Enforce(patella::buildconfig::OptionLeftSidePanel, LeftSidePanel); }
+void TPreferences::SetRightSidePanel(bool Value) { RightSidePanel = Value; }
+bool TPreferences::GetRightSidePanel() const { return patella::buildconfig::Enforce(patella::buildconfig::OptionRightSidePanel, RightSidePanel); }
+
 // Patella-Plus, not in the original: W, A, S and D walk and the console's edit line takes no keys.
 void TPreferences::SetWasdWalking(bool Value)
 {
@@ -733,6 +741,7 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	DragFullStacks = false;
 	HeldKeyWalking = true;
 	FloatingWindows = true;
+	ActionBar = LeftSidePanel = RightSidePanel = false;
 	Antialiasing = false;
 	WalkFrameTime = 0;
 	ClientVersion = patella::CLIENT_VERSION_772;
@@ -1256,6 +1265,9 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.DragFullStacks = DragFullStacks;
 	Values.HeldKeyWalking = HeldKeyWalking;
 	Values.FloatingWindows = FloatingWindows;
+	Values.ActionBar = ActionBar;
+	Values.LeftSidePanel = LeftSidePanel;
+	Values.RightSidePanel = RightSidePanel;
 	Values.Antialiasing = Antialiasing;
 	Values.WalkFrameTime = WalkFrameTime;
 	Values.ClientVersion = ClientVersion;
@@ -1375,6 +1387,9 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	DragFullStacks = Values.DragFullStacks;
 	HeldKeyWalking = Values.HeldKeyWalking;
 	FloatingWindows = Values.FloatingWindows;
+	ActionBar = Values.ActionBar;
+	LeftSidePanel = Values.LeftSidePanel;
+	RightSidePanel = Values.RightSidePanel;
 	Antialiasing = Values.Antialiasing;
 	// Patella-Plus: a WalkFrameTime outside 0 to MaxWalkFrameTime is taken as the nearer end.
 	WalkFrameTime = std::clamp(Values.WalkFrameTime, 0, patella::buildconfig::MaxWalkFrameTime);
@@ -1446,6 +1461,9 @@ void TPreferences::ApplyFixedOptions()
 	DragFullStacks = Enforce(OptionDragFullStacks, DragFullStacks);
 	HeldKeyWalking = Enforce(OptionHeldKeyWalking, HeldKeyWalking);
 	FloatingWindows = Enforce(OptionFloatingWindows, FloatingWindows);
+	ActionBar = Enforce(OptionActionBar, ActionBar);
+	LeftSidePanel = Enforce(OptionLeftSidePanel, LeftSidePanel);
+	RightSidePanel = Enforce(OptionRightSidePanel, RightSidePanel);
 	Antialiasing = Enforce(OptionAntialiasing, Antialiasing);
 	WalkFrameTime = Enforce(OptionWalkFrameTime, WalkFrameTime);
 	ClientVersion = Enforce(OptionClientVersion, ClientVersion);

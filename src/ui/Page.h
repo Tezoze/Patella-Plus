@@ -290,6 +290,7 @@ public:
 	virtual void KeyPress(TPageKey Key, bool Shift, bool Control) = 0;
 	virtual void Text(std::string_view Utf8) = 0;
 	virtual void LeaveText() = 0;
+	virtual void EnterText() {} // gives the keyboard to the text field with the attribute "autofocus", if there is one
 
 	[[nodiscard]] virtual std::vector<TPageAction> TakeActions() = 0;  // in order
 	[[nodiscard]] virtual std::vector<std::string> TakeMessages() = 0; // mistakes that only show in use, a few of each page

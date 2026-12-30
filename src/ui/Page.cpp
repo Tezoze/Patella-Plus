@@ -1059,6 +1059,16 @@ void TRmlPage::LeaveText()
 	});
 }
 
+void TRmlPage::EnterText()
+{
+	Do([this] {
+		Rml::Element *const Its = Document == nullptr ? nullptr : Document->QuerySelector("[autofocus]");
+		if (Its == nullptr) return;
+		(void)Its->Focus();
+		if (TextField() == nullptr) Its->Blur();
+	});
+}
+
 bool TRmlPage::LeftButtonDown(int x, int y, TModifiers Held)
 {
 	if (IsBeside(x, y)) return MouseMove(x, y);

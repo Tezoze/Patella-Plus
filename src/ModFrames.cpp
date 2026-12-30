@@ -124,6 +124,13 @@ TPageBody::~TPageBody()
 	if (TextPage == this) TextPage = nullptr;
 }
 
+void TPageBody::EnterText()
+{
+	if (!Problem.empty()) return;
+	Page.EnterText();
+	if (Page.HasTextFocus()) SetTextPage(this);
+}
+
 void TPageBody::Leave()
 {
 	StopMouse();
@@ -444,6 +451,7 @@ protected:
 
 private:
 	TPageBody *Page;
+	bool HasEntered = false; // its field, at the first picture
 };
 
 std::optional<TModDialogInfo> Asked; // for the next MESSAGE_MOD_DIALOG
@@ -476,7 +484,9 @@ void TModDialogBody::Leave()
 
 void TModDialogBody::Draw([[maybe_unused]] int Surface, int x, int y)
 {
-	if (Page != nullptr) Page->Draw(x, y, Width, Height);
+	if (Page == nullptr) return;
+	Page->Draw(x, y, Width, Height);
+	if (!std::exchange(HasEntered, true) && Its.IsModules) Page->EnterText();
 }
 
 bool TModDialogBody::MouseMove(int x, int y)
@@ -562,6 +572,8 @@ bool IsModDialog(const TWindow *Window)
 {
 	return OpenDialog != nullptr && OpenDialog->Frame == Window;
 }
+
+bool IsModuleDialog(const TWindow *Window) { return IsModDialog(Window) && OpenDialog->Its.IsModules; }
 
 // The dialog goes at once: the mod may go on with something that needs the mouse.
 void CloseModDialog(int Window)

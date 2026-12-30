@@ -77,6 +77,7 @@ enum class TType {
 	Place,         // of a part; given, any of its fields may be missing
 	TargetHandler, // of ui.addMenuEntry and ui.pickTarget
 	OpenHandler,   // of client.claim
+	KeyHandler,    // of keys.next
 	DialogHandler, // of dialogs.claim
 	MenuEntries,   // of ui.menu
 	Nothing,
@@ -173,6 +174,8 @@ public:
 	// used again. With a number the reference is the host's, who lets go of it; with a text it isn't.
 	virtual std::expected<int, std::string> Connect(const TApiEntry &Event, int Handler) = 0;
 	virtual std::expected<int, std::string> BindKey(int Code, std::string_view Label, int Handler) = 0;
+	[[nodiscard]] virtual std::string KeyProblem(int /*Code*/) const { return {}; }                                           // why BindKey can't have it
+	virtual std::expected<int, std::string> TakeNextKey(int /*Handler*/) { return std::unexpected(std::string("not here")); } // for once, with the key's name; as Connect
 	virtual std::expected<int, std::string> AddTimer(double Ms, bool Repeats, int Handler) = 0;
 	virtual void Disconnect(int Connection) = 0; // may be gone already
 

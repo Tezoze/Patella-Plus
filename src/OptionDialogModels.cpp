@@ -328,7 +328,10 @@ std::vector<TSwitch> GeneralSwitches()
 		{"textualEffects", "Show Textual Effects", IsForced(OptionTextualEffects), &TPreferences::GetTextualEffects, &TPreferences::SetTextualEffects},
 		{"dragFullStacks", "Drag Full Stacks", IsForced(OptionDragFullStacks), &TPreferences::GetDragFullStacks, &TPreferences::SetDragFullStacks},
 		{"heldKeyWalking", "Continuous Key Walking", IsForced(OptionHeldKeyWalking), &TPreferences::GetHeldKeyWalking, &TPreferences::SetHeldKeyWalking},
-		{"floatingWindows", "Floating Windows", IsForced(OptionFloatingWindows), &TPreferences::GetFloatingWindows, &TPreferences::SetFloatingWindows}};
+		{"floatingWindows", "Floating Windows", IsForced(OptionFloatingWindows), &TPreferences::GetFloatingWindows, &TPreferences::SetFloatingWindows},
+		{"actionBar", "Action Bar", IsForced(OptionActionBar), &TPreferences::GetActionBar, &TPreferences::SetActionBar},
+		{"leftSidePanel", "Left Side Panel", IsForced(OptionLeftSidePanel), &TPreferences::GetLeftSidePanel, &TPreferences::SetLeftSidePanel},
+		{"rightSidePanel", "Second Right Side Panel", IsForced(OptionRightSidePanel), &TPreferences::GetRightSidePanel, &TPreferences::SetRightSidePanel}};
 }
 
 std::vector<TSwitch> ConsoleSwitches()

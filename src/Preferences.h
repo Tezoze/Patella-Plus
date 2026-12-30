@@ -165,6 +165,12 @@ public:
 	[[nodiscard]] bool GetHeldKeyWalking() const;
 	void SetFloatingWindows(bool Value);
 	[[nodiscard]] bool GetFloatingWindows() const;
+	void SetActionBar(bool Value);
+	[[nodiscard]] bool GetActionBar() const;
+	void SetLeftSidePanel(bool Value);
+	[[nodiscard]] bool GetLeftSidePanel() const;
+	void SetRightSidePanel(bool Value);
+	[[nodiscard]] bool GetRightSidePanel() const;
 	void SetWasdWalking(bool Value);
 	[[nodiscard]] bool GetWasdWalking() const;
 	void SetLogin(bool Remember, int Account, const char *Password);
@@ -299,6 +305,9 @@ private:
 	bool DragFullStacks{};      // Patella-Plus, not in the original
 	bool HeldKeyWalking{true};  // Patella-Plus, not in the original
 	bool FloatingWindows{true}; // Patella-Plus, not in the original
+	bool ActionBar{};           // Patella-Plus, not in the original
+	bool LeftSidePanel{};       // Patella-Plus, not in the original
+	bool RightSidePanel{};      // Patella-Plus, not in the original
 	bool WasdWalking{};         // Patella-Plus, not in the original: W, A, S and D walk, the console's line is off
 	bool Antialiasing{};        // Patella-Plus, not in the original: stretched pictures are smoothed
 	int WalkFrameTime{};        // Patella-Plus, not in the original: the shortest time a walking frame is shown (ms, 0: original)

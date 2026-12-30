@@ -571,6 +571,7 @@ std::string ArgumentProblem(lua_State *L, int Index, const TArgument &Argument)
 	case TType::Handler:
 	case TType::TargetHandler:
 	case TType::OpenHandler:
+	case TType::KeyHandler:
 	case TType::DialogHandler: return lua_isfunction(L, Index) ? std::string() : WrongType(L, Index, Argument.Name, "a function");
 	case TType::Position: return FieldsProblem(L, Index, Argument.Name, "a position", {"x", "y", "z"}, TType::Integer);
 	case TType::Creature: return FieldsProblem(L, Index, Argument.Name, "a creature", {"id"}, TType::Id);
@@ -833,6 +834,13 @@ int ActLook(TCallContext &Call) { return Done(Call, Call.Context.Game.Look(Call.
 int ActCrosshair(TCallContext &Call) { return Done(Call, Call.Context.Game.Crosshair(Call.Integer(1))); }
 int ActUse(TCallContext &Call) { return Done(Call, Call.Context.Game.UseItem(Call.Integer(1), "")); }
 int ActUseOn(TCallContext &Call) { return Done(Call, Call.Context.Game.UseItem(Call.Integer(1), Call.Text(2))); }
+int ActUseInPlace(TCallContext &Call) { return Done(Call, Call.Context.Game.UseInPlace(Call.Integer(1))); }
+
+int ActNeedsTarget(TCallContext &Call)
+{
+	lua_pushboolean(Call.L, Call.Context.Game.NeedsTarget(Call.Integer(1)) ? 1 : 0);
+	return 1;
+}
 
 // Lets go of a handler that nobody took.
 class THandler {
@@ -901,6 +909,20 @@ int KeysBind(TCallContext &Call)
 	std::string Problem;
 	const int Code = KeyCode(Call.Text(1), Problem).value_or(0);
 	return PushConnection(Call, 3, [&Call, Code](int Handler) { return Call.Context.BindKey(Code, Call.Text(2), Handler); });
+}
+
+int KeysProblem(TCallContext &Call)
+{
+	std::string Problem;
+	if (const std::optional<int> Code = KeyCode(Call.Text(1), Problem)) Problem = Call.Context.KeyProblem(*Code);
+	if (Problem.empty()) return 0;
+	lua_pushlstring(Call.L, Problem.data(), Problem.size());
+	return 1;
+}
+
+int KeysNext(TCallContext &Call)
+{
+	return PushConnection(Call, 1, [&Call](int Handler) { return Call.Context.TakeNextKey(Handler); });
 }
 
 // ---- The hooks ----
@@ -1073,6 +1095,13 @@ int ChatsMove(TCallContext &Call) { return Done(Call, Call.Context.Game.MoveChat
 int ChatsClose(TCallContext &Call) { return Done(Call, Call.Context.Game.CloseChat(Call.Text(1))); }
 int ChatsSetServerMessages(TCallContext &Call) { return Done(Call, Call.Context.Game.SetServerMessages(Call.Text(1), lua_toboolean(Call.L, 2) != 0)); }
 int ChatsMenu(TCallContext &Call) { return Done(Call, Call.Context.Game.ChatMenu(Call.Text(1))); }
+
+int ChatsOpenLine(TCallContext &Call)
+{
+	Call.Context.Game.OpenLine();
+	Call.Context.Refresh();
+	return 0;
+}
 
 int ChatsSetVolume(TCallContext &Call)
 {
@@ -1450,6 +1479,7 @@ std::vector<TApiEntry> MakeTable()
 		ForModules(MakeFunction("chats", "move", {{"key", Text}, {"index", Integer}}, Nothing, "Puts a channel's tab at another place, 1 is the first.", ChatsMove, false, PlaceProblem)),
 		ForModules(MakeFunction("chats", "close", {{"key", Text}}, Nothing, "Closes a channel and leaves it. An action: one per key press or click.", ChatsClose, false, ChatProblem)),
 		ForModules(MakeFunction("chats", "setServerMessages", {{"key", Text}, {"isOn", Boolean}}, Nothing, "Whether a channel shows the server's messages, too.", ChatsSetServerMessages)),
+		ForModules(MakeFunction("chats", "openLine", {}, Nothing, "With W, A, S and D walking: letters are written until the line is sent, as after a click into it.", ChatsOpenLine)),
 		ForModules(MakeFunction("chats", "setVolume", {{"volume", Text, false, VolumeWords}}, Nothing, "How the next line is said; \"say\" again after it.", ChatsSetVolume)),
 		ForModules(MakeFunction("chats", "menu", {{"key", Text}}, Nothing, "Opens the client's menu of a channel at the mouse. Only in answer to a press, which it doesn't use up.", ChatsMenu, false, PressProblem)),
 		ForModules(MakeFunction("chats", "send", {{"key", Text}, {"text", Text}}, Text,
@@ -1489,9 +1519,14 @@ std::vector<TApiEntry> MakeTable()
 		MakeAction("use", {{"itemId", Integer}}, "Uses an item you have. An error unless game.has(\"itemHotkeys\").", ActUse, "itemHotkeys"),
 		MakeAction("useOn", {{"itemId", Integer}, {"on", Text, false, "self target"}},
 			"Uses an item you have on yourself or on the creature you attack. An error unless game.has(\"itemHotkeys\").", ActUseOn, "itemHotkeys"),
+		ForModulesInGame(MakeAction("useInPlace", {{"itemId", Integer}}, "Uses an item from your equipment or an open container, as a click on it there does. In each version.", ActUseInPlace)),
+		MakeFunction("act", "needsTarget", {{"itemId", Integer}}, Boolean, "Whether an item is used on something, as a rune: then act.use refuses it.", ActNeedsTarget),
 
 		AtAnyTime(MakeFunction("keys", "bind", {{"keys", Text}, {"label", Text}, {"handler", Handler}}, Connection,
 			"Calls handler when you press the keys, such as \"Shift+F5\"; label, 60 characters at most, says what they do. A module's may come while game.isInside is false.", KeysBind, false, KeyProblem)),
+		ForModules(MakeFunction("keys", "problem", {{"key", Text}}, Text, "Why keys.bind can't have that key now, or nil.", KeysProblem, MayBeNil)),
+		ForModules(MakeFunction("keys", "next", {{"handler", KeyHandler}}, Connection,
+			"While a dialog of a module is open: handler gets the name of the next key that keys.bind takes, or \"Return\", once. Escape closes the dialog.", KeysNext)),
 
 		MakeFunction("settings", "check", {{"name", Text}, {"label", Text}, {"default", Boolean}}, Nothing, "Gives the player a box to check, on a page that the client makes.", SettingsAdd<TSetting::TKind::Check>, false, EntryProblem),
 		MakeFunction("settings", "slider", {{"name", Text}, {"label", Text}, {"default", Integer}, {"least", Integer}, {"most", Integer}}, Nothing, "Gives the player a whole number to choose.", SettingsAdd<TSetting::TKind::Slider>, false, EntryProblem),
@@ -1855,6 +1890,7 @@ std::string TypeText(TType Type, const char *Words)
 	case TType::Handler: return "() -> ()";
 	case TType::DialogHandler: return "(dialog: { read number: number, read kind: string, read values: any, read kept: any }?) -> ()";
 	case TType::TargetHandler: return "(target: Target) -> ()";
+	case TType::KeyHandler: return "(keys: string) -> ()";
 	case TType::OpenHandler: return "(isOpen: boolean, place: Place?, name: string) -> ()";
 	case TType::Position: return "Position";
 	case TType::Creature: return "Creature";

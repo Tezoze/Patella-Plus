@@ -112,6 +112,7 @@ public:
 	void KeyPress(TPageKey Key, bool Shift, bool Control) override;
 	void Text(std::string_view Utf8) override;
 	void LeaveText() override;
+	void EnterText() override;
 
 	std::vector<TPageAction> TakeActions() override { return std::exchange(Actions, {}); }
 	std::vector<std::string> TakeMessages() override;

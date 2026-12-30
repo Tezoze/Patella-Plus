@@ -50,6 +50,19 @@ return {
 		layout.addColumn(name, element)
 	end,
 
+	-- Its element isn't one any more. A window that is still in it floats from then on.
+	removeColumn = function(name: string)
+		local column = layout.findColumn(name)
+		if column == nil then
+			error(`there is no column "{name}"`, 2)
+		end
+		for _, window in table.clone(column.windows) do
+			layout.float(window, window.x, window.y)
+		end
+		layout.removeColumn(column)
+		layout.tell({})
+	end,
+
 	-- The free height of that column. math.huge: it isn't laid out yet, and its windows wait.
 	room = function(name: string): number
 		local column = layout.findColumn(name)

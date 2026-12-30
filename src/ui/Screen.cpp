@@ -1280,6 +1280,10 @@ public:
 	{
 		(void)Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.BothButtonsUp(x, y), true; });
 	}
+	void DropItem(int x, int y, int Id, int Count) override
+	{
+		(void)Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.DropItem(x, y, Id, Count), true; });
+	}
 	bool MouseWheel(int x, int y, int Direction) override
 	{
 		return Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.MouseWheel(x, y, Direction); });

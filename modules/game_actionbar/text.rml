@@ -1,0 +1,15 @@
+<rml>
+<head>
+	<title>Text of the slot</title>
+	<style>
+		input.text { width: 100%; }
+		.sent { margin: 8px 0; }
+		.sent div { display: inline-block; vertical-align: middle; margin-left: 4px; }
+	</style>
+</head>
+<body>
+	<input type="text" maxlength="255" autofocus data-value="text" data-event-change="entered(ev.linebreak)"/>
+	<div class="sent"><input type="checkbox" data-checked="isSent"/><div>Send automatically</div></div>
+	<button data-event-click="done()">Ok</button>
+</body>
+</rml>

@@ -865,7 +865,7 @@ private:
 			Window.Page->SetSize(Width, MaxContentHeight);
 			PageHeight = Window.Page->ContentHeight();
 		}
-		AskForModDialog({*Window.Body, *this, Window.Number, ClientText(Window.Page->Title()), ClientText(Window.ModName), Width, PageHeight});
+		AskForModDialog({*Window.Body, *this, Window.Number, ClientText(Window.Page->Title()), ClientText(Window.ModName), Width, PageHeight, Window.ModId.starts_with('@')});
 		Window.IsOpen = true;
 	}
 
