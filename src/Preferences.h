@@ -227,6 +227,10 @@ public:
 	[[nodiscard]] bool GetModulesInFolder() const;
 	[[nodiscard]] const std::vector<std::string> &GetModulesOff() const;
 	[[nodiscard]] bool SetModulesOff(std::vector<std::string> Value);
+	// Patella-Plus: the skin that the player has chosen, by its id; empty: none.
+	[[nodiscard]] bool GetSkinsAllowed() const;
+	[[nodiscard]] std::string GetSkin() const;
+	void SetSkin(std::string Value);
 	void SetDefaults(TTalkLists &Lists);
 	void SetContentWindowSize(int ID, int Size);
 	int GetContentWindowSize(int ID);
@@ -283,6 +287,7 @@ private:
 	// Patella-Plus: the mods that are on, and the modules that are off.
 	std::vector<std::string> Mods, ModulesOff;
 	bool ModDeveloper{};
+	std::string Skin;
 	bool LevelBar{};
 	bool ShowNewHints{};
 	// NumberOfKnownHints and NumberOfBuddyEntries: KnownHints.size() and Buddies.size().

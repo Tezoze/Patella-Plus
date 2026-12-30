@@ -237,7 +237,15 @@ bool TPageBody::LeftButtonDown(int x, int y, int Flags)
 // Only a click that began here: the button may also let go of an item or end a crosshair.
 bool TPageBody::LeftButtonUp(int x, int y, int Flags)
 {
-	if (!Held) return Page.MouseMove(x, y);
+	if (!Held) {
+		const bool Takes = Page.MouseMove(x, y);
+		if (Interaction().GetActionState() != ACTIONSTATE_DRAGGING) return Takes;
+		// It stays where it is: only the mod hears of it.
+		int Unused = 0;
+		const TObject Its = *Interaction().GetDragObject(&Unused, &Unused, &Unused, &Unused);
+		if (Its.Type != 0 && Its.Type != CREATURE) Page.DropItem(x, y, Its.Type, ObjectTypes().GetObjectFlag(Its.Type, CUMULATIVE) ? (std::max)(Its.Data, 1) : 1);
+		return Takes;
+	}
 	if (const int State = Interaction().GetActionState(); State == ACTIONSTATE_LEFT_RELEASED || State == ACTIONSTATE_RIGHT_RELEASED) { // the other one was held, too
 		StopMouse();
 		return true;

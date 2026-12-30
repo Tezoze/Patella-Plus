@@ -12,6 +12,7 @@
 #include <lualib.h>
 
 #include <algorithm>
+#include <charconv>
 #include <climits>
 #include <cmath>
 #include <cstring>
@@ -286,6 +287,20 @@ constexpr TViewField<TMessageView> MessageFields[] = {
 	{"level", TType::Integer, true, nullptr, "The speaker's level; nil where the server doesn't tell.", PushMember<&TMessageView::Level>},
 };
 
+constexpr TViewField<TTarget> TargetFields[] = {
+	{"creature", TType::Creature, true, nullptr, "The creature there, or nil. It may have gone since.", PushMember<&TTarget::Creature>},
+	{"item", TType::Item, true, nullptr, "The item there, or nil.", PushMember<&TTarget::Item>},
+	{"position", TType::Position, true, nullptr, "The field; nil for what you wear or have in a bag, and for a VIP. Of a creature clicked in a list it is where it stands.", PushMember<&TTarget::Position>},
+	{"name", TType::Text, false, nullptr, "Of a VIP: the character's name; else empty.", PushMember<&TTarget::Name>},
+};
+
+constexpr TViewField<TModButtonView> ModButtonFields[] = {
+	{"number", TType::Integer, false, nullptr, "For ui.pressModButton; no other button gets it again.", PushMember<&TModButtonView::Number>},
+	{"text", TType::Text, false, nullptr, "What is written on it.", PushMember<&TModButtonView::Text>},
+	{"tooltip", TType::Text, false, nullptr, "What the mouse shows over it.", PushMember<&TModButtonView::Tooltip>},
+	{"mod", TType::Text, false, nullptr, "The name of its mod.", PushMember<&TModButtonView::ModName>},
+};
+
 constexpr TViewField<TPartPlace> PlaceFields[] = {
 	{"height", TType::Integer, true, nullptr, "The height of what is in the window's frame, while it isn't minimized.", PushMember<&TPartPlace::Height>},
 	{"width", TType::Integer, true, nullptr, "The window's width while it floats.", PushMember<&TPartPlace::Width>},
@@ -474,6 +489,72 @@ std::string FieldsProblem(lua_State *L, int Index, std::string_view Name, std::s
 	return {};
 }
 
+// "#f0c040"
+std::optional<std::uint32_t> ColorOf(std::string_view Text)
+{
+	std::uint32_t Color = 0;
+	if (Text.size() != 7 || Text.front() != '#') return std::nullopt;
+	const auto [End, Error] = std::from_chars(Text.data() + 1, Text.data() + Text.size(), Color, 16);
+	if (Error != std::errc() || End != Text.data() + Text.size()) return std::nullopt;
+	return Color;
+}
+
+constexpr std::size_t MaxMarkText = 60; // characters
+
+// Out gets the look of a mark, where it isn't nullptr.
+std::string LookProblem(lua_State *L, int Index, std::string_view Name, TMarkLook *Out = nullptr)
+{
+	if (!lua_istable(L, Index)) return WrongType(L, Index, Name, "a table");
+	const auto OneProblem = [&](std::string_view Field) -> std::string {
+		if (Field == "frame" || Field == "color") {
+			const std::optional<std::uint32_t> Color = lua_type(L, -1) == LUA_TSTRING ? ColorOf(lua_tostring(L, -1)) : std::nullopt;
+			if (!Color) return std::format("{}.{} must be a colour such as \"#f0c040\"", Name, Field);
+			if (Out != nullptr && Field == "frame") Out->Frame = Color;
+			if (Out != nullptr && Field == "color") Out->Color = *Color;
+			return {};
+		}
+		if (Field == "text") {
+			if (std::string Problem = TextProblem(L, lua_gettop(L), std::format("{}.text", Name)); !Problem.empty()) return Problem;
+			std::size_t Size = 0;
+			const char *Begin = lua_tolstring(L, -1, &Size);
+			if (Size > 4 * MaxMarkText) return std::format("{}.text must have at most {} characters", Name, MaxMarkText);
+			if (std::string Problem = Size == 0 ? std::string() : LabelProblem({Begin, Size}, std::format("{}.text", Name)); !Problem.empty()) return Problem;
+			if (Out != nullptr) Out->Text.assign(Begin, Size);
+			return {};
+		}
+		if (Field == "bar") {
+			const double Bar = lua_type(L, -1) == LUA_TNUMBER ? lua_tonumber(L, -1) : -1;
+			if (!(Bar >= 0 && Bar <= 100)) return std::format("{}.bar must be a number from 0 to 100", Name);
+			if (Out != nullptr) Out->Bar = static_cast<int>(Bar);
+			return {};
+		}
+		return std::format("{} has no {}; it has: frame, color, text, bar", Name, Quoted(Field));
+	};
+	std::string Problem;
+	bool IsEmpty = true;
+	for (int Place = 0; Problem.empty() && (Place = lua_rawiter(L, Index, Place)) >= 0; IsEmpty = false) {
+		Problem = lua_type(L, -2) == LUA_TSTRING ? OneProblem(lua_tostring(L, -2)) : std::format("{} must have names", Name);
+		lua_pop(L, 2);
+	}
+	return Problem.empty() && IsEmpty ? std::format("{} is empty: it needs a frame, a text or a bar", Name) : Problem;
+}
+
+// Out gets the texts of the list.
+std::string TextsProblem(lua_State *L, int Index, std::string_view Name, std::vector<std::string> *Out = nullptr)
+{
+	if (!lua_istable(L, Index)) return WrongType(L, Index, Name, "a list of texts");
+	const int Count = lua_objlen(L, Index);
+	if (Count < 1 || std::cmp_greater(Count, MaxChoices)) return std::format("{} must be a list of 1 to {} texts", Name, MaxChoices);
+	std::string Problem;
+	for (int Place = 1; Place <= Count && Problem.empty(); ++Place) {
+		lua_rawgeti(L, Index, Place);
+		Problem = TextProblem(L, lua_gettop(L), std::format("{}[{}]", Name, Place));
+		if (Problem.empty() && Out != nullptr) Out->emplace_back(lua_tostring(L, -1));
+		lua_pop(L, 1);
+	}
+	return Problem;
+}
+
 std::string ArgumentProblem(lua_State *L, int Index, const TArgument &Argument)
 {
 	if (Argument.Optional && lua_isnoneornil(L, Index)) return {};
@@ -488,6 +569,7 @@ std::string ArgumentProblem(lua_State *L, int Index, const TArgument &Argument)
 		return WrongType(L, Index, Argument.Name, "a string or a number");
 	case TType::Boolean: return lua_isboolean(L, Index) ? std::string() : WrongType(L, Index, Argument.Name, "true or false");
 	case TType::Handler:
+	case TType::TargetHandler:
 	case TType::OpenHandler:
 	case TType::DialogHandler: return lua_isfunction(L, Index) ? std::string() : WrongType(L, Index, Argument.Name, "a function");
 	case TType::Position: return FieldsProblem(L, Index, Argument.Name, "a position", {"x", "y", "z"}, TType::Integer);
@@ -500,6 +582,8 @@ std::string ArgumentProblem(lua_State *L, int Index, const TArgument &Argument)
 	case TType::Actions: return ActionsProblem(L, Index, Argument.Name);
 	case TType::Options: return OptionsProblem(L, Index, Argument.Name, Argument.Words);
 	case TType::MenuEntries: return MenuProblem(L, Index, Argument.Name);
+	case TType::Look: return LookProblem(L, Index, Argument.Name);
+	case TType::Texts: return TextsProblem(L, Index, Argument.Name);
 	case TType::Any: return lua_isnone(L, Index) ? WrongType(L, Index, Argument.Name, "a value") : std::string();
 	default: break;
 	}
@@ -819,6 +903,92 @@ int KeysBind(TCallContext &Call)
 	return PushConnection(Call, 3, [&Call, Code](int Handler) { return Call.Context.BindKey(Code, Call.Text(2), Handler); });
 }
 
+// ---- The hooks ----
+
+std::string EntryProblem(const TCallContext &Call) { return LabelProblem(Call.Text(2), "text"); }
+
+int UiAddMenuEntry(TCallContext &Call)
+{
+	return PushConnection(Call, 3, [&Call](int Handler) { return Call.Context.AddHook(Call.Text(1), Call.Text(2), {}, Handler); });
+}
+
+std::string ButtonProblem(const TCallContext &Call)
+{
+	if (std::string Problem = LabelProblem(Call.Text(1), "text"); !Problem.empty()) return Problem;
+	return Call.Text(2).empty() ? std::string() : LabelProblem(Call.Text(2), "tooltip");
+}
+
+int UiAddButton(TCallContext &Call)
+{
+	return PushConnection(Call, 3, [&Call](int Handler) { return Call.Context.AddHook({}, Call.Text(1), Call.Text(2), Handler); });
+}
+
+int UiPickTarget(TCallContext &Call)
+{
+	THandler Handler(Call.L, 1);
+	const int Refused = Done(Call, Call.Context.PickTarget(Handler.Get()));
+	Handler.Take();
+	return Refused;
+}
+
+int UiModButtons(TCallContext &Call)
+{
+	PushValue(Call.L, Call.Context.ModButtons());
+	return 1;
+}
+
+int UiPressModButton(TCallContext &Call)
+{
+	Call.Context.PressModButton(Call.Integer(1));
+	return 0;
+}
+
+int SetMark(const TCallContext &Call, TMark Mark)
+{
+	if (Call.Has(2)) (void)LookProblem(Call.L, 2, "look", &Mark.Look); // it was checked
+	if (const std::string Problem = Call.Context.SetMark(std::move(Mark), Call.Has(2)); !Problem.empty()) Call.Fail(Problem);
+	return 0;
+}
+
+int MarksCreature(TCallContext &Call) { return SetMark(Call, {TMark::TKind::Creature, Call.CreatureId(1)}); }
+
+template <TMark::TKind Kind>
+int MarksPlace(TCallContext &Call)
+{
+	const TPosition Its = Call.Position(1);
+	return SetMark(Call, {Kind, 0, Its.X, Its.Y, Its.Z});
+}
+
+template <TSetting::TKind Kind>
+int SettingsAdd(TCallContext &Call)
+{
+	TSetting Its;
+	Its.Kind = Kind;
+	Its.Name = Call.Text(1);
+	Its.Label = Call.Text(2);
+	if constexpr (Kind == TSetting::TKind::Check) Its.Default.Value = lua_toboolean(Call.L, 3) != 0;
+	if constexpr (Kind == TSetting::TKind::Choice || Kind == TSetting::TKind::Text) Its.Default.Value = std::string(Call.Text(3));
+	if constexpr (Kind == TSetting::TKind::Slider) {
+		Its.Default.Value = Call.Number(3);
+		Its.Least = Call.Integer(4);
+		Its.Most = Call.Integer(5);
+	}
+	if constexpr (Kind == TSetting::TKind::Choice) (void)TextsProblem(Call.L, 4, "choices", &Its.Choices); // it was checked
+	std::string Problem = ProblemOf(Its);
+	if (Problem.empty()) Problem = Call.Context.AddSetting(std::move(Its));
+	if (!Problem.empty()) Call.Fail(Problem);
+	return 0;
+}
+
+int SettingsGet(TCallContext &Call)
+{
+	const std::optional<TJson> Value = Call.Context.SettingValue(Call.Text(1));
+	if (!Value) Call.Fail(std::format("there is no setting {}", Quoted(Call.Text(1))));
+	script::CheckTime(Call.L);
+	PushValue(Call.L, *Value);
+	return 1;
+}
+
 template <bool Repeats>
 int TimersAdd(TCallContext &Call)
 {
@@ -856,6 +1026,16 @@ int UiWindow(TCallContext &Call)
 	if (Refusal.Text.empty()) return 1;
 	if (Refusal.IsNoMistake) Call.Context.GameRefusal = Call.Message(Refusal.Text);
 	Call.Fail(Refusal.Text);
+}
+
+int UiReplace(TCallContext &Call)
+{
+	std::string Name(Call.Text(1));
+	lua_remove(Call.L, 1); // the others are where ui.window has them
+	lua_settop(Call.L, 4);
+	const TWindowRefusal Refusal = PushWindow(Call.L, Call.Context, TWindowRequest::TKind::Window, std::move(Name));
+	if (!Refusal.Text.empty()) Call.Fail(Refusal.Text);
+	return 1;
 }
 
 int UiMenu(TCallContext &Call)
@@ -1173,6 +1353,12 @@ TApiEntry MakeAction(const char *Name, std::vector<TArgument> Arguments, const c
 	return {"act", Name, TKind::Function, std::move(Arguments), TType::Nothing, false, true, Feature, Help, Function, Problem};
 }
 
+TApiEntry Acting(TApiEntry Entry)
+{
+	Entry.Acts = true;
+	return Entry;
+}
+
 TApiEntry AtAnyTime(TApiEntry Entry)
 {
 	Entry.AnyTime = true;
@@ -1307,6 +1493,18 @@ std::vector<TApiEntry> MakeTable()
 		AtAnyTime(MakeFunction("keys", "bind", {{"keys", Text}, {"label", Text}, {"handler", Handler}}, Connection,
 			"Calls handler when you press the keys, such as \"Shift+F5\"; label, 60 characters at most, says what they do. A module's may come while game.isInside is false.", KeysBind, false, KeyProblem)),
 
+		MakeFunction("settings", "check", {{"name", Text}, {"label", Text}, {"default", Boolean}}, Nothing, "Gives the player a box to check, on a page that the client makes.", SettingsAdd<TSetting::TKind::Check>, false, EntryProblem),
+		MakeFunction("settings", "slider", {{"name", Text}, {"label", Text}, {"default", Integer}, {"least", Integer}, {"most", Integer}}, Nothing, "Gives the player a whole number to choose.", SettingsAdd<TSetting::TKind::Slider>, false, EntryProblem),
+		MakeFunction("settings", "choice", {{"name", Text}, {"label", Text}, {"default", Text}, {"choices", Texts}}, Nothing, "Gives the player one of these texts to choose.", SettingsAdd<TSetting::TKind::Choice>, false, EntryProblem),
+		MakeFunction("settings", "text", {{"name", Text}, {"label", Text}, {"default", Text}}, Nothing, "Gives the player a line to write, of 200 bytes at most.", SettingsAdd<TSetting::TKind::Text>, false, EntryProblem),
+		MakeFunction("settings", "get", {{"name", Text}}, Any, "What the player has chosen, for all characters; the default until then.", SettingsGet),
+		MakeEvent("settings", "onChange", {{"name", Text}, {"now", Any}}, "Calls handler when the player has changed one of the mod's settings."),
+
+		MakeFunction("marks", "creature", {{"creature", Creature}, {"look", Look, Optional}}, Nothing,
+			"Marks a creature on the map, in place of the mark that this mod gave it before; nil takes that away. Seen only while the client shows the creature.", MarksCreature),
+		MakeFunction("marks", "field", {{"position", Position}, {"look", Look, Optional}}, Nothing, "The same for a field, on your own floor.", MarksPlace<TMark::TKind::Field>),
+		MakeFunction("marks", "minimap", {{"position", Position}, {"look", Look, Optional}}, Nothing, "The same for a place on the minimap: a dot in the colour. The mouse shows its text; a bar isn't shown.", MarksPlace<TMark::TKind::Minimap>),
+
 		AtAnyTime(MakeFunction("timers", "after", {{"ms", Number}, {"handler", Handler}}, Connection, "Calls handler once, after so many milliseconds (50 or more).", TimersAdd<false>)),
 		AtAnyTime(MakeFunction("timers", "every", {{"ms", Number}, {"handler", Handler}}, Connection, "Calls handler again and again, every so many milliseconds (50 or more).", TimersAdd<true>)),
 
@@ -1322,6 +1520,17 @@ std::vector<TApiEntry> MakeTable()
 			"Shows a page over the map, without a frame. Clicks go through it, except on its buttons.", UiWindow<TWindowRequest::TKind::Overlay>)),
 		AtAnyTime(MakeFunction("ui", "dialog", {{"file", Text}, {"data", Data, Optional}, {"actions", Actions, Optional}, {"options", Options, Optional, "name width height"}}, Window,
 			"Opens a page in front of everything, only in answer to a key press or a click. An error while another menu or dialog is open.", UiWindow<TWindowRequest::TKind::Dialog>)),
+		MakeFunction("ui", "replace", {{"name", Text, false, ToggleWords}, {"file", Text}, {"data", Data, Optional}, {"actions", Actions, Optional}, {"options", Options, Optional, "name height width place"}}, Window,
+			"Your page in place of the client's window: its button opens and closes yours. The client's comes back when the mod ends.", UiReplace),
+		MakeFunction("ui", "addMenuEntry", {{"menu", Text, false, MenuWords}, {"text", Text}, {"handler", TargetHandler}}, Connection,
+			"Puts an entry at the end of the client's menus of a creature, of a player, of an item or of a VIP, with the mod's name beside it. The click on it is a press.", UiAddMenuEntry, false, EntryProblem),
+		MakeFunction("ui", "addButton", {{"text", Text}, {"tooltip", Text}, {"handler", Handler}}, Connection,
+			"Puts a button below the client's in the panel; about six letters have room. The click on it is a press.", UiAddButton, false, ButtonProblem),
+		MakeFunction("ui", "pickTarget", {{"handler", TargetHandler}}, Nothing,
+			"Shows the crosshair and calls handler with what the player clicks: that is a press, and does nothing else. Only in answer to a press, which it leaves unused.", UiPickTarget, false, PressProblem),
+		ForModulesInGame(MakeFunction("ui", "modButtons", {}, ModButtons, "The buttons that mods have added, in a new table.", UiModButtons)),
+		ForModules(MakeEvent("ui", "onModButtons", {}, "Calls handler when ui.modButtons has changed.")),
+		ForModulesInGame(Acting(MakeFunction("ui", "pressModButton", {{"number", Integer}}, Nothing, "Presses a mod's button. An action: one per key press or click.", UiPressModButton))),
 		ForModules(MakeFunction("ui", "load", {{"file", Text}, {"options", Options, Optional, "parent data actions caller"}}, Element,
 			"Puts the elements of an RML file at the end of parent, or of the screen; gives the first. caller = true: the file is one of the module that called yours.", UiLoad)),
 		ForModules(MakeFunction("ui", "create", {{"tag", Text}, {"parent", Element, Optional}}, Element, "Makes one element at the end of parent, or of the screen.", UiCreate)),
@@ -1645,6 +1854,7 @@ std::string TypeText(TType Type, const char *Words)
 	case TType::Boolean: return "boolean";
 	case TType::Handler: return "() -> ()";
 	case TType::DialogHandler: return "(dialog: { read number: number, read kind: string, read values: any, read kept: any }?) -> ()";
+	case TType::TargetHandler: return "(target: Target) -> ()";
 	case TType::OpenHandler: return "(isOpen: boolean, place: Place?, name: string) -> ()";
 	case TType::Position: return "Position";
 	case TType::Creature: return "Creature";
@@ -1664,6 +1874,10 @@ std::string TypeText(TType Type, const char *Words)
 	case TType::States: return "{ State }";
 	case TType::FightModes: return "FightModes";
 	case TType::Message: return "Message";
+	case TType::Target: return "Target";
+	case TType::ModButtons: return "{ ModButton }";
+	case TType::Texts: return "{ string }";
+	case TType::Look: return "{ frame: string?, color: string?, text: string?, bar: number? }";
 	case TType::Any: return "any";
 	case TType::Connection: return "Connection";
 	case TType::Data: return "any";
@@ -1788,6 +2002,8 @@ std::vector<TViewText> ViewTexts()
 		DescribeView("Ware", "What an NPC sells or buys, as it was when you asked: a copy that never changes.", WareFields),
 		DescribeView("NpcTrade", "The trade with an NPC as it was when you asked: a copy that never changes.", NpcTradeFields),
 		DescribeView("Message", "Something that somebody said.", MessageFields),
+		DescribeView("Target", "What the player has clicked, or a menu was opened for.", TargetFields),
+		DescribeView("ModButton", "A button that a mod has added to the panel.", ModButtonFields),
 		DescribeView("Place", "Where the player left a window. Given to client.remember, it is a table with any of these.", PlaceFields),
 		DescribeView("Part", "A window that is the client's inside, as it was when you were told: a copy that never changes.", PartFields),
 		{"Connection", "What keeps a handler connected.", {{"stop", "(self: Connection) -> ()", "Ends it: the handler isn't called again."}}},
@@ -1951,6 +2167,8 @@ void RegisterApi(TMachine &Machine, TModContext *const *Running)
 	MakeView<WareFields, 0>(L, "Ware");
 	MakeView<NpcTradeFields, 0>(L, "NpcTrade");
 	MakeView<MessageFields, 0>(L, "Message");
+	MakeView<TargetFields, 0>(L, "Target");
+	MakeView<ModButtonFields, 1>(L, "ModButton");
 	MakeView<PlaceFields, 0>(L, "Place");
 	MakeView<PartFields, 0>(L, "Part");
 	RegisterUi(L);
@@ -1981,6 +2199,8 @@ void PushView(lua_State *L, const TTradeView &View) { PushFields(L, View, TradeF
 void PushView(lua_State *L, const TWareView &View) { PushFields(L, View, WareFields, "Ware"); }
 void PushView(lua_State *L, const TNpcTradeView &View) { PushFields(L, View, NpcTradeFields, "NpcTrade"); }
 void PushView(lua_State *L, const TMessageView &View) { PushFields(L, View, MessageFields, "Message"); }
+void PushView(lua_State *L, const TTarget &View) { PushFields(L, View, TargetFields, "Target"); }
+void PushView(lua_State *L, const TModButtonView &View) { PushFields(L, View, ModButtonFields, "ModButton"); }
 void PushView(lua_State *L, const TPartView &View) { PushFields(L, View, PartFields, "Part"); }
 void PushView(lua_State *L, const TPartPlace &View) { PushFields(L, View, PlaceFields, "Place"); }
 

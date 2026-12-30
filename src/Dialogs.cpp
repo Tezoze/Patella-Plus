@@ -256,6 +256,11 @@ TWindow *CreateHotkeyDialog(int ObjectType, int ObjectData)
 	return patella::MakeModuleDialog(patella::HotkeysModel(ObjectType, ObjectData));
 }
 
+TWindow *CreateSkinsDialog()
+{
+	return patella::MakeModuleDialog(patella::SkinsModel());
+}
+
 // Escape is Ok: what the page does is done at once.
 TDialog *CreateModsDialog()
 {
@@ -265,6 +270,16 @@ TDialog *CreateModsDialog()
 	Dialog->SetCancelButton(nullptr, TCallback(Body, 1));
 	Dialog->CancelCallback = TCallback(Body, 1);
 	return Dialog;
+}
+
+namespace {
+std::string SettledMod; // the id of the mod whose settings are asked, for the page after them
+}
+
+TWindow *CreateModSettingsDialog()
+{
+	patella::TDialogModelOwner Model = patella::ModSettingsModel(SettledMod);
+	return Model == nullptr ? nullptr : patella::MakeModuleDialog(std::move(Model));
 }
 
 // --- TDialog ----------------------------------------------------------------------
@@ -639,7 +654,8 @@ TModsDialog::TModsDialog()
 	}
 	Read();
 	if (!HasNoMods()) { // else the page says first where to put them
-		ListBox->SetSelection(0);
+		const auto Before = std::ranges::find(Infos, std::exchange(SettledMod, {}), &patella::mods::TModInfo::Id);
+		ListBox->SetSelection(Before == Infos.end() ? 0 : static_cast<int>(Before - Infos.begin()));
 		HandleEvent(EVENT_LIST_SELECTED);
 	}
 	Arrange();
@@ -801,8 +817,9 @@ void TModsDialog::ShowSelected()
 		AskedFor.clear();
 	const bool IsModule = HasId && Mod->IsModule;
 	ShowWindowsButton(HasId && Mod->HasClosedWindows);
-	ShowRestoreButton(IsModule);
-	RestoreButton->SetEnabled(IsModule && Mod->CanRestore);
+	ShowRestoreButton(IsModule || (HasId && Mod->HasSettings));
+	RestoreButton->SetText(IsModule ? "Restore" : "Settings");
+	RestoreButton->SetEnabled(!IsModule || Mod->CanRestore);
 	const std::string State = Asks ? "Do you agree to these rights?" : (Mod == nullptr ? "" : Mod->State);
 	std::vector<std::string> StateLines = Wrap(OneLine(State), SkinProperties().ListBox.Font, StateBox->TextWidth);
 	if (IsModule && Mod->IsNeeded)
@@ -859,6 +876,13 @@ void TModsDialog::HandleEvent(int Event)
 			return;
 		if (Mod->IsModule) {
 			ChooseModule(Event, *Mod);
+			return;
+		}
+		if (Event == EVENT_MODS_RESTORE) { // this page comes again after them, before whatever waits
+			SettledMod = Mod->Id;
+			Interaction().AddMessageFirst(MESSAGE_MODS_DIALOG, 0, 0);
+			Interaction().AddMessageFirst(MESSAGE_MOD_SETTINGS_DIALOG, 0, 0);
+			Interaction().SetActionState(ACTIONSTATE_NONE);
 			return;
 		}
 		const std::string Id = Mod->Id;

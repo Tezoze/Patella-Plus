@@ -23,6 +23,8 @@
 #include "Preferences.h"
 #include "ClientVersion.h"
 #include "Skins.h"
+#include "mods/ClientHooks.h"
+#include "mods/Mods.h"
 #include "Status.h"
 #include "Surface.h"
 #include "Talk.h"
@@ -31,9 +33,13 @@
 #include "sysinc.h"
 #include "GUI.h"
 #include "common.h"
+#include "types/Cp1252.h"
 #include "types/FixedString.h"
 #include <cstdint>
 #include <cstring>
+#include <format>
+#include <string_view>
+#include <utility>
 
 // cppcoreguidelines-owning-memory and cppcoreguidelines-pro-type-vararg are off for the file, for the original's raw
 // owners (the window tree owns its children, the message queue its blocks, the lists their entries) and its varargs
@@ -241,6 +247,14 @@ void TContextMenu::AddSeparator()
 	AppendChild(new TSeparator(true));
 }
 
+// The mod's name stands where the client's entries have their key: none can look like one of the client's.
+void TContextMenu::AddModEntries(std::string_view Menu)
+{
+	Separator = true;
+	for (const patella::mods::TModEntry &Its : Mods().MenuEntries(Menu))
+		AddEntry(EVENT_MENU_MOD + Its.Number, Its.Text.c_str(), std::format("[{}]", Its.ModName.substr(0, 17)).c_str());
+}
+
 // --- TObjectContextMenu --------------------------------------------------------
 
 // The shortcuts are shown with the modern controls only. The rotate test
@@ -363,7 +377,11 @@ TObjectContextMenu::TObjectContextMenu()
 				Separator = true;
 			}
 		}
+		HasModCreature = Creatures().SeenCreature(CreatureID) != nullptr; // not one of another floor
+		if (HasModCreature) AddModEntries(Creatures().IsPlayer(CreatureID) ? "player" : "creature");
 	}
+	if (LookedObject != CREATURE)
+		AddModEntries("item");
 }
 
 // "Move up" moves the object to z 0xfe of its container's position, the
@@ -371,6 +389,12 @@ TObjectContextMenu::TObjectContextMenu()
 // in.
 void TObjectContextMenu::HandleEvent(int Event)
 {
+	if (Event > EVENT_MENU_MOD) {
+		patella::mods::TTarget Target = patella::mods::TargetOfObject(LookedObject, LookedObjectX, LookedObjectY, LookedObjectZ);
+		if (const auto Its = patella::mods::TargetOfCreature(CreatureID)) Target.Creature = Its->Creature;
+		if (!HasModCreature || Target.Creature) Mods().ChooseEntry(Event - EVENT_MENU_MOD, std::move(Target)); // else it has gone
+		return;
+	}
 	switch (Event) {
 	case EVENT_MENU_LOOK:
 		Communication().SendLook(LookedObjectX, LookedObjectY, LookedObjectZ, LookedObject.Type, LookedObjectIndex);
@@ -591,10 +615,15 @@ TCreatureContextMenu::TCreatureContextMenu(uint32 CreatureID)
 			Separator = true;
 		}
 	}
+	AddModEntries(Creatures().IsPlayer(this->CreatureID) ? "player" : "creature");
 }
 
 void TCreatureContextMenu::HandleEvent(int Event)
 {
+	if (Event > EVENT_MENU_MOD) {
+		if (auto Target = patella::mods::TargetOfCreature(CreatureID)) Mods().ChooseEntry(Event - EVENT_MENU_MOD, std::move(*Target));
+		return;
+	}
 	switch (Event) {
 	case EVENT_MENU_ATTACK:
 		Creatures().SetAttackID(CreatureID);
@@ -739,10 +768,19 @@ TBuddyContextMenu::TBuddyContextMenu(uint32 _CharacterID)
 			Separator = true;
 		}
 	}
+	if (Position != -1)
+		AddModEntries("vip");
 }
 
 void TBuddyContextMenu::HandleEvent(int Event)
 {
+	if (Event > EVENT_MENU_MOD) {
+		const int Position = Creatures().GetBuddyPosition(CharacterID);
+		patella::mods::TTarget Target;
+		if (Position != -1) Target.Name = patella::text::Cp1252ToUtf8(Creatures().GetBuddyListName(Position));
+		if (Position != -1) Mods().ChooseEntry(Event - EVENT_MENU_MOD, std::move(Target));
+		return;
+	}
 	switch (Event) {
 	case EVENT_MENU_REPORT_OFFENCE: { // Patella-Plus: 8.60's, no bot report (Tibia.exe 8.60 FUN_004539f0)
 		const int Position = Creatures().GetBuddyPosition(CharacterID);

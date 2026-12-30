@@ -407,7 +407,8 @@ void patella::TGUI::LeftButtonUp(int x, int y, int Flags)
 	case ACTIONSTATE_DRAGGING:
 	case ACTIONSTATE_USE_WITH:
 	case ACTIONSTATE_TRADE_WITH:
-	case ACTIONSTATE_HOTKEY_OBJECT: // Patella-Plus
+	case ACTIONSTATE_HOTKEY_OBJECT: // Patella-Plus: these two
+	case ACTIONSTATE_MOD_TARGET:
 		MainWindow->LeftButtonUp(x, y, Flags);
 		Interaction.SetActionState(ACTIONSTATE_NONE);
 		break;
@@ -416,7 +417,7 @@ void patella::TGUI::LeftButtonUp(int x, int y, int Flags)
 		PATELLA_ASSERT(ModalWindow!=nullptr);
 		ModalWindow->LeftButtonUp(x - ModalWindow->OffsetX, y - ModalWindow->OffsetY, Flags);
 		if (Interaction.GetActionState() == ACTIONSTATE_NONE || Interaction.GetActionState() == ACTIONSTATE_USE_WITH || Interaction.GetActionState() == ACTIONSTATE_TRADE_WITH
-			|| Interaction.GetActionState() == ACTIONSTATE_HOTKEY_OBJECT) {
+			|| Interaction.GetActionState() == ACTIONSTATE_HOTKEY_OBJECT || Interaction.GetActionState() == ACTIONSTATE_MOD_TARGET) {
 			DeleteComponent(ModalWindow);
 			ModalWindow = nullptr;
 		}
@@ -453,7 +454,7 @@ void patella::TGUI::LeftButtonDoubleClick(int x, int y, int Flags)
 		PATELLA_ASSERT(ModalWindow!=nullptr);
 		ModalWindow->LeftButtonDoubleClick(x - ModalWindow->OffsetX, y - ModalWindow->OffsetY, Flags);
 		if (Interaction.GetActionState() == ACTIONSTATE_NONE || Interaction.GetActionState() == ACTIONSTATE_USE_WITH || Interaction.GetActionState() == ACTIONSTATE_TRADE_WITH
-			|| Interaction.GetActionState() == ACTIONSTATE_HOTKEY_OBJECT) {
+			|| Interaction.GetActionState() == ACTIONSTATE_HOTKEY_OBJECT || Interaction.GetActionState() == ACTIONSTATE_MOD_TARGET) {
 			DeleteComponent(ModalWindow);
 			ModalWindow = nullptr;
 		}
@@ -525,7 +526,8 @@ void patella::TGUI::RightButtonUp(int x, int y, int Flags)
 		break;
 	case ACTIONSTATE_USE_WITH:
 	case ACTIONSTATE_TRADE_WITH:
-	case ACTIONSTATE_HOTKEY_OBJECT: // Patella-Plus
+	case ACTIONSTATE_HOTKEY_OBJECT: // Patella-Plus: these two
+	case ACTIONSTATE_MOD_TARGET:
 		Interaction.SetActionState(ACTIONSTATE_NONE);
 		break;
 	default:
@@ -1350,6 +1352,12 @@ void patella::TGUI::ProcessEvents()
 		}
 		case MESSAGE_MODS_DIALOG: // Patella-Plus
 			ModalWindow = CreateModsDialog();
+			break;
+		case MESSAGE_MOD_SETTINGS_DIALOG: // Patella-Plus; it may not run any more
+			ModalWindow = CreateModSettingsDialog();
+			break;
+		case MESSAGE_SKINS_DIALOG: // Patella-Plus
+			ModalWindow = CreateSkinsDialog();
 			break;
 		case MESSAGE_MOD_DIALOG: // Patella-Plus; it may be gone again
 			ModalWindow = patella::CreateModDialog((int)Param1);

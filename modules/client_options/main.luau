@@ -4,6 +4,7 @@
 
 local corelib = modules.require("corelib")
 local hotkeys = require("hotkeys")
+local modSettings = require("mod_settings")
 
 type Option = {
 	id: string, kind: string, text: string, tooltip: string, isUsable: boolean,
@@ -161,7 +162,52 @@ local kinds: { [string]: (question: Question) -> any } = {
 		return { dialog = dialog, form = form }
 	end,
 
+	-- A line for each, and below them what is known of the chosen one.
+	["options-skins"] = function(question)
+		local skins: { { name: string, about: string, problem: string } } = question.values.skins
+		local list: any
+		local dialog = corelib.dialog({
+			title = question.values.title, width = 260, buttons = { OK, CANCEL }, onButton = question.answer,
+			onKey = function(key: string)
+				if key == "Up" then
+					list.move(-1)
+				elseif key == "Down" then
+					list.move(1)
+				end
+			end,
+		})
+		local about: Element
+		local function show()
+			local its = skins[list.selected()]
+			local isBad = its ~= nil and its.problem ~= ""
+			local text = if its == nil then "" elseif isBad then its.problem else its.about
+			about.text = text
+			about:setAttribute("tooltip", text)
+			about:setClass("wrong", isBad)
+		end
+		local form = corelib.form(dialog.content, function()
+			show()
+			question.note()
+		end)
+		local rows = {}
+		for index, its in skins do
+			rows[index] = { text = its.name, class = if its.problem == "" then "client-skin" else "client-skin-wrong" }
+		end
+		list = form:list({ name = "skin", x = 0, y = 0, width = 260, height = 104, rows = rows, selected = question.values.chosen })
+		about = form:text({ x = 0, y = 112, width = 260, height = 42, text = "\n", class = "client-skin-about" })
+		form:text({ x = 0, y = 160, width = 260, text = "Skins are folders in:" })
+		local folder = form:text({ x = 0, y = 174, width = 260, text = question.values.folder, class = "client-option-name" })
+		folder:setAttribute("tooltip", question.values.folder)
+		dialog.content:setStyle("height", "188px")
+		show()
+		return { dialog = dialog, form = form, fill = function(kept: any)
+			form:fill(kept)
+			show()
+		end }
+	end,
+
 	hotkeys = hotkeys,
+	["mod-settings"] = modSettings,
 }
 
 local show = corelib.asks(kinds)

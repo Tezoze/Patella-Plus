@@ -35,6 +35,7 @@ inline constexpr const char *StartWords = "enterGame account options info exit";
 inline constexpr const char *ToggleWords = "skills battle vip";
 inline constexpr const char *OptionWords = "experienceBar levelBar magicLevelBar staminaBar fistBar clubBar swordBar axeBar distanceBar shieldingBar fishingBar floatingWindows wasdWalking";
 
+inline constexpr const char *MenuWords = "creature player item vip"; // the client's menus that take entries of mods
 inline constexpr const char *VolumeWords = "say whisper yell";
 inline constexpr const char *SortBuyWords = "name price weight";
 inline constexpr const char *SortSellWords = "name price amount";
@@ -188,6 +189,21 @@ struct TContainerView {
 	int Opening = 0;    // another one each time the server opens it, also with the same number
 };
 
+// What a menu was opened for, or what the player has picked: each where there is one.
+struct TTarget {
+	std::optional<TCreatureView> Creature;
+	std::optional<TItem> Item;
+	std::optional<TPosition> Position; // none for what lies in a bag or is worn
+	std::string Name;                  // of a VIP
+};
+
+// A button that a mod has put into the panel.
+struct TModButtonView {
+	int Number = 0;
+	std::string Text, Tooltip, ModName;
+	bool operator==(const TModButtonView &) const = default;
+};
+
 // What the client shows beside the equipment: a condition, the skull or the guild war.
 struct TStateView {
 	std::string Icon; // the end of the skin's name, as in "state-poisoned"
@@ -271,6 +287,7 @@ inline constexpr TDialogKind DialogKinds[] = {
 	{"mark", "client_texts"},
 	{"menu", "client_menus"},
 	{"message", "client_dialogs"},
+	{"mod-settings", "client_options"},
 	{"move-objects", "client_dialogs"},
 	{"new-channel", "client_texts"},
 	{"options", "client_options"},
@@ -279,6 +296,7 @@ inline constexpr TDialogKind DialogKinds[] = {
 	{"options-graphics", "client_options"},
 	{"options-graphics-advanced", "client_options"},
 	{"options-network", "client_options"},
+	{"options-skins", "client_options"},
 	{"outfit", "game_outfit"},
 	{"quest", "game_questlog"},
 	{"question", "client_dialogs"},
@@ -335,6 +353,7 @@ public:
 	virtual std::string Look(TPosition Position) = 0;
 	virtual std::string UseItem(int ItemId, std::string_view On) = 0; // On: "", "self", "target"
 	virtual std::string Crosshair(int ItemId) = 0;
+	virtual std::string PickTarget() = 0; // the crosshair for IMods::Picked; answers as an action
 	virtual double Milliseconds() = 0;
 	// For the client's own modules.
 	virtual std::string Command(std::string_view Name) = 0; // of CommandWords; answers as an action

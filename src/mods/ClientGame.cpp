@@ -25,6 +25,7 @@
 #include "Talk.h"
 #include "Utils.h"
 #include "common.h"
+#include "mods/ClientHooks.h"
 #include "mods/ClientScreen.h"
 #include "mods/ClientStates.h"
 #include "mods/ClientWindows.h"
@@ -211,7 +212,7 @@ std::optional<TWareView> FindWare(int Id, int Data, int TWareView::*Most)
 bool IsMouseBusy()
 {
 	const int State = ::Interaction().GetActionState();
-	return State == ACTIONSTATE_DRAGGING || State == ACTIONSTATE_USE_WITH || State == ACTIONSTATE_TRADE_WITH || State == ACTIONSTATE_HOTKEY_OBJECT;
+	return State == ACTIONSTATE_DRAGGING || State == ACTIONSTATE_USE_WITH || State == ACTIONSTATE_TRADE_WITH || State == ACTIONSTATE_HOTKEY_OBJECT || State == ACTIONSTATE_MOD_TARGET;
 }
 
 TCreatureView CreatureView(const TCreature &Creature)
@@ -727,19 +728,33 @@ public:
 		return {};
 	}
 
+	// Letting go of a button would choose the target at once, wherever the mouse is. The left one may be down in every state: it went
+	// down in a dialog that a key has closed. The pending action knows it.
+	static std::string CrosshairProblem(int Own)
+	{
+		const int State = ::Interaction().GetActionState();
+		if (In(State, ACTIONSTATE_LEFT_BUTTON_DOWN, ACTIONSTATE_DRAGGING) || ::Interaction().GetPendingActionNumber() != 0
+			|| ::GUI().MainWindow->GetCapture() != nullptr)
+			return ButtonIsHeld;
+		return State == ACTIONSTATE_NONE || State == Own ? "" : "you are choosing something else with the mouse";
+	}
+
+	std::string PickTarget() override
+	{
+		if (!HasGameWindow()) return NotInGame;
+		if (::GUI().ModalWindow != nullptr) return DialogIsOpen;
+		std::string Problem = CrosshairProblem(ACTIONSTATE_MOD_TARGET);
+		if (Problem.empty()) ::Interaction().SetActionState(ACTIONSTATE_MOD_TARGET);
+		return Problem;
+	}
+
 	std::string Crosshair(int ItemId) override
 	{
 		if (const char *Reason = Obstacle()) return Reason;
 		if (::GUI().ModalWindow != nullptr) return DialogIsOpen; // it has the mouse
 		if (!IsItem(ItemId)) return NoSuchItem;
 		if (!::ObjectTypes().GetObjectFlag(ItemId, MULTIUSE)) return "this item needs no target";
-		// Letting go of the button would use the item at once, wherever the mouse is. The left one may be down in every state:
-		// it went down in a dialog that a key has closed. The pending action knows it.
-		const int State = ::Interaction().GetActionState();
-		if (In(State, ACTIONSTATE_LEFT_BUTTON_DOWN, ACTIONSTATE_DRAGGING) || ::Interaction().GetPendingActionNumber() != 0
-			|| ::GUI().MainWindow->GetCapture() != nullptr)
-			return ButtonIsHeld;
-		if (State != ACTIONSTATE_NONE && State != ACTIONSTATE_USE_WITH) return "you are choosing something else with the mouse";
+		if (std::string Problem = CrosshairProblem(ACTIONSTATE_USE_WITH); !Problem.empty()) return Problem;
 		if (HasObjectHotkeys(Version())) {
 			::Interaction().SetUseObject(TObject{ItemId, ItemData(ItemId)}, 0, POSITION_NOT_ON_MAP, 0, 0);
 		} else {
@@ -1102,6 +1117,15 @@ public:
 		Save();
 	}
 
+	bool SkinsAllowed() override { return ::Preferences().GetSkinsAllowed(); }
+	std::string Skin() override { return platform::HasArgument("--own-modules") ? std::string() : ::Preferences().GetSkin(); }
+
+	void SetSkin(const std::string &Id) override
+	{
+		::Preferences().SetSkin(Id);
+		Save();
+	}
+
 private:
 	TClientGame &Game;
 
@@ -1222,6 +1246,32 @@ public:
 	{
 		if (THost *Used = MakeHost()) Used->Restore(Id);
 	}
+	std::vector<TModEntry> MenuEntries(std::string_view Menu) override { return Host ? Host->MenuEntries(Menu) : std::vector<TModEntry>(); }
+	void ChooseEntry(int Number, TTarget Target) override
+	{
+		if (Host) Host->ChooseEntry(Number, std::move(Target));
+	}
+	void Picked(TTarget Target) override
+	{
+		if (Host) Host->Picked(std::move(Target));
+	}
+	const std::vector<TMark> &Marks() override
+	{
+		static const std::vector<TMark> None;
+		return Host ? Host->Marks() : None;
+	}
+	unsigned MarksVersion() override { return Host ? Host->MarksVersion() : 0; }
+	std::optional<TJson> SettingsOf(const std::string &Id) override { return Host ? Host->SettingsOf(Id) : std::nullopt; }
+	std::string ChangeSettings(const std::string &Id, const TJson &Values) override { return Host ? Host->ChangeSettings(Id, Values) : std::string(); }
+	TSkinList Skins() override
+	{
+		THost *Used = MakeHost();
+		return Used == nullptr ? TSkinList() : Used->Skins();
+	}
+	void SelectSkin(const std::string &Id) override
+	{
+		if (THost *Used = MakeHost()) Used->SelectSkin(Id);
+	}
 
 private:
 	TClientGame Game;
@@ -1236,8 +1286,12 @@ private:
 		try {
 			const std::filesystem::path Folder = platform::SystemFileSystem().SettingsFolder();
 			Windows = MakeClientWindows(Game, Folder / "mod-data");
-			TModuleParts Parts{OwnFiles(), [this] { return Windows->MakeScreen(); }, [this](std::string_view Text) { return Windows->SetBaseStyle(Text); }, &ClientParts()};
-			Host = std::make_unique<THost>(Game, *Windows, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data", Folder / "modules"}, Settings, std::move(Parts));
+			TModuleParts Parts{OwnFiles(), [this] { return Windows->MakeScreen(); }, [this](std::string_view Text) { return Windows->SetBaseStyle(Text); }, {}, {}, &ClientParts()};
+			if (::Preferences().GetSkinsAllowed()) {
+				Parts.SetSkinStyle = [this](std::string_view Text) { return Windows->SetSkinStyle(Text); };
+				Parts.SetSkinPicture = [this](std::string_view Png) { return Windows->SetSkinPicture(Png); };
+			}
+			Host = std::make_unique<THost>(Game, *Windows, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data", Folder / "modules", Folder / "skins"}, Settings, std::move(Parts));
 		} catch (...) {
 			return nullptr; // no memory: the next pass tries again
 		}
@@ -1246,6 +1300,24 @@ private:
 };
 
 } // namespace
+
+std::optional<TTarget> TargetOfCreature(std::uint32_t Id)
+{
+	const TCreature *const Its = ::Creatures().SeenCreature(Id); // the client still knows those that have left
+	if (Its == nullptr) return std::nullopt;
+	TTarget Target;
+	Target.Creature = CreatureView(*Its);
+	Target.Position = Target.Creature->Position;
+	return Target;
+}
+
+TTarget TargetOfObject(const TObject &Object, int x, int y, int z)
+{
+	TTarget Target;
+	if (Object.Type != 0 && Object.Type != CREATURE) Target.Item = ItemView(Object);
+	if (x != POSITION_NOT_ON_MAP) Target.Position = TPosition{x, y, z};
+	return Target;
+}
 
 } // namespace patella::mods
 

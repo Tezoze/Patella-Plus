@@ -278,6 +278,8 @@ public:
 	// The second of both buttons was let go: data-event-bothclick, wherever they went down. A left button that is held ends without
 	// a click.
 	virtual void BothButtonsUp(int x, int y) = 0;
+	// An item was dragged here and let go: data-event-itemdrop, a press as a click is. ev.item is its id, ev.count how many lie there.
+	virtual void DropItem([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Id, [[maybe_unused]] int Count) {}
 	virtual bool Click(int x, int y) = 0;                     // the event "click" without a press before; the keyboard stays where it is
 	virtual bool MouseWheel(int x, int y, int Direction) = 0; // above 0: down
 	virtual void MouseLeave() = 0;                            // also ends a held button, without a click
@@ -304,6 +306,8 @@ inline constexpr std::string_view BaseStyleFile = "corelib/style.rcss";
 // from their making or their next Restyle on. It has the limits of a page's own styles. Not empty: what is wrong, and all stays as
 // it was. Without memory, too, but that is no fault of the text: std::bad_alloc.
 [[nodiscard]] std::string SetBaseStyle(std::string_view Text);
+// The same for a skin's, which comes last on every page; empty: none. Pages that are there have it after their Restyle.
+[[nodiscard]] std::string SetSkinStyle(std::string_view Text);
 
 [[nodiscard]] std::expected<std::unique_ptr<IPage>, std::string> LoadPage(const TPageSource &Source, std::string_view ModName);
 

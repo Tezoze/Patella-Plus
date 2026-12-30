@@ -176,6 +176,10 @@ inline constexpr std::optional<bool> OptionMods = optional;
 // folder; so does --own-modules on the command line, for once. true is the same as optional: there is no key for it in
 // Patella.ini.
 inline constexpr std::optional<bool> OptionModules = optional;
+// Skins (Patella-Plus): other looks of the client, in the folder skins beside Patella.ini, of which the player chooses one on
+// the options' page "Skins"; --own-modules on the command line starts without it, for once. Forced false, the client has no
+// skins and no such page. true is the same as optional: the player can always keep the client's own look.
+inline constexpr std::optional<bool> OptionSkins = optional;
 // The Mods page's "Developer mode" (Patella-Plus), for people who write mods: a mod starts again by itself when one of its
 // files changes.
 inline constexpr std::optional<bool> OptionModDeveloper = optional; // (false)

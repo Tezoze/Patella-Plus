@@ -235,6 +235,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants, enumera
 	ACTIONSTATE_DIALOG = 10,        // a centred dialog is the modal window
 	ACTIONSTATE_CONTEXT_MENU = 11,  // a context menu is the modal window
 	ACTIONSTATE_HOTKEY_OBJECT = 12, // Patella-Plus: 8.00's "Select Object", the player picks an object in the inventory
+	ACTIONSTATE_MOD_TARGET = 13,    // Patella-Plus: the player picks something for a mod (IModGame::PickTarget)
 };
 // The mouse cursors of SetMouseCursor and GetMouseCursor. The number is also the skin the client draws as its own
 // cursor (Control.cpp) and chooses the Windows cursor otherwise (SdlFrame.cpp's UpdateMouseCursor), whose resource

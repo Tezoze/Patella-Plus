@@ -102,6 +102,7 @@ public:
 	bool LeftButtonUp(int x, int y, TModifiers Held = {}) override;
 	bool RightButtonUp(int x, int y, TModifiers Held = {}) override;
 	void BothButtonsUp(int x, int y) override;
+	void DropItem(int x, int y, int Id, int Amount) override;
 	bool Click(int x, int y) override;
 	bool MouseWheel(int x, int y, int Direction) override;
 	void MouseLeave() override;

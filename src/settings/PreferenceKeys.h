@@ -44,6 +44,7 @@
 //	                                      while there never was one
 //	ModulesOff="game_skills"              Patella-Plus: the client's modules that are off; no line while there never was one
 //	ModDeveloper=no                       Patella-Plus: a mod whose files change starts again by itself
+//	Skin="dark-skin"                      Patella-Plus: the folder in skins/ with the client's look; no line while there never was one
 //
 // A value is a list of fields separated by ',' (spaces and tabs around them dropped): a number (decimal,
 // 32 bits, optionally '-'), yes or no, or a text in double quotes. In a text `\\` is a backslash, `\"` a quote,
@@ -195,6 +196,7 @@ struct TPreferenceValues {
 	std::vector<std::string> Mods;       // Patella-Plus: "id permission permission" each, in UTF-8
 	std::vector<std::string> ModulesOff; // Patella-Plus: ids
 	bool ModDeveloper = false;           // Patella-Plus
+	std::string Skin;                    // Patella-Plus: an id
 
 	bool operator==(const TPreferenceValues &) const = default;
 };

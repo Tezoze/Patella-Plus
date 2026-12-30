@@ -275,8 +275,15 @@ bool ReadOutfit(const ui::TOutfit &Outfit, ui::TThing &Out)
 	return true;
 }
 
+// Its sides stand in the 8 bytes after the first 16: what is too large isn't unpacked.
 bool ReadPng(std::string_view Bytes, ui::TPixels &Out)
 {
+	if (Bytes.size() < 24) return false;
+	for (const std::size_t At : {16, 20}) {
+		std::uint32_t Side = 0;
+		for (const char Byte : Bytes.substr(At, 4)) Side = Side << 8 | static_cast<unsigned char>(Byte);
+		if (Side == 0 || Side > static_cast<std::uint32_t>(ui::MaxPictureSize)) return false;
+	}
 	const TSurfacePointer File(SDL_LoadPNG_IO(SDL_IOFromConstMem(Bytes.data(), Bytes.size()), true));
 	if (File == nullptr || File->w <= 0 || File->h <= 0 || File->w > ui::MaxPictureSize || File->h > ui::MaxPictureSize) return false;
 	const TSurfacePointer Its(SDL_ConvertSurface(File.get(), SDL_PIXELFORMAT_ARGB8888));
@@ -674,6 +681,21 @@ public:
 	{
 		if (IsOver || !ui::StartPages(Pictures)) return "the client can't show windows of modules";
 		return ui::SetBaseStyle(Text);
+	}
+	std::string SetSkinStyle(std::string_view Text) override
+	{
+		if (IsOver || !ui::StartPages(Pictures)) return "the client can't show windows of modules";
+		return ui::SetSkinStyle(Text);
+	}
+	std::string SetSkinPicture(std::string_view Png) override
+	{
+		if (IsOver) return {};
+		ui::TPixels Its;
+		if (!Png.empty() && !ReadPng(Png, Its)) return "it can't be read";
+		if (::Graphics().SetSkinPicture(PictureOfSkins, std::move(Its.Colors), Its.Width, Its.Height)) return {};
+		ui::TPixels Own;
+		(void)::Graphics().ReadPicture(PictureOfSkins, Own.Colors, Own.Width, Own.Height);
+		return std::format("it has {}x{} pixels, and the client's picture {}x{}", Its.Width, Its.Height, Own.Width, Own.Height);
 	}
 
 	void End() noexcept override

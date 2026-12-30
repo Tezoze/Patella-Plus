@@ -98,7 +98,9 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	// Patella-Plus, not in the original: a module's menu (ModFrames.h), at the mouse. Its number is that of MESSAGE_STARTPATCHER,
 	// which nothing sends here.
 	MESSAGE_MOD_MENU = 0x48,
-	MESSAGE_LAST = MESSAGE_MOD_MENU, // the highest that AddMessage takes: a new one moves it
+	MESSAGE_MOD_SETTINGS_DIALOG = 0x49,  // Patella-Plus, not in the original: the settings of the mod that was chosen on the Mods page
+	MESSAGE_SKINS_DIALOG = 0x4A,         // Patella-Plus, not in the original: the skins
+	MESSAGE_LAST = MESSAGE_SKINS_DIALOG, // the highest that AddMessage takes: a new one moves it
 };
 
 enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
@@ -250,6 +252,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_MENU_SELL_SORT_BY_PRICE = 10606,
 	EVENT_MENU_SELL_SORT_BY_AMOUNT = 10607,
 	EVENT_MENU_SELL_EQUIPPED = 10608, // or "Ignore equipped"
+	EVENT_MENU_MOD = 20000,           // a mod's entry: and its number (IMods::MenuEntries)
 };
 
 // The connection states, in the order a login goes through them. ConnectToLoginServer (Network.cpp) sets 1 or 2 and

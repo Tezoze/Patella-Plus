@@ -55,6 +55,11 @@ constexpr std::size_t MaxPresses = 20;
 constexpr std::size_t MaxActions = 100; // of the windows, for all mods
 constexpr std::size_t MaxWindows = 16;  // of one mod, dialogs included
 constexpr std::size_t MaxOverlays = 4;
+constexpr std::size_t MaxEntries = 5;      // of one mod in one menu,
+constexpr std::size_t MaxMenuEntries = 20; // and of all
+constexpr std::size_t MaxButtons = 8;      // of one mod in the panel
+constexpr std::size_t MaxMarks = 200;      // of one mod
+constexpr std::string_view SettingsFile = "settings.json";
 constexpr std::size_t MaxPictures = 16; // of one mod
 constexpr std::uintmax_t MaxSourceMB = 1;
 constexpr std::uintmax_t MaxPictureMB = 4; // more than the largest that a page may show takes
@@ -161,6 +166,8 @@ void PushArgument(lua_State *L, const TValue &Value)
 		lua_pushnumber(L, static_cast<double>(Value));
 	else if constexpr (std::is_convertible_v<TValue, std::string_view>)
 		lua_pushlstring(L, Value.data(), Value.size());
+	else if constexpr (std::is_same_v<TValue, TJson>)
+		PushValue(L, Value);
 	else
 		PushView(L, Value);
 }
@@ -299,6 +306,7 @@ struct TEvents {
 	const TApiEntry &OptionChange = FindEvent("options", "onChange");
 	const TApiEntry &Blink = FindEvent("client", "onBlink");
 	const TApiEntry &OpenChange = FindEvent("client", "onOpenChange");
+	const TApiEntry &Buttons = FindEvent("ui", "onModButtons");
 	const TApiEntry WindowClosed{"window", "onClose", TKind::Event, {}, TType::Connection, false, false, nullptr, "", nullptr}; // not in the table
 };
 
@@ -312,7 +320,7 @@ const TEvents &Events()
 bool NeedsNoGame(const TApiEntry &Event)
 {
 	const TEvents &All = Events();
-	return &Event == &All.OptionChange || &Event == &All.Blink || &Event == &All.OpenChange || &Event == &All.ChatChange || &Event == &All.Hotkey;
+	return &Event == &All.OptionChange || &Event == &All.Blink || &Event == &All.OpenChange || &Event == &All.ChatChange || &Event == &All.Hotkey || &Event == &All.Buttons;
 }
 
 // Without what a hotkey did, which has its own event.
@@ -449,7 +457,19 @@ public:
 		int Key;
 		std::string Label;
 		int Reference;
-		int Window = 0; // whose closing it waits for
+		int Window = 0;           // whose closing it waits for
+		std::string Default = {}; // the key that the mod asked for; the player may have chosen another one
+	};
+	// An entry in one of the client's menus, or a button.
+	struct THook {
+		int Number; // of the connection
+		int Hook;   // the host's
+		std::string Menu, Text, Tooltip;
+		int Reference;
+	};
+	struct TPick {
+		int Hook;
+		int Reference;
 	};
 	struct TTimer {
 		int Number;
@@ -473,6 +493,7 @@ public:
 		std::vector<std::pair<std::string, int>> Actions; // references
 		std::optional<int> Shown;                         // the client's number, while it is open
 		bool IsWanted = false;                            // open, once the set has taken over
+		std::string Replaces = {};                        // the client's window whose place it takes; open where that is
 	};
 	struct TMenu {
 		int Shown;                 // the client's number
@@ -550,8 +571,25 @@ public:
 		return ++LastNumber;
 	}
 
-	// The API has checked the label.
+	// The API has checked the label. The player's own key, where it is free, comes before the mod's.
 	std::expected<int, std::string> BindKey(int Code, std::string_view Label, int Handler) override
+	{
+		const std::optional<int> Theirs = IsModule() ? std::nullopt : ChosenKey(KeyText(Code), Label);
+		if (!Theirs || *Theirs == Code) return Bind(Code, Label, Handler);
+		std::expected<int, std::string> Bound = Bind(*Theirs, Label, Handler);
+		if (Bound) Handlers.back().Default = KeyText(Code);
+		else if (FindKey(*Theirs) == nullptr) Host.Print(ModName, std::format("\"{}\" has its own key again: {}", Label, Bound.error()), true);
+		return Bound ? std::move(Bound) : Bind(Code, Label, Handler);
+	}
+	static std::string KeyEntry(std::string_view Default, std::string_view Label) { return std::format("key {} {}", Default, Label); }
+	[[nodiscard]] std::optional<int> ChosenKey(std::string_view Default, std::string_view Label) const
+	{
+		const std::optional<TJson> Its = Chosen.Values.Find(KeyEntry(Default, Label));
+		const auto *const Text = Its ? std::get_if<std::string>(&Its->Value) : nullptr;
+		std::string Problem;
+		return Text == nullptr ? std::nullopt : KeyCode(*Text, Problem);
+	}
+	std::expected<int, std::string> Bind(int Code, std::string_view Label, int Handler)
 	{
 		if (std::string Problem = HandlerProblem(); !Problem.empty()) return std::unexpected(std::move(Problem));
 		for (const auto *List : {&Host.Mods, &Host.Newcomers}) {
@@ -563,7 +601,7 @@ public:
 			}
 		}
 		if (Game.KeyTaken(Code, IsModule())) return std::unexpected(std::format("{} is the client's", KeyText(Code)));
-		Handlers.push_back({LastNumber + 1, nullptr, Code, std::string(Label), Handler});
+		Handlers.push_back({LastNumber + 1, nullptr, Code, std::string(Label), Handler, 0, KeyText(Code)});
 		if (IsModule() && !IsStarting()) TakeKeysFromMods();
 		return ++LastNumber;
 	}
@@ -606,7 +644,161 @@ public:
 		} else if (const auto Node = std::ranges::find(NodeHandlers, Connection, &TNodeHandler::Number); Node != NodeHandlers.end()) {
 			Unused.push_back(Node->Reference);
 			NodeHandlers.erase(Node);
+		} else if (const auto Hook = std::ranges::find(Hooks, Connection, &THook::Number); Hook != Hooks.end()) {
+			Unused.push_back(Hook->Reference);
+			if (Hook->Menu.empty()) ++Host.ButtonsVersion;
+			Hooks.erase(Hook);
 		}
+	}
+
+	// ---- The hooks ----
+
+	std::expected<int, std::string> AddHook(std::string_view Menu, std::string_view Text, std::string_view Tooltip, int Handler) override
+	{
+		const std::size_t Most = Menu.empty() ? MaxButtons : MaxEntries;
+		if (std::cmp_greater_equal(std::ranges::count(Hooks, Menu, &THook::Menu), Most)) return std::unexpected(Menu.empty() ? std::format("at most {} buttons", Most) : std::format("at most {} entries in one menu", Most));
+		if (std::string Problem = NumberProblem(); !Problem.empty()) return std::unexpected(std::move(Problem));
+		Hooks.push_back({LastNumber + 1, Host.LastHook + 1, std::string(Menu), std::string(Text), std::string(Tooltip), Handler});
+		++Host.LastHook;
+		if (Menu.empty()) ++Host.ButtonsVersion;
+		return ++LastNumber;
+	}
+	std::string PickTarget(int Handler) override
+	{
+		if (IsStarting()) return "not while the modules start";
+		if (std::string Problem = NumberProblem(); !Problem.empty()) return Problem;
+		if (std::string Problem = Game.PickTarget(); !Problem.empty()) return Problem;
+		if (Pick) Unused.push_back(Pick->Reference);
+		Pick = {++Host.LastHook, Handler};
+		Host.Picking = Host.LastHook;
+		return {};
+	}
+	std::vector<TModButtonView> ModButtons() override
+	{
+		std::vector<TModButtonView> All;
+		for (const auto &Mod : Host.Mods)
+			for (const THook &Its : Mod->Hooks)
+				if (Its.Menu.empty() && !Mod->IsOver && !Mod->IsStopped) All.push_back({Its.Hook, Its.Text, Its.Tooltip, Mod->ModName});
+		return All;
+	}
+	void PressModButton(int Number) override
+	{
+		const TMod *const Owner = Host.OwnerOf(Number);
+		if (Owner != nullptr && std::ranges::any_of(Owner->Hooks, [Number](const THook &Its) { return Its.Hook == Number && Its.Menu.empty(); })) Host.Answer(Number, std::nullopt);
+	}
+	[[nodiscard]] bool HasHook(int Number) const { return (Pick && Pick->Hook == Number) || std::ranges::contains(Hooks, Number, &THook::Hook); }
+	// The handler; that of a pick is for once.
+	std::optional<int> TakeHook(int Number)
+	{
+		if (Pick && Pick->Hook == Number) {
+			const int Reference = Pick->Reference;
+			Unused.push_back(Reference);
+			Pick.reset();
+			return Reference;
+		}
+		const auto Found = std::ranges::find(Hooks, Number, &THook::Hook);
+		return Found == Hooks.end() ? std::nullopt : std::optional(Found->Reference);
+	}
+
+	std::string SetMark(TMark Mark, bool IsThere) override
+	{
+		const auto IsIt = [&Mark](const TMark &Other) { return Other.Kind == Mark.Kind && Other.Creature == Mark.Creature && Other.X == Mark.X && Other.Y == Mark.Y && Other.Z == Mark.Z; };
+		const auto Found = std::ranges::find_if(Marked, IsIt);
+		if (!IsThere) {
+			if (Found == Marked.end()) return {};
+			Marked.erase(Found);
+		} else if (Found != Marked.end()) {
+			if (Found->Look == Mark.Look) return {};
+			Found->Look = std::move(Mark.Look);
+		} else {
+			// Those of creatures that have left make room.
+			if (Marked.size() >= MaxMarks)
+				std::erase_if(Marked, [this](const TMark &Its) { return Its.Kind == TMark::TKind::Creature && Its.Creature != Player().Id && !std::ranges::contains(Creatures(), Its.Creature, &TCreatureView::Id); });
+			if (Marked.size() >= MaxMarks) return std::format("at most {} marks", MaxMarks);
+			Marked.push_back(std::move(Mark));
+		}
+		Host.HaveMarksChanged = true;
+		return {};
+	}
+
+	std::string AddSetting(TSetting Setting) override
+	{
+		if (IsModule()) return "only a mod can have settings";
+		if (std::ranges::contains(Settings, Setting.Name, &TSetting::Name)) return std::format("there is a setting \"{}\" already", Setting.Name);
+		if (Settings.size() >= MaxSettings) return std::format("at most {} settings", MaxSettings);
+		Settings.push_back(std::move(Setting));
+		return {};
+	}
+	static std::string SettingEntry(std::string_view Name) { return std::format("setting {}", Name); }
+	[[nodiscard]] TJson ValueOf(const TSetting &Setting) const
+	{
+		std::optional<TJson> Its = Chosen.Values.Find(SettingEntry(Setting.Name));
+		return Its && Fits(Setting, *Its) ? std::move(*Its) : Setting.Default;
+	}
+	std::optional<TJson> SettingValue(std::string_view Name) override
+	{
+		const auto Found = std::ranges::find(Settings, Name, &TSetting::Name);
+		return Found == Settings.end() ? std::nullopt : std::optional(ValueOf(*Found));
+	}
+
+	// For the player's page.
+	[[nodiscard]] bool HasSettings() const { return !IsModule() && (!Settings.empty() || std::ranges::contains(Handlers, nullptr, &THandler::Event)); }
+	[[nodiscard]] TJson DescribeSettings() const
+	{
+		std::vector<TJson> All, Keys;
+		for (const TSetting &Its : Settings) All.push_back(mods::Describe(Its, ValueOf(Its)));
+		for (const THandler &Its : Handlers) {
+			if (Its.Event != nullptr) continue;
+			Keys.push_back({std::map<std::string, TJson>{{"id", {KeyEntry(Its.Default, Its.Label)}}, {"label", {Its.Label}}, {"keys", {KeyText(Its.Key)}}, {"default", {Its.Default}}}});
+		}
+		return {std::map<std::string, TJson>{{"mod", {ModName}}, {"settings", {std::move(All)}}, {"keys", {std::move(Keys)}}}};
+	}
+	// All of it, or nothing: then the answer says what is wrong.
+	std::string ChangeSettings(const TJson &Values)
+	{
+		if (!Chosen.Values.Problem().empty()) return Chosen.Values.Problem();
+		static const std::map<std::string, TJson> None;
+		const auto TableOf = [&Values](const char *Name) -> const std::map<std::string, TJson> & {
+			const auto *const All = std::get_if<std::map<std::string, TJson>>(&Values.Value);
+			if (All == nullptr || !All->contains(Name)) return None;
+			const auto *const Its = std::get_if<std::map<std::string, TJson>>(&All->at(Name).Value);
+			return Its == nullptr ? None : *Its;
+		};
+		std::vector<std::pair<const TSetting *, TJson>> Changed;
+		for (const auto &[Name, Value] : TableOf("settings")) {
+			const auto Setting = std::ranges::find(Settings, Name, &TSetting::Name);
+			if (Setting == Settings.end()) continue; // the mod is another one now
+			if (!Fits(*Setting, Value)) return std::format("\"{}\" can't have this value.", Setting->Label);
+			if (WriteJson(Value) != WriteJson(ValueOf(*Setting))) Changed.emplace_back(&*Setting, Value);
+		}
+		std::vector<int> Codes; // of each handler that is a key, as it will be
+		for (const THandler &Its : Handlers) Codes.push_back(Its.Event == nullptr ? Its.Key : 0);
+		for (const auto &[Entry, Value] : TableOf("keys")) {
+			const auto Its = std::ranges::find_if(Handlers, [&Entry](const THandler &One) { return One.Event == nullptr && One.Window == 0 && KeyEntry(One.Default, One.Label) == Entry; });
+			const auto *const Text = std::get_if<std::string>(&Value.Value);
+			if (Its == Handlers.end() || Text == nullptr) continue;
+			std::string Problem;
+			const std::optional<int> Code = KeyCode(*Text, Problem);
+			if (!Code) return std::format("\"{}\": {}.", Its->Label, Problem);
+			if (*Code == Its->Key) continue;
+			if (Game.KeyTaken(*Code, false)) return std::format("{} is the client's.", KeyText(*Code));
+			for (const auto &Mod : Host.Mods)
+				if (Mod.get() != this && !Mod->IsOver && Mod->FindKey(*Code) != nullptr) return std::format("{} belongs to \"{}\".", KeyText(*Code), Mod->ModName);
+			Codes[static_cast<std::size_t>(Its - Handlers.begin())] = *Code;
+		}
+		for (std::size_t Index = 0; Index < Codes.size(); ++Index)
+			if (Codes[Index] != 0 && std::ranges::count(Codes, Codes[Index]) > 1) return std::format("{} is there twice.", KeyText(Codes[Index]));
+		for (const auto &[Setting, Value] : Changed) {
+			if (!Chosen.Values.Keep(SettingEntry(Setting->Name), Value)) return "There is too much to keep.";
+			Queue(FindEvent("settings", "onChange"), Arguments(std::make_shared<const std::string>(Setting->Name), std::make_shared<const TJson>(Value)));
+		}
+		for (std::size_t Index = 0; Index < Codes.size(); ++Index) {
+			THandler &Its = Handlers[Index];
+			if (Codes[Index] == 0 || Codes[Index] == Its.Key) continue;
+			if (!Chosen.Values.Keep(KeyEntry(Its.Default, Its.Label), {KeyText(Codes[Index])})) return "There is too much to keep.";
+			Its.Key = Codes[Index];
+		}
+		return {};
 	}
 
 	std::expected<int, TWindowRefusal> MakeWindow(TWindowWish Wish) override
@@ -616,6 +808,11 @@ public:
 		const auto Refuse = [](std::string Text) { return std::unexpected(TWindowRefusal{std::move(Text), false}); };
 		if (IsDialog && !HasPress()) return Refuse(std::string(NoPress));
 		if (std::string Problem = NumberProblem(); !Problem.empty()) return Refuse(std::move(Problem));
+		if (!Wish.Replaces.empty()) {
+			if (IsModule()) return Refuse("a module claims the window, with client.claim");
+			for (const auto &Mod : Host.Mods)
+				if (Mod->FindReplacing(Wish.Replaces) != nullptr) return Refuse(Mod.get() == this ? std::format("you have replaced \"{}\" already", Wish.Replaces) : std::format("\"{}\" is replaced by \"{}\" already", Wish.Replaces, Mod->ModName));
+		}
 		const auto Old = std::ranges::find(Windows, Wish.Name, [](const TWindow &Window) { return Window.Request.Name; });
 		// A dialog that was closed makes room for the next one. The client knows whether it is: its closing may be on the way here.
 		const bool Replaces = IsDialog && Old != Windows.end() && Old->Request.Kind == Dialog;
@@ -633,8 +830,11 @@ public:
 		Source.Data = std::move(Wish.Data);
 		for (const auto &[Name, Reference] : Wish.Actions) Source.Actions.push_back(Name);
 		Source.IsOverlay = Wish.Kind == Overlay;
+		Made.Replaces = std::move(Wish.Replaces);
 		if (IsStarting())
 			Made.IsWanted = true;
+		else if (!Made.Replaces.empty())
+			; // TellReplaced shows it
 		else if (TWindowRefusal Refusal = Show(Made, HasPress()); !Refusal.Text.empty()) return std::unexpected(std::move(Refusal));
 		if (Replaces) Forget(Old);
 		Windows.push_back(std::move(Made));
@@ -647,6 +847,11 @@ public:
 		const auto Window = std::ranges::find(Windows, Number, &TWindow::Number);
 		if (Window == Windows.end()) return {std::string(Replaced), false};
 		if (Window->Shown) return {};
+		if (!Window->Replaces.empty()) {
+			if (!HasPress()) return {std::string(NoPress), false};
+			if (Host.Set == nullptr || Host.Set->Parts.IsOpen(Window->Replaces)) return {};
+			return {Host.Set->Parts.Toggle(Window->Replaces), false};
+		}
 		if (IsStarting() && CanShow(*Window)) {
 			Window->IsWanted = true;
 			return {};
@@ -659,12 +864,14 @@ public:
 		const auto Window = std::ranges::find(Windows, Number, &TWindow::Number);
 		if (Window == Windows.end()) return;
 		Window->IsWanted = false;
+		if (!Window->Replaces.empty() && Host.Set != nullptr) Host.Set->Parts.CloseReplaced(Window->Replaces);
 		if (!Window->Shown) return;
 		Host.Windows.Close(*std::exchange(Window->Shown, std::nullopt));
 	}
 	bool IsWindowOpen(int Number) override
 	{
 		const auto Window = std::ranges::find(Windows, Number, &TWindow::Number);
+		if (Window != Windows.end() && !Window->Replaces.empty()) return Host.Set != nullptr && Host.Set->Parts.IsOpen(Window->Replaces);
 		return Window != Windows.end() && (Window->IsWanted || Window->Shown.has_value());
 	}
 	std::expected<int, std::string> ConnectClose(int Number, int Handler) override
@@ -698,10 +905,10 @@ public:
 		const auto Menu = std::ranges::find(Menus, Shown, &TMenu::Shown);
 		if (Menu == Menus.end()) return std::nullopt;
 		const std::vector<int> &Its = Menu->Handlers;
-		const int Chosen = std::cmp_less(Choice, Its.size()) && Choice >= 0 ? Its[static_cast<std::size_t>(Choice)] : LUA_REFNIL;
+		const int Handler = std::cmp_less(Choice, Its.size()) && Choice >= 0 ? Its[static_cast<std::size_t>(Choice)] : LUA_REFNIL;
 		Unused.insert(Unused.end(), Its.begin(), Its.end());
 		Menus.erase(Menu);
-		return Chosen == LUA_REFNIL ? std::nullopt : std::optional(Chosen);
+		return Handler == LUA_REFNIL ? std::nullopt : std::optional(Handler);
 	}
 	// Its game or the module ends. What was chosen already does nothing.
 	void CloseMenus() noexcept
@@ -715,7 +922,8 @@ public:
 			}
 		}
 	}
-	static bool CanShow(const TWindow &Window) { return !Window.Shown && Window.Request.Kind != TWindowRequest::TKind::Dialog; }
+	static bool CanShow(const TWindow &Window) { return !Window.Shown && Window.Replaces.empty() && Window.Request.Kind != TWindowRequest::TKind::Dialog; }
+	TWindowRefusal ShowReplacing(TWindow &Window) { return Show(Window, true); } // as the client's own, it gets its room
 	// For the player, who gets no dialog this way.
 	void ShowWindows()
 	{
@@ -733,6 +941,12 @@ public:
 			if (!std::exchange(Window.IsWanted, false)) continue;
 			if (const TWindowRefusal Refusal = Show(Window, false); !Refusal.Text.empty()) Host.Print(ModName, Refusal.Text, true);
 		}
+	}
+	// The one that takes the place of the client's window, or nullptr. A mod that has ended has none.
+	[[nodiscard]] TWindow *FindReplacing(std::string_view Name)
+	{
+		const auto Window = IsOver || IsStopped ? Windows.end() : std::ranges::find(Windows, Name, &TWindow::Replaces);
+		return Window == Windows.end() ? nullptr : &*Window;
 	}
 	// The open window with the client's number, or nullptr.
 	[[nodiscard]] TWindow *FindShown(int Shown)
@@ -812,6 +1026,10 @@ public:
 		SeenCreatures.clear();
 		SeenOrder.clear();
 		SeenContainers.clear();
+		if (!Marked.empty()) Host.HaveMarksChanged = true;
+		Marked.clear();
+		if (Pick) Unused.push_back(Pick->Reference);
+		Pick.reset();
 	}
 
 	// ---- The screen ----
@@ -1015,6 +1233,7 @@ public:
 	{
 		Read(Own);
 		Read(Shared);
+		if (Set == nullptr) Read(Chosen);
 		if (Host.Abandoned) return {};
 		std::expected<std::string, std::string> Key = Reader->Key(MainFile);
 		if (!Key) return {Key.error(), {}};
@@ -1031,7 +1250,13 @@ public:
 
 	THost &Host;
 	const TPackage Package;
-	TKept Own, Shared;              // this character's values, and those for all
+	TKept Own, Shared;                                // this character's values, and those for all
+	TKept Chosen = Values(std::string(SettingsFile)); // a mod's: what the player has set
+	std::vector<TSetting> Settings;
+	std::vector<THook> Hooks;
+	std::optional<TPick> Pick;
+	std::vector<TMark> Marked;
+	int SeenButtons = 0;            // of Host.ButtonsVersion
 	std::vector<THandler> Handlers; // by number
 	std::vector<TTimer> Timers;
 	std::vector<TNodeHandler> NodeHandlers; // by number
@@ -1161,6 +1386,10 @@ private:
 		}
 		if (&Event == &Events().ChatChange) {
 			SeenChats = Chats();
+			return;
+		}
+		if (&Event == &Events().Buttons) {
+			SeenButtons = Host.ButtonsVersion;
 			return;
 		}
 		if (&Event == &Events().Hotkey) {
@@ -1585,6 +1814,7 @@ TModInfo THost::Describe(const TPackage &Found, const TMod *Running, const std::
 	Info.On = Running != nullptr || (Entry != nullptr && Info.NewPermissions.empty());
 	if (Running != nullptr) {
 		Info.HasClosedWindows = std::ranges::any_of(Running->Windows, &TMod::CanShow);
+		Info.HasSettings = Running->HasSettings();
 		Info.Keys = KeysOf(*Running);
 		if (!IsFine)
 			Info.State = Local(std::format("runs, but can't start again: {}", Found.Problem));
@@ -1644,6 +1874,115 @@ void THost::DescribeModules(std::vector<TModInfo> &Out) const
 		Out.push_back(std::move(Info));
 	}
 	std::ranges::stable_sort(Out.begin() + First, Out.end(), {}, &TModInfo::Name);
+}
+
+// ---- The skin ----
+
+TSkinList THost::Skins()
+{
+	if (Abandoned || !Parts.SetSkinStyle) return {};
+	try {
+		TSkinList Result;
+		Result.Chosen = Skin.value_or("");
+		const std::u8string Path = Folders.Skins.u8string();
+		Result.Folder = text::Utf8ToCp1252({reinterpret_cast<const char *>(Path.data()), Path.size()});
+		for (const TPackage &Its : FindSkins(Folders.Skins)) {
+			std::string Problem = Its.Problem;
+			if (Problem.empty())
+				if (const auto Files = ReadSkin(Its, Game.Version()); !Files) Problem = Files.error();
+			if (Problem.empty() && Its.Id == Result.Chosen) Problem = SkinProblem;
+			Result.All.push_back({Its.Problem.empty() ? Its.Id : std::string(), text::Utf8ToCp1252(Its.Name), text::Utf8ToCp1252(Its.Author), text::Utf8ToCp1252(Its.Version), text::Utf8ToCp1252(Problem)});
+		}
+		return Result;
+	} catch (...) {
+		return {};
+	}
+}
+
+// The next pass has it.
+void THost::SelectSkin(const std::string &Id)
+{
+	if (Abandoned || !Parts.SetSkinStyle) return;
+	try {
+		Skin = Id;
+		WantsSkin = true;
+		Settings.SetSkin(Id);
+	} catch (...) {
+		// It holds until the client ends.
+	}
+}
+
+// The player's choice, or another version of the game, which has a picture of its own.
+void THost::FollowSkin()
+{
+	if (!Parts.SetSkinStyle || IsClosed || Abandoned) return;
+	try {
+		if (!Skin) {
+			Skin = Settings.SkinsAllowed() ? Settings.Skin() : std::string();
+			WantsSkin = !Skin->empty();
+			SkinVersion = Game.Version();
+		}
+		const double Now = Game.Milliseconds();
+		if (!Skin->empty() && Now >= NextSkinLook && Settings.Developer() && IsModuleId(*Skin)) {
+			NextSkinLook = Now + LookMs;
+			auto Stamps = StampsOf(Folders.Skins / FromUtf8(*Skin));
+			if (Stamps && SkinStamps && *Stamps != *SkinStamps) WantsSkin = true;
+			if (Stamps) SkinStamps = std::move(Stamps);
+		}
+		if (!WantsSkin && (Skin->empty() || SkinVersion == Game.Version())) return;
+		const bool IsSame = !WantsSkin; // and only the version is another
+		WantsSkin = false;
+		SkinVersion = Game.Version();
+		if (IsSame) UsedSkin.Picture.clear(); // it went with the other version's files
+		SkinProblem.clear();
+		std::string Name = "Skins";
+		TSkinFiles Files;
+		if (!Skin->empty()) {
+			const std::vector<TPackage> All = FindSkins(Folders.Skins);
+			const auto Its = std::ranges::find_if(All, [this](const TPackage &One) { return One.Problem.empty() && One.Id == *Skin; });
+			if (Its == All.end()) {
+				SkinProblem = std::format("there is no skin \"{}\"", *Skin);
+			} else {
+				Name = Its->Name;
+				if (auto Read = ReadSkin(*Its, SkinVersion))
+					Files = std::move(*Read);
+				else
+					SkinProblem = Read.error();
+			}
+		}
+		if (SkinProblem.empty()) SkinProblem = UseSkin(Files);
+		if (SkinProblem.empty()) return;
+		(void)UseSkin({}); // half a skin is none
+		Print(Name, SkinProblem, true);
+	} catch (...) {
+		// No memory: what is seen stays until something changes.
+	}
+}
+
+std::string THost::UseSkin(const TSkinFiles &Its)
+{
+	if (Its.Style != UsedSkin.Style) {
+		if (std::string Problem = Reskin(Its.Style); !Problem.empty()) {
+			(void)Reskin(UsedSkin.Style);
+			return Problem;
+		}
+		UsedSkin.Style = Its.Style;
+	}
+	if (Its.Picture != UsedSkin.Picture && Parts.SetSkinPicture) {
+		if (const std::string Problem = Parts.SetSkinPicture(Its.Picture); !Problem.empty()) return std::format("pictures-{}.png: {}", SkinVersion, Problem);
+		UsedSkin.Picture = Its.Picture;
+	}
+	return {};
+}
+
+// All pages that are there get it, too.
+std::string THost::Reskin(const std::string &Text)
+{
+	if (std::string Problem = Parts.SetSkinStyle(Text); !Problem.empty()) return Problem;
+	if (Set != nullptr)
+		if (const std::vector<std::string> Problems = Set->Screen->Restyle(); !Problems.empty()) return Problems.front();
+	RestyleWindows();
+	return {};
 }
 
 // ---- Requests ----
@@ -1774,6 +2113,7 @@ void THost::Pass()
 	FulfilRequests(); // from a print of the last pass
 	TakeParts();
 	SaveUnsaved();
+	FollowSkin();
 	PrepareModules();
 	if (!Abandoned) FollowGame();
 	if (Abandoned) return;
@@ -1795,6 +2135,10 @@ void THost::Pass()
 	const auto HasLeft = [&] { return IsInside && !Game.InGame(); }; // an action ended the game: its values are none
 	if (!Presses.empty()) {
 		DeliverPresses();
+		if (HasLeft()) return;
+	}
+	if (!Answers.empty()) {
+		DeliverAnswers();
 		if (HasLeft()) return;
 	}
 	TakeWindowEvents();
@@ -1821,6 +2165,7 @@ void THost::Pass()
 			FindBlink(Mod);
 			FindOpenChanges(Mod);
 			FindChatChanges(Mod, Sight);
+			FindButtonChanges(Mod);
 			if (IsInside && Mod.IsInside()) FindChanges(Mod, Sight);
 			DeliverEvents(Mod);
 		}
@@ -1917,6 +2262,8 @@ void THost::End(bool Tell)
 		if (!Game.HasWindow()) Presses.clear();
 		WindowEvents.clear();
 		Lines.clear();
+		Answers.clear();
+		Picking = 0;
 	}
 	for (const std::unique_ptr<TMod> &Mod : Mods) {
 		if (Mod->IsModule()) continue; // LeaveGame has them
@@ -1947,6 +2294,9 @@ void THost::Finish(TMod &Mod) noexcept
 	Windows.CloseAll(Mod.Package.Id);
 	Keep(Mod.Own);
 	Keep(Mod.Shared);
+	Keep(Mod.Chosen);
+	HaveMarksChanged = HaveMarksChanged || !Mod.Marked.empty();
+	if (!Mod.Hooks.empty()) ++ButtonsVersion;
 }
 
 // The last save of the one that has them.
@@ -1979,7 +2329,7 @@ void THost::SaveOne(double Now)
 {
 	for (const std::unique_ptr<TMod> &Mod : Mods) {
 		if (Mod->IsOver) continue;
-		for (TKept *Kept : {&Mod->Own, &Mod->Shared}) {
+		for (TKept *Kept : {&Mod->Own, &Mod->Shared, &Mod->Chosen}) {
 			if (!Kept->Values.IsChanged() || Now < Kept->NextSave) continue;
 			Kept->NextSave = Now + SaveMs;
 			Save(*Kept, 1);
@@ -2305,6 +2655,101 @@ void THost::DeliverPresses()
 	}
 }
 
+THost::TMod *THost::OwnerOf(int Hook) const
+{
+	const auto Found = std::ranges::find_if(Mods, [Hook](const std::unique_ptr<TMod> &Mod) { return !Mod->IsOver && !Mod->IsStopped && Mod->HasHook(Hook); });
+	return Found == Mods.end() ? nullptr : Found->get();
+}
+
+void THost::Answer(int Hook, std::optional<TTarget> Target) noexcept
+{
+	if (Hook == 0 || Abandoned || Answers.size() >= MaxPresses) return;
+	try {
+		if (OwnerOf(Hook) != nullptr) Answers.push_back({Hook, Target ? std::make_shared<const TTarget>(std::move(*Target)) : nullptr});
+	} catch (...) {
+		// No memory: the player clicks again.
+	}
+}
+
+// Each is a press of its own. Where the entry, the button or the mod is gone since, nothing happens.
+void THost::DeliverAnswers()
+{
+	for (std::size_t Index = 0; Index < Answers.size();) {
+		if (Session == TSession::Inside && !Game.InGame()) return Answers.clear();
+		TMod *const Mod = OwnerOf(Answers[Index].Hook);
+		if (Mod != nullptr && !MayCall(*Mod)) {
+			++Index;
+			continue;
+		}
+		const TAnswer Its = std::move(Answers[Index]);
+		Answers.erase(Answers.begin() + static_cast<std::ptrdiff_t>(Index));
+		const std::optional<int> Handler = Mod == nullptr ? std::nullopt : Mod->TakeHook(Its.Hook);
+		if (Handler) Call(*Mod, *Handler, [Target = Its.Target](lua_State *L) { return Target == nullptr ? 0 : (PushView(L, *Target), 1); }, true);
+	}
+}
+
+void THost::FindButtonChanges(TMod &Mod)
+{
+	if (!Mod.Watches(Events().Buttons) || std::exchange(Mod.SeenButtons, ButtonsVersion) == ButtonsVersion) return;
+	Mod.Queue(Events().Buttons, [](lua_State *) { return 0; });
+}
+
+std::vector<TModEntry> THost::MenuEntries(std::string_view Menu)
+{
+	std::vector<TModEntry> All;
+	if (Abandoned) return All;
+	try {
+		for (const std::unique_ptr<TMod> &Mod : Mods)
+			for (const TMod::THook &Its : Mod->Hooks)
+				if (Its.Menu == Menu && !Mod->IsOver && !Mod->IsStopped && All.size() < MaxMenuEntries) All.push_back({Its.Hook, text::Utf8ToCp1252(Its.Text), text::Utf8ToCp1252(Mod->ModName)});
+	} catch (...) {
+		// No memory: the client's own are enough.
+	}
+	return All;
+}
+
+const std::vector<TMark> &THost::Marks()
+{
+	if (!HaveMarksChanged || Abandoned) return AllMarks;
+	try {
+		AllMarks.clear();
+		for (const std::unique_ptr<TMod> &Mod : Mods) {
+			if (Mod->IsOver || Mod->IsStopped) continue;
+			for (const TMark &Its : Mod->Marked) {
+				AllMarks.push_back(Its);
+				AllMarks.back().Look.Text = text::Utf8ToCp1252(Its.Look.Text);
+			}
+		}
+		HaveMarksChanged = false;
+		++LastMarks;
+	} catch (...) {
+		// No memory: the next picture tries again.
+	}
+	return AllMarks;
+}
+
+std::optional<TJson> THost::SettingsOf(const std::string &Id)
+{
+	if (Abandoned) return std::nullopt;
+	try {
+		const TMod *const Mod = Find(Id);
+		return Mod == nullptr || Mod->IsOver || !Mod->HasSettings() ? std::nullopt : std::optional(Mod->DescribeSettings());
+	} catch (...) {
+		return std::nullopt;
+	}
+}
+
+std::string THost::ChangeSettings(const std::string &Id, const TJson &Values)
+{
+	if (Abandoned) return {};
+	try {
+		TMod *const Mod = Find(Id);
+		return Mod == nullptr || Mod->IsOver ? std::string("The mod doesn't run any more.") : Mod->ChangeSettings(Values);
+	} catch (...) {
+		return "The client has no memory for it.";
+	}
+}
+
 // The client's own action, for a key that a module took and did nothing with. False: the client has none.
 bool THost::RunOwnKey(int Code)
 {
@@ -2374,6 +2819,7 @@ void THost::DeliverWindowEvents()
 		}
 		if (IsClosing) {
 			Window->Shown.reset();
+			if (!Window->Replaces.empty() && Set != nullptr) Set->Parts.CloseReplaced(Window->Replaces);
 			Mod->Queue(Events().WindowClosed, [](lua_State *) { return 0; }, false, Window->Number);
 			continue;
 		}
@@ -3220,6 +3666,10 @@ void THost::TellParts(bool IsOfEnded)
 				return !Mod.Pending.empty() && !Mod.IsOver && !Mod.IsStopped;
 			})) return;
 		TPartsBook::TNews &News = Book.News.front();
+		if (Its->Parts.IsReplaced(News.Part.Name)) { // TellReplaced looks at what is open
+			Book.News.pop_front();
+			continue;
+		}
 		if (!News.Hearing) News.Hearing = Its->Parts.Hear(News);
 		const THearing Hearing = *News.Hearing;
 		if (Hearing.Owner != nullptr) {
@@ -3244,6 +3694,46 @@ void THost::TellParts(bool IsOfEnded)
 	for (const TModuleSet::TMember &Member : Its->Members) {
 		TMod &Mod = static_cast<TMod &>(*Member.Context);
 		if (!Mod.Pending.empty() && TMod::IsOfParts(Mod.Pending.front())) DeliverEvents(Mod);
+	}
+	if (!IsOfEnded && !Abandoned && Set == Its && !Its->IsLeaving) TellReplaced();
+}
+
+// A mod's window in place of a module's is open exactly while the client has that one open; the module's own is closed meanwhile.
+void THost::TellReplaced()
+{
+	const std::shared_ptr<TModuleSet> Its = Set;
+	const auto TellModule = [&](std::string_view Name, bool IsOpen) {
+		const THearing Hearing = Its->Parts.Hear({IsOpen ? TPartEvent::TKind::Opened : TPartEvent::TKind::Closed, {std::string(Name), 0, nullptr}});
+		if (Hearing.Owner == nullptr) return;
+		const TMakingRoom Scope(Its.get());
+		Call(static_cast<TMod &>(*Hearing.Owner), Hearing.Handler, PushOfClaim(IsOpen, Its->Parts.PlaceOf(*Parts.Client, Name), std::string(Name)), false);
+	};
+	for (std::size_t Index = 0; Index < WordCount(ToggleWords); ++Index) {
+		const std::string_view Name = Word(ToggleWords, Index);
+		const auto IsOpen = [&] { return Book.Find(Name) != nullptr; };
+		// Again where its page has a mistake, which ends the mod.
+		for (bool IsAgain = true; std::exchange(IsAgain, false);) {
+			TMod *Mod = nullptr;
+			TMod::TWindow *Window = nullptr;
+			for (const std::unique_ptr<TMod> &Other : Mods)
+				if (Window == nullptr && (Window = Other->FindReplacing(Name)) != nullptr) Mod = Other.get();
+			if (Its->Parts.SetReplaced(Name, Window != nullptr) && IsOpen()) TellModule(Name, Window == nullptr);
+			if (Abandoned || Set != Its) return;
+			if (Window == nullptr || Window->Shown.has_value() == IsOpen()) continue;
+			++Calls; // it changes the room, too
+			if (!IsOpen()) {
+				Windows.Close(*std::exchange(Window->Shown, std::nullopt));
+				Mod->Queue(Events().WindowClosed, [](lua_State *) { return 0; }, false, Window->Number);
+				continue;
+			}
+			const TWindowRefusal Refusal = Mod->ShowReplacing(*Window);
+			if (!Refusal.Text.empty()) {
+				SwitchOff(*Mod, Refusal.Text);
+				IsAgain = true;
+			} else if (!Window->Shown) {
+				Its->Parts.CloseReplaced(Name); // no room
+			}
+		}
 	}
 }
 
@@ -3347,6 +3837,10 @@ std::optional<TModuleFault> THost::LayOut()
 	NewSet->KnowsParts = !WaitsForGame(*NewSet);
 	const auto All = NewSet->KnowsParts ? Book.Open : std::vector<TPartsBook::TOpen>();
 	for (const TPartsBook::TOpen &Part : All) {
+		if (std::ranges::any_of(Mods, [&Part](const std::unique_ptr<TMod> &Mod) { return Mod->FindReplacing(Part.Name) != nullptr; })) {
+			(void)NewSet->Parts.SetReplaced(Part.Name, true);
+			continue;
+		}
 		const THearing Hearing = NewSet->Parts.HearOpen(Part);
 		if (Hearing.Owner != nullptr) {
 			std::optional<TModuleFault> Its = StartCall(static_cast<TMod &>(*Hearing.Owner), Hearing.Handler, PushOfClaim(true, NewSet->Parts.PlaceOf(*Parts.Client, Part.Name), Part.Name));

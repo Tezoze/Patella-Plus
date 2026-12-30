@@ -15,6 +15,17 @@ namespace {
 
 namespace fs = std::filesystem;
 
+enum class TWhat { Mod,
+	Module,
+	Skin };
+
+// The name of the file a package is read from.
+const char *JsonFile(TWhat What)
+{
+	return What == TWhat::Module ? "module.json" : What == TWhat::Skin ? "skin.json"
+																	   : "mod.json";
+}
+
 constexpr std::size_t MaxTextBytes = 60;
 // Empty files add nothing to the size, so the number of entries is limited too.
 constexpr std::size_t MaxModFolderEntries = 10000;
@@ -209,44 +220,44 @@ std::string FolderProblem(const fs::path &Folder)
 	return {};
 }
 
-// mod.json's text, or the Problem.
-std::expected<std::string, std::string> ReadModJson(const fs::path &Folder)
+// The text of the file Name (mod.json or skin.json), or the Problem.
+std::expected<std::string, std::string> ReadJson(const fs::path &Folder, const std::string &Name)
 {
-	const auto Resolved = ResolveInside(Folder, "mod.json");
+	const auto Resolved = ResolveInside(Folder, Name);
 	if (!Resolved) {
-		return std::unexpected("mod.json leads out of the mod's folder");
+		return std::unexpected(Name + " leads out of the mod's folder");
 	}
 	std::error_code Error;
 	const fs::file_status Status = fs::status(*Resolved, Error);
 	if (Status.type() == fs::file_type::not_found) {
-		return std::unexpected("mod.json is missing");
+		return std::unexpected(Name + " is missing");
 	}
 	if (Error) {
-		return std::unexpected("mod.json cannot be read");
+		return std::unexpected(Name + " cannot be read");
 	}
 	if (!fs::is_regular_file(Status)) {
-		return std::unexpected("mod.json is not a file");
+		return std::unexpected(Name + " is not a file");
 	}
 	const std::uintmax_t Size = fs::file_size(*Resolved, Error);
 	if (Error) {
-		return std::unexpected("mod.json cannot be read");
+		return std::unexpected(Name + " cannot be read");
 	}
 	if (Size > MaxModJsonBytes) {
-		return std::unexpected("mod.json is larger than 1 MB");
+		return std::unexpected(Name + " is larger than 1 MB");
 	}
 	std::ifstream File(*Resolved, std::ios::binary);
 	if (!File) {
-		return std::unexpected("mod.json cannot be read");
+		return std::unexpected(Name + " cannot be read");
 	}
 	// One byte more than allowed: a file that grew since file_size.
 	std::string Text(MaxModJsonBytes + 1, '\0');
 	File.read(Text.data(), static_cast<std::streamsize>(Text.size()));
 	if (File.bad()) {
-		return std::unexpected("mod.json cannot be read");
+		return std::unexpected(Name + " cannot be read");
 	}
 	Text.resize(static_cast<std::size_t>(File.gcount()));
 	if (Text.size() > MaxModJsonBytes) {
-		return std::unexpected("mod.json is larger than 1 MB");
+		return std::unexpected(Name + " is larger than 1 MB");
 	}
 	return Text;
 }
@@ -259,14 +270,8 @@ const TJson *Find(const TObject &Object, const char *Key)
 	return Found == Object.end() ? nullptr : &Found->second;
 }
 
-// The name of the file a package is read from.
-const char *JsonFile(bool IsModule)
-{
-	return IsModule ? "module.json" : "mod.json";
-}
-
 // A text member of mod.json; a wrong one (or a missing Required one) sets Problem, unless it is set already.
-void ReadText(const TObject &Object, const char *Key, bool Required, std::string &Value, std::string &Problem, bool IsModule)
+void ReadText(const TObject &Object, const char *Key, bool Required, std::string &Value, std::string &Problem, TWhat What)
 {
 	if (!Problem.empty()) {
 		return;
@@ -274,13 +279,13 @@ void ReadText(const TObject &Object, const char *Key, bool Required, std::string
 	const TJson *Member = Find(Object, Key);
 	if (Member == nullptr) {
 		if (Required) {
-			Problem = std::string(JsonFile(IsModule)) + " has no \"" + Key + "\"";
+			Problem = std::string(JsonFile(What)) + " has no \"" + Key + "\"";
 		}
 		return;
 	}
 	const auto *Text = std::get_if<std::string>(&Member->Value);
 	if (Text == nullptr || !IsSimpleText(*Text, MaxTextBytes) || (Required && Text->empty())) {
-		Problem = std::string(JsonFile(IsModule)) + ": \"" + Key + "\" must be a text of up to 60 bytes without line breaks" + (Required ? ", not empty" : "");
+		Problem = std::string(JsonFile(What)) + ": \"" + Key + "\" must be a text of up to 60 bytes without line breaks" + (Required ? ", not empty" : "");
 		return;
 	}
 	Value = *Text;
@@ -327,10 +332,11 @@ void ReadModuleLinks(const TObject &Object, const std::string &Id, TPackage &Pac
 	}
 }
 
-// Fills Package from mod.json's or module.json's text; Package.Problem is set on the first thing wrong.
-void ReadPackage(const std::string &Text, const std::string &FolderName, TPackage &Package, bool IsModule)
+// Fills Package from the text of mod.json, module.json or skin.json; Package.Problem is set on the first thing wrong.
+void ReadPackage(const std::string &Text, const std::string &FolderName, TPackage &Package, TWhat What)
 {
-	const std::string File = JsonFile(IsModule);
+	const bool IsModule = What == TWhat::Module;
+	const std::string File = JsonFile(What);
 	auto Json = ParseJson(Text);
 	if (!Json) {
 		Package.Problem = File + ", " + Json.error();
@@ -342,13 +348,13 @@ void ReadPackage(const std::string &Text, const std::string &FolderName, TPackag
 		return;
 	}
 	std::string Id;
-	ReadText(*Object, "id", true, Id, Package.Problem, IsModule);
-	ReadText(*Object, "name", true, Package.Name, Package.Problem, IsModule);
+	ReadText(*Object, "id", true, Id, Package.Problem, What);
+	ReadText(*Object, "name", true, Package.Name, Package.Problem, What);
 	if (!Package.Problem.empty()) {
 		return;
 	}
-	ReadText(*Object, "version", !IsModule, Package.Version, Package.Problem, IsModule);
-	ReadText(*Object, "author", false, Package.Author, Package.Problem, IsModule);
+	ReadText(*Object, "version", !IsModule, Package.Version, Package.Problem, What);
+	ReadText(*Object, "author", false, Package.Author, Package.Problem, What);
 	if (!Package.Problem.empty()) {
 		return;
 	}
@@ -377,12 +383,11 @@ void ReadPackage(const std::string &Text, const std::string &FolderName, TPackag
 		return;
 	}
 	const TJson *Permissions = Find(*Object, "permissions");
-	if (IsModule) {
-		if (Permissions != nullptr) {
-			Package.Problem = "module.json: \"permissions\" are for mods";
-			return;
-		}
-		ReadModuleLinks(*Object, Id, Package);
+	if (What != TWhat::Mod) {
+		if (Permissions != nullptr)
+			Package.Problem = File + ": \"permissions\" are for mods";
+		else if (IsModule)
+			ReadModuleLinks(*Object, Id, Package);
 		return;
 	}
 	if (Permissions != nullptr) {
@@ -421,7 +426,7 @@ std::string FolderNameOf(const fs::path &Folder, bool &Usable)
 	return "?";
 }
 
-TPackage ReadFolder(const fs::path &Folder, const std::string &FolderName, bool NameUsable)
+TPackage ReadFolder(const fs::path &Folder, const std::string &FolderName, bool NameUsable, TWhat What)
 {
 	TPackage Package;
 	Package.Folder = Folder;
@@ -434,12 +439,12 @@ TPackage ReadFolder(const fs::path &Folder, const std::string &FolderName, bool 
 	if (!Package.Problem.empty()) {
 		return Package;
 	}
-	const auto Text = ReadModJson(Folder);
+	const auto Text = ReadJson(Folder, JsonFile(What));
 	if (!Text) {
 		Package.Problem = Text.error();
 		return Package;
 	}
-	ReadPackage(*Text, FolderName, Package, false);
+	ReadPackage(*Text, FolderName, Package, What);
 	return Package;
 }
 
@@ -486,7 +491,9 @@ bool IsLink(const fs::path &Path, const fs::file_status &Status)
 	return Error || Resolved != Parent / Path.filename();
 }
 
-std::vector<TPackage> FindPackages(const fs::path &ModsFolder)
+namespace {
+
+std::vector<TPackage> FindIn(const fs::path &All, TWhat What)
 {
 	struct TEntry {
 		std::string Key; // the folder's name, worked out once
@@ -495,7 +502,7 @@ std::vector<TPackage> FindPackages(const fs::path &ModsFolder)
 	std::vector<TEntry> Entries;
 	try {
 		std::error_code Error;
-		fs::directory_iterator Iterator(ModsFolder, Error);
+		fs::directory_iterator Iterator(All, Error);
 		if (Error) {
 			return {};
 		}
@@ -518,7 +525,7 @@ std::vector<TPackage> FindPackages(const fs::path &ModsFolder)
 						Entry.Package.Name = Entry.Key;
 					}
 				} else if (Iterator->is_directory(StatusError)) {
-					Entry.Package = ReadFolder(Iterator->path(), Entry.Key, NameUsable);
+					Entry.Package = ReadFolder(Iterator->path(), Entry.Key, NameUsable, What);
 				} else {
 					continue;
 				}
@@ -560,6 +567,11 @@ std::vector<TPackage> FindPackages(const fs::path &ModsFolder)
 	}
 }
 
+} // namespace
+
+std::vector<TPackage> FindPackages(const fs::path &ModsFolder) { return FindIn(ModsFolder, TWhat::Mod); }
+std::vector<TPackage> FindSkins(const fs::path &SkinsFolder) { return FindIn(SkinsFolder, TWhat::Skin); }
+
 TPackage ReadModule(IPackageFiles &Files, const std::string &FolderName)
 {
 	TPackage Package;
@@ -570,7 +582,7 @@ TPackage ReadModule(IPackageFiles &Files, const std::string &FolderName)
 			// Whatever Files answers, a package with no Problem is a good one.
 			Package.Problem = Text.error().empty() ? "module.json cannot be read" : Text.error();
 		} else {
-			ReadPackage(*Text, FolderName, Package, true);
+			ReadPackage(*Text, FolderName, Package, TWhat::Module);
 		}
 		return Package;
 	} catch (...) {

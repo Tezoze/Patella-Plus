@@ -14,6 +14,7 @@
 #include "Status.h"
 #include "Surface.h"
 #include "Talk.h"
+#include "mods/Mods.h"
 #include "vulkan/DeviceChoice.h"
 #include "vulkan/DeviceSettings.h"
 
@@ -25,6 +26,7 @@
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -131,6 +133,7 @@ public:
 		Pages.push_back({"hotkeys", "Hotkeys", "Edit your hotkey texts", MESSAGE_HOTKEY_DIALOG});
 		const bool HasMods = Preferences().GetModsAllowed();
 		if (HasMods || Preferences().GetModulesInFolder()) Pages.push_back({"mods", HasMods ? "Mods" : "Modules", HasMods ? "Turn mods on and off" : "Turn modules on and off", MESSAGE_MODS_DIALOG});
+		if (Preferences().GetSkinsAllowed()) Pages.push_back({"skins", "Skins", "Change how the client\nlooks", MESSAGE_SKINS_DIALOG});
 		Pages.push_back({"motd", "Motd", "Show the most recent\nMessage of the Day", MESSAGE_MESSAGE_OF_THE_DAY});
 	}
 	TJson Values() override
@@ -427,6 +430,68 @@ private:
 	std::array<THotkey, HOTKEYS> Hotkeys;
 };
 
+// ---- The settings of a mod ----
+
+// The host has checked what the mod wants, and checks what the player answers.
+class TModSettingsModel final : public TDialogModel {
+public:
+	TModSettingsModel(std::string ItsId, TTable ItsFields) : TDialogModel("mod-settings"), Id(std::move(ItsId)), Fields(std::move(ItsFields))
+	{
+		const auto *const Name = std::get_if<std::string>(&Fields["mod"].Value);
+		Fields.insert_or_assign("title", TJson{std::format("Settings of the Mod {}", Name == nullptr ? Id : *Name)});
+	}
+	TJson Values() override { return {Fields}; }
+	std::string Answer(std::string_view Button, const TJson &Its) override
+	{
+		if (Button == "ok")
+			if (std::string Problem = Mods().ChangeSettings(Id, Its); !Problem.empty()) return Problem;
+		Close();
+		return {};
+	}
+
+private:
+	std::string Id;
+	TTable Fields;
+};
+
+// ---- The skins ----
+
+// The first line is the client's own look. One that can't be used stays in the list, with the reason.
+class TSkinsModel final : public TDialogModel {
+public:
+	TSkinsModel() : TDialogModel("options-skins"), Skins(Mods().Skins()) {}
+	TJson Values() override
+	{
+		TList All{{TTable{{"name", Text("Classic")}, {"about", Text("The client's own look.")}, {"problem", Text("")}}}};
+		int Chosen = 1;
+		for (const mods::TSkinInfo &Its : Skins.All) {
+			std::string About = Its.Version.empty() ? std::string() : "Version " + Its.Version;
+			if (!Its.Author.empty()) About += (About.empty() ? "By " : " by ") + Its.Author;
+			All.push_back({TTable{{"name", Text(Its.Name.empty() ? "?" : Its.Name)}, {"about", Text(About)}, {"problem", Text(Its.Problem)}}});
+			if (!Its.Id.empty() && Its.Id == Skins.Chosen) Chosen = static_cast<int>(All.size());
+		}
+		return {TTable{{"title", Text("Skins")}, {"skins", {std::move(All)}}, {"chosen", Number(Chosen)}, {"folder", Text(Skins.Folder)}}};
+	}
+	std::string Answer(std::string_view Button, const TJson &Its) override
+	{
+		if (Button == "ok") {
+			const int Line = NumberOf(Its, "skin", 0);
+			if (Line >= 2 && std::cmp_less_equal(Line, Skins.All.size() + 1)) {
+				const mods::TSkinInfo &One = Skins.All[static_cast<std::size_t>(Line) - 2];
+				if (One.Id.empty()) return "This skin can't be used.";
+				Mods().SelectSkin(One.Id); // also one that had a mistake: it is read again
+			} else if (Line == 1) {
+				Mods().SelectSkin({});
+			}
+		}
+		Close();
+		return {};
+	}
+
+private:
+	mods::TSkinList Skins;
+};
+
 } // namespace
 
 TDialogModelOwner OptionsModel() { return std::make_unique<TPagesModel>(); }
@@ -438,6 +503,13 @@ TDialogModelOwner NetworkOptionsModel(void (*OpenURL)(const char *URL))
 {
 	return std::make_unique<TOptionsModel>("options-network", "Network Options", OpenURL, buildconfig::LinkNetworkHelp,
 		std::vector<TSwitch>{{"testServerLogin", "Test Server Login", buildconfig::IsForced(buildconfig::OptionTestServerLogin), &TPreferences::GetTestServerLogin, &TPreferences::SetTestServerLogin}});
+}
+TDialogModelOwner SkinsModel() { return std::make_unique<TSkinsModel>(); }
+TDialogModelOwner ModSettingsModel(const std::string &ModId)
+{
+	std::optional<TJson> Its = Mods().SettingsOf(ModId);
+	auto *const Table = Its ? std::get_if<TTable>(&Its->Value) : nullptr;
+	return Table == nullptr ? nullptr : std::make_unique<TModSettingsModel>(ModId, std::move(*Table));
 }
 TDialogModelOwner HotkeysModel(int ObjectType, int ObjectData) { return std::make_unique<THotkeysModel>(ObjectType, ObjectData); }
 

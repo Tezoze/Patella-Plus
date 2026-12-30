@@ -222,6 +222,14 @@ void patella::TGraphics::LoadPictureTile(int PictureNumber, int TileX, int TileY
 	} catch (TMyException &) {
 		throw TProgramError{PROGRAM_ERROR::PICTURES_DATA};
 	}
+	if (PictureNumber != SkinPictureNumber) return; // Patella-Plus
+	const auto Width = static_cast<std::size_t>(Picture.TilesX) * 32;
+	for (std::size_t y = 0; y < 32; ++y)
+		for (std::size_t x = 0; x < 32; ++x) {
+			const std::uint32_t Color = SkinPixels[(static_cast<std::size_t>(TileY) * 32 + y) * Width + static_cast<std::size_t>(TileX) * 32 + x];
+			if (Color >> 24 != 255) continue;
+			for (std::size_t c = 0; c < 3; ++c) Buffer[(y * 32 + x) * 3 + c] = static_cast<uint8>(Color >> (16 - 8 * c));
+		}
 }
 
 // --- Fonts ---------------------------------------------------------------------
@@ -298,6 +306,12 @@ void patella::TGraphics::InitMemoryCache(int MemoryCacheBytes)
 	MemoryCacheData.reset(new uint8[MemoryCacheSize * 32 * 32 * 3]);
 	static_cast<void>(MemoryCache.release()); // NOLINT(bugprone-unused-return-value): a table still held leaks, as in the original
 	MemoryCache.reset(new TMemoryCacheItem[MemoryCacheSize]);
+	EmptyMemoryCache();
+}
+
+// Patella-Plus: InitMemoryCache's second half, also for SetSkinPicture.
+void patella::TGraphics::EmptyMemoryCache()
+{
 	for (int i = 0; i < MemoryCacheSize; i++) {
 		TMemoryCacheItem &Item = MemoryCache[i];
 		Item.Data = &MemoryCacheData[i * 32 * 32 * 3];
@@ -1210,6 +1224,8 @@ void patella::TGraphics::ResetVideoCache()
 void patella::TGraphics::ReloadFiles()
 {
 	FileGeneration++;
+	SkinPixels.clear(); // of the other version
+	SkinPictureNumber = 0;
 	const int MemoryCacheBytes = MemoryCacheSize * 32 * 32 * 3;
 	for (int i = 0; i < NumberOfPictures; i++)
 		delete[] Pictures[i].Offsets;
@@ -1225,6 +1241,22 @@ void patella::TGraphics::ReloadFiles()
 	InitMemoryCache(MemoryCacheBytes);
 	InitFonts();
 	ResetVideoCache();
+}
+
+bool patella::TGraphics::SetSkinPicture(int PictureNumber, std::vector<std::uint32_t> Pixels, int Width, int Height)
+{
+	if (Pixels.empty() && SkinPixels.empty()) return true;
+	if (!Pixels.empty()) {
+		if (!In(PictureNumber, 1, NumberOfPictures)) return false;
+		const TPicture &Its = Pictures[PictureNumber - 1];
+		if (Width != Its.TilesX * 32 || Height != Its.TilesY * 32 || Pixels.size() != static_cast<std::size_t>(Width) * static_cast<std::size_t>(Height)) return false;
+	}
+	SkinPictureNumber = Pixels.empty() ? 0 : PictureNumber;
+	SkinPixels = std::move(Pixels);
+	FileGeneration++;
+	EmptyMemoryCache();
+	ResetVideoCache();
+	return true;
 }
 
 // Called by InitControl with 10 MB. The video cache comes later

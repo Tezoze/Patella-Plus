@@ -545,6 +545,7 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	PutMods("Mods", Values.Mods);
 	PutMods("ModulesOff", Values.ModulesOff);
 	Put(File, "ModDeveloper", YesNo(Values.ModDeveloper));
+	if (!Values.Skin.empty() || File.Get("Skin")) Put(File, "Skin", Texts({Values.Skin}));
 	std::vector<int> Skills;
 	for (int i = 0; i < PreferenceSkills; i++) {
 		if (Values.SkillBars[static_cast<size_t>(i)])
@@ -690,6 +691,9 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 			Read.Problem("ModulesOff: not a list of quoted texts of at most " + std::to_string(MaxModsLength) + " bytes; every module is on, and the line stays until one is switched off");
 	}
 	Read.Flag("ModDeveloper", Values.ModDeveloper);
+	std::vector<std::string> Skins;
+	Read.TextList("Skin", Skins);
+	if (Skins.size() == 1) Values.Skin = Skins.front();
 	if (const auto Fields = Read.Fields("SkillBars", "*n")) {
 		std::array<bool, PreferenceSkills> Bars{};
 		bool Valid = true;

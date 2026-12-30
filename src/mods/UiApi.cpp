@@ -586,10 +586,11 @@ std::string PushData(lua_State *L, TModContext &Context, int Index)
 	return {};
 }
 
-TWindowRefusal PushWindow(lua_State *L, TModContext &Context, TWindowRequest::TKind Kind)
+TWindowRefusal PushWindow(lua_State *L, TModContext &Context, TWindowRequest::TKind Kind, std::string Replaces)
 {
 	TWindowWish Wish;
 	Wish.Kind = Kind;
+	Wish.Replaces = std::move(Replaces);
 	Wish.File = TextAt(L, 1);
 	Wish.Name = TextOption(L, "name");
 	if (Wish.Name.empty()) Wish.Name = NameOfFile(Wish.File);

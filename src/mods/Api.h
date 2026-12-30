@@ -5,6 +5,8 @@
 
 #include "mods/ModGame.h"
 #include "mods/ModWindows.h"
+#include "mods/Mods.h"
+#include "mods/Settings.h"
 #include "ui/Screen.h"
 
 #include <cstddef>
@@ -58,6 +60,10 @@ enum class TType {
 	Skill,
 	States,
 	FightModes,
+	Target,
+	ModButtons,
+	Texts, // a list of them
+	Look,  // of a mark
 	Message,
 	Any,
 	Connection,
@@ -69,6 +75,7 @@ enum class TType {
 	Element,       // of the modules' screen
 	Part,          // what the client draws in it
 	Place,         // of a part; given, any of its fields may be missing
+	TargetHandler, // of ui.addMenuEntry and ui.pickTarget
 	OpenHandler,   // of client.claim
 	DialogHandler, // of dialogs.claim
 	MenuEntries,   // of ui.menu
@@ -107,6 +114,7 @@ struct TWindowWish {
 	std::string File, Name;
 	int Width = 0, Height = 0;
 	bool Floats = false;
+	std::string Replaces;                             // of ToggleWords: the client's window whose place it takes; or empty
 	std::shared_ptr<ui::TPageData> Data;              // may be null
 	std::vector<std::pair<std::string, int>> Actions; // references, as of handlers
 	lua_State *Caller = nullptr;                      // whose file asks: it is a name in that one's folder
@@ -179,6 +187,17 @@ public:
 	// While there is a press: a menu of texts and what to call for each; an empty text is a line. Without a refusal the references
 	// are the host's.
 	virtual TWindowRefusal OpenMenu(const std::vector<std::pair<std::string, int>> & /*Entries*/) { return {"no menus here"}; }
+
+	// ---- The hooks (Mods.h) ----
+
+	// As Connect. Menu: of MenuWords, or empty for a button in the panel.
+	virtual std::expected<int, std::string> AddHook(std::string_view /*Menu*/, std::string_view /*Text*/, std::string_view /*Tooltip*/, int /*Handler*/) { return std::unexpected(std::string("not here")); }
+	virtual std::string PickTarget(int /*Handler*/) { return "not here"; } // with a problem Handler is the caller's
+	virtual std::vector<TModButtonView> ModButtons() { return {}; }
+	virtual void PressModButton(int /*Number*/) {}
+	virtual std::string SetMark(TMark /*Mark*/, bool /*IsThere*/) { return "not here"; } // false: takes it away
+	virtual std::string AddSetting(TSetting /*Setting*/) { return "not here"; }
+	virtual std::optional<TJson> SettingValue(std::string_view /*Name*/) { return std::nullopt; } // nothing: there is none
 
 	// Pushes the value kept under Name, or nil.
 	virtual void PushStored(lua_State *L, std::string_view Name, bool Shared) = 0;
@@ -253,6 +272,8 @@ void PushView(lua_State *L, const TTradeView &View);
 void PushView(lua_State *L, const TWareView &View);
 void PushView(lua_State *L, const TNpcTradeView &View);
 void PushView(lua_State *L, const TMessageView &View);
+void PushView(lua_State *L, const TTarget &View);
+void PushView(lua_State *L, const TModButtonView &View);
 void PushView(lua_State *L, const TPartView &View);
 void PushView(lua_State *L, const TPartPlace &View);
 

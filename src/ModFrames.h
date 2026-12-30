@@ -101,7 +101,7 @@ public:
 	bool LeftButtonDown(int x, int y, int Flags) override;
 	bool LeftButtonUp(int x, int y, int Flags) override;
 	bool LeftButtonDoubleClick(int x, int y, int Flags) override { return LeftButtonDown(x, y, Flags); }
-	bool RightButtonUp([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Flags) override { return true; }
+	bool RightButtonUp(int x, int y, int Flags) override { return Its.Page.RightButtonUp(x, y, Flags), true; }
 	bool MouseWheel(int x, int y, int Direction) override;
 	void ReleaseCapture(TComponent *Component) override;
 	void StopDragging() override;
@@ -131,7 +131,7 @@ public:
 	bool MouseMove(int x, int y) override { return Page.MouseMove(x, y); }
 	bool LeftButtonDown(int x, int y, int Flags) override;
 	bool LeftButtonUp(int x, int y, int Flags) override;
-	bool RightButtonUp(int x, int y, [[maybe_unused]] int Flags) override { return Page.MouseMove(x, y); }
+	bool RightButtonUp(int x, int y, int Flags) override { return Page.RightButtonUp(x, y, Flags); }
 	bool MouseWheel(int x, int y, int Direction) override { return Page.MouseWheel(x, y, Direction); }
 	void StopDragging() override { Page.StopMouse(); }
 

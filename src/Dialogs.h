@@ -77,7 +77,9 @@ TWindow *CreateAdvancedGraphicsDialog(void (*OpenURL)(const char *URL), TCompone
 TWindow *CreateConsoleOptionsDialog(void (*OpenURL)(const char *URL));
 TWindow *CreateNetworkOptionsDialog(void (*OpenURL)(const char *URL));
 TWindow *CreateHotkeyDialog(int ObjectType = 0, int ObjectData = 0);
-TDialog *CreateModsDialog(); // Patella-Plus
+TDialog *CreateModsDialog();        // Patella-Plus
+TWindow *CreateModSettingsDialog(); // Patella-Plus: of the mod whose "Settings" was pressed there, or nullptr
+TWindow *CreateSkinsDialog();       // Patella-Plus
 // Patella-Plus: 8.60's tutorial hint (1 to TUTORIALHINTS, Help.h).
 TWindow *CreateTutorialHintDialog(int Hint);
 // Patella-Plus: 8.60's "Report Rule Violation" wizard (Tibia.exe 8.60 FUN_004a3cf0, message 0x40): step 1 to 4 of the
@@ -200,7 +202,7 @@ private:
 	TTextButton *TurnButton;                    // "Turn on", "Agree and turn on" or "Turn off"
 	TTextButton *ReloadButton;                  // or the way to a running mod's new version
 	TTextButton *WindowsButton;                 // "Show windows", right of the state; a child only while the mod has closed ones
-	TTextButton *RestoreButton;                 // right of the keys; a child only while a module is selected
+	TTextButton *RestoreButton;                 // right of the keys; a child only while a module is selected, or a mod with settings: then it says so
 	TCheckBox *Developer;                       // nullptr: forced
 };
 // NOLINTEND(cppcoreguidelines-pro-type-vararg)

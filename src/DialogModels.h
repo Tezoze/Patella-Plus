@@ -104,6 +104,8 @@ using TDialogModelOwner = std::unique_ptr<TDialogModel>;
 [[nodiscard]] TDialogModelOwner ConsoleOptionsModel(void (*OpenURL)(const char *URL));
 [[nodiscard]] TDialogModelOwner NetworkOptionsModel(void (*OpenURL)(const char *URL));
 [[nodiscard]] TDialogModelOwner HotkeysModel(int ObjectType, int ObjectData); // CreateHotkeyDialog's
+[[nodiscard]] TDialogModelOwner SkinsModel();
+[[nodiscard]] TDialogModelOwner ModSettingsModel(const std::string &ModId); // nothing: it doesn't run, or has none
 
 // GameDialogModels.cpp's.
 [[nodiscard]] TDialogModelOwner OutfitModel(const int *Data, const char *Names); // CreateOutfitDialog's

@@ -673,6 +673,22 @@ bool TPreferences::SetModulesOff(std::vector<std::string> Value)
 	return true;
 }
 
+// As GetModsAllowed; the choice itself is Patella.ini's.
+bool TPreferences::GetSkinsAllowed() const
+{
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionSkins, true);
+}
+
+std::string TPreferences::GetSkin() const
+{
+	return GetSkinsAllowed() ? Skin : std::string();
+}
+
+void TPreferences::SetSkin(std::string Value)
+{
+	Skin = std::move(Value);
+}
+
 void TPreferences::SetMagLevelBar(bool Value)
 {
 	MagLevelBar = Value;
@@ -746,6 +762,7 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	SellEquipped = false;
 	Mods.clear(); // Patella-Plus
 	ModulesOff.clear();
+	Skin.clear();
 	ModDeveloper = false;
 	for (int i = 0; i < SKILLS; i++)
 		SkillBars[i] = true;
@@ -1290,6 +1307,7 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.Mods = Mods; // Patella-Plus
 	Values.ModulesOff = ModulesOff;
 	Values.ModDeveloper = ModDeveloper;
+	Values.Skin = Skin;
 	for (std::size_t i = 0; i < SKILLS; i++)
 		Values.SkillBars[i] = SkillBars[i];
 	return Values;
@@ -1400,6 +1418,7 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	Mods = Values.Mods; // Patella-Plus
 	ModulesOff = Values.ModulesOff;
 	ModDeveloper = Values.ModDeveloper;
+	Skin = Values.Skin;
 	for (std::size_t i = 0; i < SKILLS; i++)
 		SkillBars[i] = Values.SkillBars[i];
 }

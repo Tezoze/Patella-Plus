@@ -17,6 +17,7 @@
 #include "Surface.h"
 #include "Talk.h"
 #include "types/Cp1252.h"
+#include "mods/ClientHooks.h"
 #include "mods/ClientScreen.h"
 #include "ui/LoginSecrets.h"
 
@@ -62,6 +63,10 @@ bool ReleaseOnCreature(const TCreature &Creature)
 			Communication().SendRequestTrade(TradeX, TradeY, TradeZ, Obj.Type, TradeIndex, Creature.CreatureID);
 		else
 			Talk().SetStatusMessage("Select a player to trade with.", false);
+		return true;
+	}
+	if (Interaction().GetActionState() == ACTIONSTATE_MOD_TARGET) {
+		if (std::optional<mods::TTarget> Target = mods::TargetOfCreature(Creature.CreatureID)) Mods().Picked(std::move(*Target));
 		return true;
 	}
 	return false;
@@ -403,7 +408,7 @@ bool TScreenWindow::PressPage(int x, int y, int Flags)
 namespace {
 
 // The release ends something else than a click.
-bool HasOtherUse(int State) { return State == ACTIONSTATE_DRAGGING || State == ACTIONSTATE_USE_WITH || State == ACTIONSTATE_TRADE_WITH || State == ACTIONSTATE_HOTKEY_OBJECT; }
+bool HasOtherUse(int State) { return State == ACTIONSTATE_DRAGGING || State == ACTIONSTATE_USE_WITH || State == ACTIONSTATE_TRADE_WITH || State == ACTIONSTATE_HOTKEY_OBJECT || State == ACTIONSTATE_MOD_TARGET; }
 
 } // namespace
 
@@ -515,7 +520,9 @@ void TScreenWindow::MouseHover(int x, int y)
 	Interaction().SetMouseOverText(nullptr); // it may show the old one
 	const std::optional<ui::TMinimapAt> Map = Screen->MinimapAt(x, y, false);
 	const std::optional<TMark> Mark = Map ? MinimapMarkAt(*Map, x - Map->Area.x, y - Map->Area.y) : std::nullopt;
-	Tooltip = Mark ? std::string(Mark->Text.Chars) : ToClient(Screen->TooltipAt(x, y));
+	Tooltip = Mark ? std::string(Mark->Text.Chars) : Map ? ModMarkTextAt(*Map, x - Map->Area.x, y - Map->Area.y)
+														 : std::string();
+	if (!Mark && Tooltip.empty()) Tooltip = ToClient(Screen->TooltipAt(x, y));
 	if (!Tooltip.empty()) Interaction().SetMouseOverText(Tooltip.c_str());
 }
 

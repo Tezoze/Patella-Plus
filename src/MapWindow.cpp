@@ -28,6 +28,8 @@
 #include "Talk.h"
 #include "Utils.h"
 #include "graphics.h"
+#include "mods/ClientHooks.h"
+#include "mods/Mods.h"
 #include "GUI.h"
 #include "common.h"
 #include "types/FixedString.h"
@@ -138,6 +140,12 @@ bool TMapWindow::LeftButtonDown(int x, int y, int Flags)
 	return true;
 }
 
+// Patella-Plus: the fields next to the player count as visible in the dark.
+bool TMapWindow::CanSeeField(int FieldX, int FieldY) const
+{
+	return (In(FieldX - 8, -1, 1) && In(FieldY - 6, -1, 1)) || Light[FieldX][FieldY].R != 0;
+}
+
 // Action state 7: use the object chosen before with the top multi-use object of the field (or
 // the creature on it); 8: offer the trade object to the player under the mouse; 6: drop the
 // dragged object here (a cumulative pile asks for the count unless Ctrl (0x400) moves it whole
@@ -170,6 +178,18 @@ bool TMapWindow::LeftButtonUp(int x, int y, int Flags)
 	} else if (Interaction().GetActionState() == ACTIONSTATE_HOTKEY_OBJECT) {
 		// Patella-Plus: 8.00's (Tibia.exe 8.00 FUN_004d9050).
 		Talk().SetStatusMessage("Please select an object in your inventory.", false);
+		return true;
+	} else if (Interaction().GetActionState() == ACTIONSTATE_MOD_TARGET) {
+		// Patella-Plus: what a right click would mean, for a mod. As there, not on a field that is too dark.
+		if (!CanSeeField(FieldX, FieldY)) return true;
+		int Position = 0;
+		const TObject Obj = Map().GetTopLookObject(FieldX, FieldY, FieldZ, Position);
+		int WorldX = FieldX, WorldY = FieldY, WorldZ = FieldZ;
+		Map().MapToWorld(&WorldX, &WorldY, &WorldZ);
+		patella::mods::TTarget Target = patella::mods::TargetOfObject(Obj, WorldX, WorldY, WorldZ);
+		const uint32 CreatureID = GetCreatureAt(x, y);
+		if (const auto Its = patella::mods::TargetOfCreature(CreatureID == 0 && Obj.Type == CREATURE ? static_cast<uint32>(Obj.Data) : CreatureID)) Target.Creature = Its->Creature;
+		Mods().Picked(std::move(Target));
 		return true;
 	} else if (Interaction().GetActionState() == ACTIONSTATE_TRADE_WITH) {
 		int TradeIndex, TradeX, TradeY, TradeZ;
@@ -239,7 +259,7 @@ bool TMapWindow::RightButtonUp(int x, int y, int Flags)
 		return true;
 	int FieldX, FieldY, FieldZ;
 	GetField(x, y, &FieldX, &FieldY, &FieldZ);
-	if ((!In(FieldX - 8, -1, 1) || !In(FieldY - 6, -1, 1)) && Light[FieldX][FieldY].R == 0) {
+	if (!CanSeeField(FieldX, FieldY)) {
 		Talk().AddMessageTalkbox(TALK_INFO_MESSAGE, "You can't see anything.");
 		return true;
 	}
@@ -357,7 +377,7 @@ bool TMapWindow::HelpMouseMove(int x, int y)
 		return false;
 	int FieldX, FieldY, FieldZ;
 	GetField(x, y, &FieldX, &FieldY, &FieldZ);
-	if ((!In(FieldX - 8, -1, 1) || !In(FieldY - 6, -1, 1)) && Light[FieldX][FieldY].R == 0)
+	if (!CanSeeField(FieldX, FieldY))
 		return false;
 	int Position = 0;
 	TObject Obj = Map().GetTopLookObject(FieldX, FieldY, FieldZ, Position);
@@ -726,6 +746,7 @@ void TMapWindow::Draw(int Surface, int x, int y)
 		}
 	}
 
+	DrawModMarks(Surface, x, y, BorderX, BorderY); // Patella-Plus
 	// The talkboxes (their positions follow the walk unless they stick to
 	// an edge) and the status message.
 	if (Talk().TakeTalkChanged())
@@ -803,6 +824,89 @@ void TMapWindow::Draw(int Surface, int x, int y)
 		HintButton = nullptr;
 	}
 	TWindow::Draw(Surface, x, y);
+}
+
+// Patella-Plus: the marks of mods, over the names and below what is said. Only on what the player sees anyway: a creature that has a
+// name here, or a field of this floor that nothing covers and that isn't too dark.
+void TMapWindow::DrawModMarks(int Surface, int x, int y, int BorderX, int BorderY)
+{
+	const std::vector<patella::mods::TMark> &Marks = Mods().Marks();
+	if (Marks.empty())
+		return;
+	const bool IsStretched = !Preferences().GetNoStretching();
+	const TRect Clip(x, y, Width, Height);
+	const int Thickness = IsStretched ? (std::max)(2 * Width / 480, 1) : 2;
+	const int LineHeight = Graphics().GetFontHeight(FONT_BORDERED);
+	const auto ColorOf = [](std::uint32_t Its) { return TRGBColor(static_cast<int>(Its >> 16 & 255), static_cast<int>(Its >> 8 & 255), static_cast<int>(Its & 255)); };
+	// What several mods give one place: the frames one in the other, the texts and bars one above the other. Left and Top are the
+	// field's on the map surface.
+	struct TDrawn {
+		int Frames = 0, Above = 0;
+	};
+	const auto DrawMark = [&](const patella::mods::TMarkLook &Look, int Left, int Top, TDrawn &Drawn) {
+		const int ScreenX = x + (IsStretched ? Left * Width / 480 : Left - BorderX), ScreenY = y + (IsStretched ? Top * Height / 352 : Top - BorderY);
+		const int FieldWidth = IsStretched ? 32 * Width / 480 : 32, FieldHeight = IsStretched ? 32 * Height / 352 : 32;
+		if (Look.Frame) {
+			const int Inset = Thickness * ++Drawn.Frames; // the outermost place is for the frame of the target
+			if (2 * (Inset + Thickness) < (std::min)(FieldWidth, FieldHeight))
+				GraphicsEngine().GetSurface()->DrawFrameClipped(Surface, TRect(ScreenX + Inset, ScreenY + Inset, FieldWidth - 2 * Inset, FieldHeight - 2 * Inset), Thickness, ColorOf(*Look.Frame), Clip);
+		}
+		const int Middle = ScreenX + FieldWidth / 2;
+		if (Look.Bar) {
+			Drawn.Above += 5;
+			const int BarX = Middle - 14, BarY = ScreenY - Drawn.Above;
+			if (BarX >= x && BarX + 27 <= x + Width && BarY >= y && BarY + 4 <= y + Height) {
+				GraphicsEngine().GetSurface()->FillRectangle(Surface, TRect(BarX, BarY, 27, 4), TRGBColor(0, 0, 0));
+				if (const int Filled = *Look.Bar / 4; Filled > 0)
+					GraphicsEngine().GetSurface()->FillRectangle(Surface, TRect(BarX + 1, BarY + 1, Filled, 2), ColorOf(Look.Color));
+			}
+		}
+		if (!Look.Text.empty()) {
+			Drawn.Above += LineHeight;
+			Graphics().PrintTextClipped(Surface, Middle, ScreenY - Drawn.Above, FONT_BORDERED, ColorOf(Look.Color), Look.Text.c_str(), 1, Clip);
+		}
+	};
+	const auto IsCovered = [this](int FieldX, int FieldY, int Level) {
+		while (++Level <= MaxLevel)
+			if (const TObject Obj = Map().GetFirstObject(FieldX, FieldY, Level); Obj.Type != 0 && ObjectTypes().GetObjectFlag(Obj, BANK))
+				return true;
+		return false;
+	};
+	using enum patella::mods::TMark::TKind;
+	const int Level = Map().GetLevel();
+	for (std::size_t Index = 0; Index < Marks.size(); ++Index) {
+		const patella::mods::TMark &Its = Marks[Index];
+		if (Its.Kind != Field || Its.Z != PositionZ || !In(Its.X, PositionX - 9, PositionX + 9) || !In(Its.Y, PositionY - 7, PositionY + 7))
+			continue;
+		const auto IsSame = [&Its](const patella::mods::TMark &Other) { return Other.Kind == Field && Other.X == Its.X && Other.Y == Its.Y && Other.Z == Its.Z; };
+		if (std::any_of(Marks.begin(), Marks.begin() + static_cast<std::ptrdiff_t>(Index), IsSame))
+			continue; // drawn with the first of them
+		int FieldX = Its.X, FieldY = Its.Y, FieldZ = Its.Z;
+		Map().WorldToMap(&FieldX, &FieldY, &FieldZ);
+		if (!In(FieldX, 0, MAPSIZE_X - 1) || !In(FieldY, 0, MAPSIZE_Y - 1) || !CanSeeField(FieldX, FieldY) || IsCovered(FieldX, FieldY, FieldZ))
+			continue;
+		TDrawn Drawn;
+		for (std::size_t Other = Index; Other < Marks.size(); ++Other)
+			if (IsSame(Marks[Other]))
+				DrawMark(Marks[Other].Look, FieldX * 32 - ScrollX, FieldY * 32 - ScrollY, Drawn);
+	}
+	const int CreatureInfo = Preferences().GetCreatureInfo();
+	for (int i = 0; i < NumberOfNames; i++) {
+		const TCreature *Creature = Creatures().GetCreature(Names[i].CreatureID);
+		if (Creature == nullptr || std::ranges::none_of(Marks, [&](const auto &Its) { return Its.Kind == patella::mods::TMark::TKind::Creature && Its.Creature == Names[i].CreatureID; }))
+			continue;
+		int FieldX = Creature->RealX, FieldY = Creature->RealY, FieldZ = Creature->RealZ;
+		Map().WorldToMap(&FieldX, &FieldY, &FieldZ);
+		if (!In(FieldX, 0, MAPSIZE_X - 1) || !In(FieldY, 0, MAPSIZE_Y - 1) || IsCovered(FieldX, FieldY, Level)
+			|| (Names[i].CreatureID != PlayerState().GetID() && !CanSeeField(FieldX, FieldY)))
+			continue;
+		TDrawn Drawn;
+		Drawn.Above = CreatureInfo == 0 ? 0 : CreatureInfo == 2 ? 4 + LineHeight
+																: 4;
+		for (const patella::mods::TMark &Its : Marks)
+			if (Its.Kind == patella::mods::TMark::TKind::Creature && Its.Creature == Names[i].CreatureID)
+				DrawMark(Its.Look, Names[i].x - 16, Names[i].y, Drawn);
+	}
 }
 
 // One field at map surface position posx/posy. Mode 0 draws everything; Mode

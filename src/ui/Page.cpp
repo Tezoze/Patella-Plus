@@ -165,6 +165,7 @@ struct TShared {
 	std::unique_ptr<TSkinInstancer> Skins;                                          // made when RmlUi runs
 	Rml::SharedPtr<Rml::StyleSheetContainer> FirstRules, OverlayRules, ScreenRules; // BaseStyle.h's
 	Rml::SharedPtr<Rml::StyleSheetContainer> Style, Overlay, Screen;                // SetBaseStyle's, with those
+	Rml::SharedPtr<Rml::StyleSheetContainer> Skin;                                  // SetSkinStyle's, or null
 	int LastNumber = 0;
 	TRmlPage *Current = nullptr; // whose call is running
 };
@@ -289,7 +290,7 @@ void TPage::Loaded(Rml::ElementDocument *Its)
 // Nothing of a page but its limits.
 class TStyleReader final : public TRmlPage {
 public:
-	TStyleReader() : TRmlPage("", std::string(BaseStyleFile), TPageKind::Window) { Count.IsBase = true; }
+	explicit TStyleReader(std::string_view File) : TRmlPage("", std::string(File), TPageKind::Window) { Count.IsBase = true; }
 	std::expected<Rml::SharedPtr<Rml::StyleSheetContainer>, std::string> Read(std::string_view Text);
 };
 
@@ -322,7 +323,7 @@ std::string SetBaseStyle(std::string_view Text)
 {
 	try {
 		if (Shared == nullptr) return "there are no windows";
-		auto Its = TStyleReader().Read(Text);
+		auto Its = TStyleReader(BaseStyleFile).Read(Text);
 		if (!Its) return Its.error();
 		Shared->SetStyle(**Its);
 		return {};
@@ -330,6 +331,26 @@ std::string SetBaseStyle(std::string_view Text)
 		throw;
 	} catch (const std::exception &Error) {
 		return std::format("{}: {}", BaseStyleFile, Error.what());
+	}
+}
+
+std::string SetSkinStyle(std::string_view Text)
+{
+	constexpr std::string_view File = "style.rcss";
+	try {
+		if (Shared == nullptr) return "there are no windows";
+		if (Text.empty()) {
+			Shared->Skin.reset();
+			return {};
+		}
+		auto Its = TStyleReader(File).Read(Text);
+		if (!Its) return Its.error();
+		Shared->Skin = std::move(*Its);
+		return {};
+	} catch (const std::bad_alloc &) {
+		throw;
+	} catch (const std::exception &Error) {
+		return std::format("{}: {}", File, Error.what());
 	}
 }
 
@@ -573,6 +594,7 @@ Rml::SharedPtr<Rml::StyleSheetContainer> TRmlPage::AllStyles() const
 	auto Result = Base->CombineStyleSheetContainer(Rml::StyleSheetContainer());
 	for (const TSheet &Sheet : Sheets)
 		if (Sheet.Rules != nullptr) Result = Result->CombineStyleSheetContainer(*Sheet.Rules);
+	if (Shared->Skin != nullptr) Result = Result->CombineStyleSheetContainer(*Shared->Skin);
 	return Result;
 }
 
@@ -917,6 +939,18 @@ void TRmlPage::BothButtonsUp(int x, int y)
 	});
 }
 
+void TRmlPage::DropItem(int x, int y, int Id, int Amount)
+{
+	if (IsBeside(x, y)) return;
+	Do([&] {
+		(void)Context->ProcessMouseMove(x, y, 0);
+		Rml::Element *const Its = BelowGrip(Context->GetHoverElement(), x, y);
+		if (Its == nullptr) return;
+		Press = TPress::Fresh;
+		(void)Its->DispatchEvent("itemdrop", {{"mouse_x", Rml::Variant(x)}, {"mouse_y", Rml::Variant(y)}, {"item", Rml::Variant(Id)}, {"count", Rml::Variant(Amount)}});
+	});
+}
+
 bool TRmlPage::Click(int x, int y)
 {
 	if (IsBeside(x, y)) return MouseMove(x, y);
@@ -1075,7 +1109,7 @@ void TRmlPage::KeyPress(TPageKey Key, bool Shift, bool Control)
 void TRmlPage::MarkPress(TPageAction &Its, const Rml::Event &Event)
 {
 	const Rml::EventId Id = Event.GetId();
-	const bool IsAnswer = Id == Rml::EventId::Click || Id == Rml::EventId::Change || Id == Rml::EventId::Submit || Event.GetType() == "rightclick" || Event.GetType() == "bothclick" || Event.GetType() == "key";
+	const bool IsAnswer = Id == Rml::EventId::Click || Id == Rml::EventId::Change || Id == Rml::EventId::Submit || Event.GetType() == "rightclick" || Event.GetType() == "bothclick" || Event.GetType() == "itemdrop" || Event.GetType() == "key";
 	Its.IsPress = IsAnswer && Press != TPress::None;
 	Its.IsSame = IsAnswer && Press == TPress::Answered;
 	if (Its.IsPress) Press = TPress::Answered;
@@ -1155,7 +1189,7 @@ bool StartPages(IPictures &Pictures)
 			Rml::Factory::RegisterElementInstancer("chat", &Shared->Chats);
 			Rml::Factory::RegisterElementInstancer("secret", &Shared->SecretFields);
 			for (const char *Tag : {"part", "map"}) Rml::Factory::RegisterElementInstancer(Tag, &PartInstancer());
-			for (const char *Event : {"rightclick", "bothclick", "partpress", "key"}) (void)Rml::RegisterEventType(Event, true, true);
+			for (const char *Event : {"rightclick", "bothclick", "itemdrop", "partpress", "key"}) (void)Rml::RegisterEventType(Event, true, true);
 			const TOwnStyles Own;
 			Shared->OverlayRules = Rml::Factory::InstanceStyleSheetString(OverlayStyle);
 			Shared->ScreenRules = Rml::Factory::InstanceStyleSheetString(ScreenStyle);

@@ -1,5 +1,12 @@
 /* The styles of all modules are of one screen: each rule here begins with .client-. */
 .client-option-name { overflow: hidden; clip: always; white-space: nowrap; text-overflow: "..."; }
+.client-option-choice { text-align: center; overflow: hidden; clip: always; white-space: nowrap; text-overflow: "..."; color: #ffffff; }
+.client-mod-settings { position: relative; width: 100%; overflow: hidden auto; }
+.client-mod-settings > .inside { position: relative; }
+.client-skin, .corelib-list > .rows > .bar.client-skin { color: #b0b0b0; }
+.client-skin-wrong, .corelib-list > .rows > .bar.client-skin-wrong { color: #c87d7d; }
+.client-skin-about { overflow: hidden; clip: always; }
+.client-skin-about.wrong { color: #c87d7d; }
 .client-hotkey-object { position: absolute; left: 0; top: 226px; width: 53px; height: 53px; decorator: skin(check-frame); }
 .client-hotkey-object > item { position: absolute; left: 10px; top: 10px; width: 32px; height: 32px; }
 .client-hotkey, .corelib-list > .rows > .bar.client-hotkey { color: #b0b0b0; }

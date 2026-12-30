@@ -22,6 +22,8 @@
 #include "Objects.h" // TObject
 #include "types/FixedString.h"
 
+#include <string_view>
+
 class TEditLine;      // DialogElements.h
 class TFormattedText; // DialogElements.h
 
@@ -56,6 +58,7 @@ public:
 	void HandleEvent([[maybe_unused]] int Event) override { Interaction().SetActionState(ACTIONSTATE_NONE); }
 	void AddEntry(int Event, const char *Text, const char *Shortcut);
 	void AddSeparator();
+	void AddModEntries(std::string_view Menu); // Patella-Plus: what mods have added to it (mods/ModGame.h: MenuWords), last
 
 	bool Separator; // the next entry starts a new group
 	bool Empty;     // no entry yet
@@ -80,6 +83,9 @@ public:
 	int UsedObjectY;
 	int UsedObjectZ;
 	uint32 CreatureID; // 0 without a creature
+
+private:
+	bool HasModCreature = false; // Patella-Plus: mods have entries for it
 };
 
 // The menu of a creature in the battle list.
