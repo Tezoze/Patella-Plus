@@ -346,6 +346,7 @@ public:
 	// and its character. PressDigit is for Ctrl with a digit, which the client has never known.
 	void NoteKey(bool Repeat, bool IsModifier, bool IsLetter);
 	void PressDigit(int Key);
+	[[nodiscard]] bool IsKeyRepeat() const { return KeyRepeats; } // the key that KeyPress has got last
 	[[nodiscard]] bool CloseRequest();
 	static void LinkCopyWarning();
 	void ConnectionEstablished();

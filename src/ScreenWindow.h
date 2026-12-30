@@ -35,6 +35,15 @@ public:
 	void AddPart(std::string_view Name, TComponent *Part, int LeastWidth, int LeastHeight);
 	void PlaceParts(); // once more, where they are
 
+	// The console's line (ui::IScreen::SetIdleKeys) and its lines above.
+	void TendLine();                        // before a key: whether it has the keyboard now
+	void PressLine(int Key, bool IsRepeat); // a key that is for it
+	void EditLine(ui::TPageKey Key);        // with Control: A, C, V or X; without: Delete
+	void WriteLine(std::string_view Text);  // takes the place of what is there
+	[[nodiscard]] bool IsTyping() const { return Screen != nullptr && Screen->IsTyping(); }
+	[[nodiscard]] std::string SelectedChat(const std::string &Channel) const;
+	void SelectChat(const std::string &Channel);
+
 	// ui::IParts
 	void Place(std::string_view Name, std::optional<ui::TArea> Area) override;
 	void Draw(std::string_view Name, ui::TArea Area, platform::TEdgeRect Clip) override;
@@ -59,7 +68,7 @@ private:
 		TComponent *Its;
 		int LeastWidth, LeastHeight;
 		bool IsShown = false;
-		std::optional<ui::TArea> Covered = {}; // of the map and the console: where the last picture had all of it
+		std::optional<ui::TArea> Covered = {}; // of the map: where the last picture had all of it
 	};
 
 	TPageBody::TToUtf8 ToUtf8;
@@ -70,6 +79,7 @@ private:
 	std::map<std::string, ui::TArea, std::less<>> Areas; // of all that the page places, also before there is such a part
 	std::string Tooltip;
 	bool IsReady = false;
+	std::string KeptLine; // UTF-8: what the player was writing when the screen went, for the next one
 	bool IsMinimapPressed = false;
 	bool HasHighlight = false; // this has marked a creature on the map
 
@@ -84,6 +94,7 @@ private:
 	[[nodiscard]] const TCreature *CreatureAt(int x, int y);
 	void Highlight(int x, int y); // the creature at the mouse; x, y: the window's place
 	bool PressPage(int x, int y, int Flags);
+	bool OpenChatMenu(int x, int y);
 	void TellPress(int x, int y);
 	// The elements that stand for the client's own things: the places of items (ItemSlots.h) and the map of the island (Minimap.h).
 	bool PressOwn(int x, int y);

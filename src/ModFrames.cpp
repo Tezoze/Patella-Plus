@@ -84,7 +84,6 @@ void SetTextPage(TPageBody *Page)
 {
 	if (Page == TextPage) return;
 	if (TPageBody *Before = std::exchange(TextPage, Page)) Before->LeaveText();
-	GUI().MainWindow->SetConsoleActive(Page == nullptr && GUI().ModalWindow == nullptr);
 }
 
 } // namespace
@@ -149,6 +148,13 @@ bool TPageBody::KeyPress(int Key, bool IsRepeat)
 		case KEY_CONTROL | 'x': Page.KeyPress(TPageKey::X, false, true); return true;
 		default: return false;
 		}
+	}
+	switch (Key) { // the edit line's others
+	case KEY_CONTROL | KEY_INSERT: Page.KeyPress(TPageKey::C, false, true); return true;
+	case KEY_SHIFT | KEY_INSERT: Page.KeyPress(TPageKey::V, false, true); return true;
+	case KEY_SHIFT | KEY_DELETE: Page.KeyPress(TPageKey::X, false, true); return true;
+	case KEY_CONTROL | KEY_DELETE: Page.KeyPress(TPageKey::Delete, false, false); return true;
+	default: break;
 	}
 	if ((Key & (KEY_CONTROL | KEY_ALT)) != 0) return false;
 	const auto Press = [&](TPageKey Its) { Page.KeyPress(Its, (Key & KEY_SHIFT) != 0, false); };
@@ -540,7 +546,6 @@ void CloseModDialog(int Window)
 	DeleteComponent(Its.ModalWindow);
 	Its.ModalWindow = nullptr;
 	Interaction().SetActionState(ACTIONSTATE_NONE);
-	Its.MainWindow->SetConsoleActive(true);
 }
 
 // --- Menus ------------------------------------------------------------------------
@@ -627,7 +632,6 @@ void CloseModMenu(int Menu)
 	DeleteComponent(Its.ModalWindow);
 	Its.ModalWindow = nullptr;
 	Interaction().SetActionState(ACTIONSTATE_NONE);
-	Its.MainWindow->SetConsoleActive(true);
 }
 
 } // namespace patella

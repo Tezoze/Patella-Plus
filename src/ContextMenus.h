@@ -22,8 +22,6 @@
 #include "Objects.h" // TObject
 #include "types/FixedString.h"
 
-class TConsoleWindow; // ConsoleWindow.h
-class TTextWindow;    // ConsoleWindow.h
 class TEditLine;      // DialogElements.h
 class TFormattedText; // DialogElements.h
 
@@ -116,32 +114,32 @@ public:
 // The menu of a line in a console channel.
 class TTextContextMenu : public TContextMenu {
 public:
-	TTextContextMenu(TTextWindow *_TextWindow, int _LineNumber, int x, int y, int ParentWidth,
+	TTextContextMenu(const std::string &_Key, int _Line, int x, int y, int ParentWidth,
 		int ParentHeight);
 	void HandleEvent(int Event) override;
 
-	TTextWindow *TextWindow;
-	int LineNumber;
+	std::string Key; // Patella-Plus: these three: the channel's (Chats.h), which may go while the menu is open
+	int LineId;
 };
 
 // The menu of a request in the rule violation channel.
 class TRequestContextMenu : public TContextMenu {
 public:
-	TRequestContextMenu(TConsoleWindow *_ConsoleWindow, int _LineNumber, int x, int y, int ParentWidth,
+	TRequestContextMenu(const std::string &_Key, int _Line, int x, int y, int ParentWidth,
 		int ParentHeight);
 	void HandleEvent(int Event) override;
 
-	TConsoleWindow *ConsoleWindow;
-	int LineNumber;
+	std::string Key;
+	int LineId;
 };
 
-// The menu of the console's current channel (its tab).
+// The menu of a channel of the console (its tab).
 class TChannelContextMenu : public TContextMenu {
 public:
-	TChannelContextMenu(TConsoleWindow *_ConsoleWindow, int x, int y, int ParentWidth, int ParentHeight);
+	TChannelContextMenu(const std::string &_Key, int x, int y, int ParentWidth, int ParentHeight);
 	void HandleEvent(int Event) override;
 
-	TConsoleWindow *ConsoleWindow;
+	std::string Key;
 	bool ShowServerMessages; // the value "Show/Hide server messages" sets
 };
 
@@ -152,6 +150,13 @@ public:
 	void HandleEvent(int Event) override;
 
 	TEditLine *Edit;
+};
+
+// Patella-Plus: the same for the console's line, which is the modules'.
+class TLineContextMenu final : public TContextMenu {
+public:
+	TLineContextMenu(bool HasSelection, int x, int y, int ParentWidth, int ParentHeight);
+	void HandleEvent(int Event) override;
 };
 
 // The point of the automap a mark menu is opened for. The automap view

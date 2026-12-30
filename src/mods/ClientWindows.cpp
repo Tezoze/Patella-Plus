@@ -5,6 +5,8 @@
 
 #include "mods/ClientWindows.h"
 
+#include "Chats.h"
+#include "ClientVersion.h"
 #include "Creatures.h"
 #include "DialogWindow.h"
 #include "GUI.h"
@@ -16,6 +18,7 @@
 #include "Preferences.h"
 #include "Skins.h"
 #include "Status.h"
+#include "Talk.h"
 #include "Utils.h"
 #include "graphics.h"
 #include "mods/ClientScreen.h"
@@ -113,6 +116,10 @@ constexpr TSingleSkin SingleSkins[] = {
 	{"bar-health", SKIN_HITPOINTS_BAR},
 	{"bar-mana", SKIN_MANA_BAR},
 	{"box", SKIN_SOUL_CAPACITY_BACKGROUND},
+	{"channel-close", SKIN_CLOSE_CHANNEL_BUTTON_UP},
+	{"channel-close-down", SKIN_CLOSE_CHANNEL_BUTTON_DOWN},
+	{"channel-new", SKIN_NEW_CHANNEL_BUTTON_UP},
+	{"channel-new-down", SKIN_NEW_CHANNEL_BUTTON_DOWN},
 	{"chase", SKIN_CHASE_BUTTON_UP},
 	{"chase-down", SKIN_CHASE_BUTTON_DOWN},
 	{"compass", SKIN_COMPASS_ROSE},
@@ -137,12 +144,19 @@ constexpr TSingleSkin SingleSkins[] = {
 	{"help-down", SKIN_HELP_BUTTON_DOWN},
 	{"icon-health", SKIN_HITPOINTS_ICON},
 	{"icon-mana", SKIN_MANA_ICON},
+	{"ignore", SKIN_IGNORE_BUTTON_UP},
+	{"ignore-down", SKIN_IGNORE_BUTTON_DOWN},
+	{"ignore-throttled", SKIN_IGNORE_BUTTON_UP_THROTTLED},
 	{"offensive", SKIN_OFFENSIVE_BUTTON_UP},
 	{"offensive-down", SKIN_OFFENSIVE_BUTTON_DOWN},
 	{"options", SKIN_OPTIONS_BUTTON_UP},
 	{"options-down", SKIN_OPTIONS_BUTTON_DOWN},
+	{"say", SKIN_SAY_BUTTON_UP},
+	{"say-down", SKIN_SAY_BUTTON_DOWN},
 	{"secure", SKIN_SECURE_BUTTON_UP},
 	{"secure-down", SKIN_SECURE_BUTTON_DOWN},
+	{"server-messages", SKIN_SERVER_MESSAGES_BUTTON_UP},
+	{"server-messages-down", SKIN_SERVER_MESSAGES_BUTTON_DOWN},
 	{"slot-body", SKIN_SLOT_FRAME},
 	{"slot-highlight", SKIN_SLOT_HIGHLIGHT},
 	{"stand", SKIN_STAND_BUTTON_UP},
@@ -170,6 +184,16 @@ constexpr TSingleSkin SingleSkins[] = {
 	{"state-strengthened", SKIN_STATE_STRENGTHENED},
 	{"states", SKIN_PLAYER_STATES_BACKGROUND},
 	{"states-edge", SKIN_PLAYER_STATES_EDGE_RIGHT},
+	{"tab", SKIN_TAB_INACTIVE},
+	{"tab-active", SKIN_TAB_ACTIVE},
+	{"tabs-left", SKIN_TABS_LEFT_BUTTON_UP},
+	{"tabs-left-down", SKIN_TABS_LEFT_BUTTON_DOWN},
+	{"tabs-right", SKIN_TABS_RIGHT_BUTTON_UP},
+	{"tabs-right-down", SKIN_TABS_RIGHT_BUTTON_DOWN},
+	{"whisper", SKIN_WHISPER_BUTTON_UP},
+	{"whisper-down", SKIN_WHISPER_BUTTON_DOWN},
+	{"yell", SKIN_YELL_BUTTON_UP},
+	{"yell-down", SKIN_YELL_BUTTON_DOWN},
 	{"zoom-in", SKIN_ZOOM_IN_BUTTON_UP},
 	{"zoom-in-down", SKIN_ZOOM_IN_BUTTON_DOWN},
 	{"zoom-out", SKIN_ZOOM_OUT_BUTTON_UP},
@@ -252,6 +276,62 @@ template <typename TJob> bool Try(TJob Job)
 	}
 }
 
+// ---- The lines of the console ----
+
+// The colour's, as TTalk::GetColor groups them.
+std::string_view KindOf(int Mode)
+{
+	switch (Mode) {
+	case TALK_SAY: return "say";
+	case TALK_WHISPER: return "whisper";
+	case TALK_YELL: return "yell";
+	case TALK_PRIVATE_MESSAGE: return "private";
+	case TALK_CHANNEL_CALL: return "channel";
+	case TALK_GAMEMASTER_REQUEST: return "request";
+	case TALK_GAMEMASTER_ANSWER:
+	case TALK_PLAYER_ANSWER: return "answer";
+	case TALK_GAMEMASTER_BROADCAST:
+	case TALK_GAMEMASTER_CHANNELCALL:
+	case TALK_GAMEMASTER_MESSAGE:
+	case TALK_ANONYMOUS_BROADCAST:
+	case TALK_ANONYMOUS_CHANNELCALL:
+	case TALK_ANONYMOUS_MESSAGE: return "gamemaster";
+	case TALK_ORANGE_CHANNELCALL: return "orange";
+	case TALK_ANIMAL_LOW:
+	case TALK_ANIMAL_LOUD: return "monster";
+	case TALK_ADMIN_MESSAGE: return "admin";
+	case TALK_EVENT_MESSAGE:
+	case TALK_EVENT_STATUS_MESSAGE: return "event";
+	case TALK_STATUS_MESSAGE:
+	case TALK_STATUS_ONLY_MESSAGE: return "status";
+	case TALK_INFO_MESSAGE: return "info";
+	case TALK_BLUE_CONSOLE_MESSAGE: return "blue";
+	case TALK_NPC_FROM: return "npc";
+	case TALK_NPC_TO: return "npcTo";
+	case TALK_CHANNEL_MESSAGE: return "channelMessage";
+	default: return "red"; // 8.60's 26, too
+	}
+}
+
+bool ReadChatLines(std::string_view Channel, ui::TChatState &State, std::vector<ui::TChatLine> &Out)
+{
+	const TMainWindow *const Main = ::GUI().MainWindow.get();
+	const TChats::TChat *const Chat = Main == nullptr || Main->Chats == nullptr ? nullptr : Main->Chats->Find(text::Utf8ToCp1252(Channel));
+	if (Chat == nullptr) return false;
+	const TTalkBuffer &Buffer = *Chat->Buffer;
+	ui::TChatState Now;
+	Now.Version = static_cast<unsigned>(Chat->Opening) * 2 + (::Preferences().GetTimeStamps() ? 1 : 0);
+	Now.First = Buffer.first != nullptr ? Buffer.first->Id : Buffer.LastId + 1;
+	Now.Last = Buffer.LastId;
+	Now.Count = Buffer.lines;
+	const int Known = Now.Version == State.Version ? State.Last : 0;
+	for (const TTalkLine *Line = Buffer.last; Line != nullptr && Line->Id > Known; Line = Line->Previous)
+		Out.push_back({Line->Id, text::Cp1252ToUtf8(Line->GetText()), std::string(KindOf(Line->Mode)), In(Line->Mode, TALK_ADMIN_MESSAGE, TALK_INFO_MESSAGE)});
+	std::ranges::reverse(Out);
+	State = Now;
+	return true;
+}
+
 class TClientPictures final : public ui::IPictures {
 public:
 	unsigned Generation() override { return ::Graphics().GetFileGeneration(); }
@@ -292,7 +372,18 @@ public:
 			else if (Name == "window")
 				Out = SkinFrame(SKIN_DIALOG_CORNER_TOPLEFT, SKIN_DIALOG_EDGE_TOP, SKIN_DIALOG_CORNER_TOPRIGHT, SKIN_DIALOG_EDGE_LEFT, SKIN_DIALOG_BACKGROUND, SKIN_DIALOG_EDGE_RIGHT,
 					SKIN_DIALOG_CORNER_BOTTOMLEFT, SKIN_DIALOG_EDGE_BOTTOM, SKIN_DIALOG_CORNER_BOTTOMRIGHT);
-			else if (Name == "panel")
+			else if (Name == "console")
+				Out = SkinFrame(SKIN_CONSOLE_CORNER_TOPLEFT, SKIN_CONSOLE_EDGE_TOP, SKIN_CONSOLE_CORNER_TOPRIGHT, SKIN_CONSOLE_EDGE_LEFT, SKIN_CONSOLE_BACKGROUND, SKIN_CONSOLE_EDGE_RIGHT,
+					SKIN_CONSOLE_CORNER_BOTTOMLEFT, SKIN_CONSOLE_EDGE_BOTTOM, SKIN_CONSOLE_CORNER_BOTTOMRIGHT);
+			else if (Name == "console-text") // around its lines
+				Out = SkinFrame(SKIN_CONSOLETEXT_CORNER_TOPLEFT, SKIN_CONSOLETEXT_EDGE_TOP, SKIN_CONSOLETEXT_CORNER_TOPRIGHT, SKIN_CONSOLETEXT_EDGE_LEFT, SKIN_NONE, SKIN_CONSOLETEXT_EDGE_RIGHT,
+					SKIN_CONSOLETEXT_CORNER_BOTTOMLEFT, SKIN_CONSOLETEXT_EDGE_BOTTOM, SKIN_CONSOLETEXT_CORNER_BOTTOMRIGHT);
+			else if (Name == "tabs-left-unread" || Name == "tabs-left-flashing" || Name == "tabs-right-unread" || Name == "tabs-right-flashing") { // before 8.60 they show nothing of it
+				const bool IsLeft = Name.starts_with("tabs-left"), IsUnread = Name.ends_with("unread");
+				if (!HasSkins860(::Preferences().GetClientVersion())) Out = Alone(IsLeft ? SKIN_TABS_LEFT_BUTTON_UP : SKIN_TABS_RIGHT_BUTTON_UP);
+				else if (IsLeft) Out = Alone(IsUnread ? SKIN_TABS_LEFT_BUTTON_UNREAD : SKIN_TABS_LEFT_BUTTON_FLASHING);
+				else Out = Alone(IsUnread ? SKIN_TABS_RIGHT_BUTTON_UNREAD : SKIN_TABS_RIGHT_BUTTON_FLASHING);
+			} else if (Name == "panel")
 				Out = SkinFrame(SKIN_PANEL_CORNER_TOPLEFT, SKIN_PANEL_EDGE_TOP, SKIN_PANEL_CORNER_TOPRIGHT, SKIN_PANEL_EDGE_LEFT, SKIN_PANEL_BACKGROUND, SKIN_PANEL_EDGE_RIGHT,
 					SKIN_PANEL_CORNER_BOTTOMLEFT, SKIN_PANEL_EDGE_BOTTOM, SKIN_PANEL_CORNER_BOTTOMRIGHT);
 			else if (Name == "background")
@@ -332,9 +423,9 @@ public:
 				Out = Numbered(Emblems);
 			else if (Name.starts_with("vip-"))
 				Out = Numbered(VipIcons);
-			else if (Name == "field") {
+			else if (Name == "field" || Name == "field-shut") {
 				Out = SkinFrame(SKIN_NONE, SKIN_FRAME_EDGE_TOP, SKIN_NONE, SKIN_FRAME_EDGE_LEFT, SKIN_NONE, SKIN_FRAME_EDGE_RIGHT, SKIN_NONE, SKIN_FRAME_EDGE_BOTTOM, SKIN_NONE);
-				Out.Fill = 0xFF363636U;
+				Out.Fill = Name == "field" ? 0xFF363636U : 0xFF474747U;
 			} else if (Name == "check-on" || Name == "check-off")
 				Out = Alone(Name == "check-on" ? SKIN_CHECKBOX_CHECKED : SKIN_CHECKBOX_UNCHECKED);
 			else if (Name == "icon-skills")
@@ -394,6 +485,10 @@ public:
 	bool Minimap(const ui::TMinimapView &View, int Width, int Height, ui::TMinimapState &State, ui::TPixels &Out) override
 	{
 		return Try([&] { return DrawMinimap(View, Width, Height, State, Out); });
+	}
+	bool ChatLines(std::string_view Channel, ui::TChatState &State, std::vector<ui::TChatLine> &Out) override
+	{
+		return Try([&] { return ReadChatLines(Channel, State, Out); });
 	}
 	bool Png(std::string_view Bytes, ui::TPixels &Out) override
 	{

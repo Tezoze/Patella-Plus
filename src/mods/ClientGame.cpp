@@ -7,8 +7,8 @@
 
 #include "BuildConfig.h"
 #include "ClientVersion.h"
+#include "Chats.h"
 #include "Communication.h"
-#include "ConsoleWindow.h"
 #include "ContextMenus.h"
 #include "Creatures.h"
 #include "GUI.h"
@@ -102,6 +102,7 @@ const char *const NoPlayerName = "this is no player's name";
 const char *const NoTrade = "there is no trade";
 const char *const NoSuchWare = "the NPC has no such ware";
 const char *const OffersChanged = "the offers have changed";
+const char *const NoSuchChat = "there is no such channel";
 const char *const MenuIsOpen = "another menu or dialog is open";
 const char *const TooManyLines = "[Mods] the mods write too many lines: some are left out";
 
@@ -305,6 +306,9 @@ constexpr TOption SkillOption(std::string_view Name)
 	return {Name, buildconfig::IsForced(buildconfig::OptionSkillBars), [] { return ::Preferences().GetSkillBar(Skill); }, [](bool Value) { ::Preferences().SetSkillBar(Skill, Value); }};
 }
 
+// In the game it is the console's (Chats.h), which keeps it at the end.
+TChats *OpenChats() { return HasGameWindow() ? ::GUI().MainWindow->Chats.get() : nullptr; }
+
 constexpr TOption Options[] = {
 	{"experienceBar", buildconfig::IsForced(buildconfig::OptionExperienceBar), [] { return ::Preferences().GetExperienceBar(); }, [](bool Value) { ::Preferences().SetExperienceBar(Value); }},
 	{"levelBar", buildconfig::IsForced(buildconfig::OptionLevelBar), [] { return ::Preferences().GetLevelBar(); }, [](bool Value) { ::Preferences().SetLevelBar(Value); }},
@@ -318,6 +322,8 @@ constexpr TOption Options[] = {
 	SkillOption<5>("shieldingBar"),
 	SkillOption<6>("fishingBar"),
 	{"floatingWindows", buildconfig::IsForced(buildconfig::OptionFloatingWindows), [] { return ::Preferences().GetFloatingWindows(); }, [](bool Value) { ::Preferences().SetFloatingWindows(Value); }},
+	{"wasdWalking", buildconfig::IsForced(buildconfig::OptionWasdWalking), [] { return OpenChats() != nullptr ? OpenChats()->IsWalking() : ::Preferences().GetWasdWalking(); },
+		[](bool Value) { OpenChats() != nullptr ? OpenChats()->SetWalking(Value) : ::Preferences().SetWasdWalking(Value); }},
 };
 static_assert(std::size(Options) == WordCount(OptionWords));
 static_assert(std::ranges::all_of(Options, [](const TOption &Its) { return WordIndex(OptionWords, Its.Name) == static_cast<std::size_t>(&Its - Options); }));
@@ -330,7 +336,7 @@ const TOption *FindOption(std::string_view Name)
 
 // The main window's events, in the order of CommandWords.
 constexpr int CommandEvents[] = {EVENT_LOGOUT, EVENT_LEAVE_QUESTION, EVENT_CHARACTER_LIST, EVENT_OPTIONS, EVENT_QUESTS, EVENT_TOGGLE_FULLSCREEN, EVENT_BUG_REPORT, EVENT_HELP, EVENT_HELP_MODE, EVENT_TUTOR_HELP, EVENT_REPORT,
-	EVENT_RULE_VIOLATION, EVENT_REPORT_OFFENCE};
+	EVENT_RULE_VIOLATION, EVENT_REPORT_OFFENCE, EVENT_REQUEST_CHANNELS, EVENT_IGNORE_LIST, EVENT_OPTIONS_HOTKEYS};
 static_assert(std::size(CommandEvents) == WordCount(CommandWords));
 
 class TClientGame final : public IModGame {
@@ -468,6 +474,35 @@ public:
 		return View;
 	}
 
+	TChatsView Chats() override
+	{
+		TChatsView View;
+		TChats *const All = OpenChats();
+		if (All == nullptr) return View;
+		All->Look();
+		const TChats::TChat &Current = All->Current();
+		for (const TChats::TChat &Its : All->All()) {
+			TTalkBuffer &Buffer = *Its.Buffer;
+			TChatView &Chat = View.All.emplace_back();
+			Chat.Key = text::Cp1252ToUtf8(Its.Key);
+			Chat.Title = text::Cp1252ToUtf8(Its.Title);
+			Chat.CanClose = !Buffer.IsDefault();
+			Chat.CanWrite = Buffer.CanWrite();
+			Chat.HasVolume = Buffer.AcceptMessages();
+			Chat.ShowsServerMessages = Buffer.ShowMessages;
+			Chat.Lines = Buffer.LastId;
+			Chat.IsUnread = Its.IsUnread && &Its != &Current;
+			Chat.IsFlashing = Chat.IsUnread && Its.IsFlashing();
+		}
+		View.Current = text::Cp1252ToUtf8(Current.Key);
+		static_assert(TALK_SAY == 1 && TALK_WHISPER == 2 && TALK_YELL == 3); // VolumeWords
+		View.Volume = Word(VolumeWords, static_cast<std::size_t>(All->Volume() - TALK_SAY));
+		View.IsThrottled = ::Talk().IsThrottled();
+		const TChats::THotkey &Hotkey = All->Hotkey();
+		View.Hotkey = {Hotkey.Number, text::Cp1252ToUtf8(Hotkey.Sent)};
+		return View;
+	}
+
 	std::vector<TContainerView> Containers() override
 	{
 		std::vector<TContainerView> Views;
@@ -511,25 +546,19 @@ public:
 			for (const char Letter : {'A', 'C', 'V', 'X'}) // the edit line's
 				if (Code == (KEY_CONTROL | Letter)) return true;
 		}
-		const int Key = Code & KEY_CODE_MASK;
-		if (!In(Key, KEY_F1, KEY_F12)) return false;
-		// As TConsoleWindow::KeyPress numbers them.
-		int Number = Key - KEY_F1;
-		if ((Code & KEY_SHIFT) != 0)
-			Number += 12;
-		else if ((Code & KEY_CONTROL) != 0)
-			Number += 24;
+		const std::optional<int> Number = HotkeyNumber(Code);
+		if (!Number) return false;
 		bool AutoSend = false;
-		if (const char *Text = ::Preferences().GetHotkey(Number, &AutoSend); Text != nullptr && *Text != 0) return true;
+		if (const char *Text = ::Preferences().GetHotkey(*Number, &AutoSend); Text != nullptr && *Text != 0) return true;
 		if (!HasObjectHotkeys(Version())) return false;
 		int Type = 0, Data = 0, UseMode = 0;
-		::Preferences().GetHotkeyObject(Number, &Type, &Data, &UseMode);
+		::Preferences().GetHotkeyObject(*Number, &Type, &Data, &UseMode);
 		return Type != 0;
 	}
 
 	void Print(std::string_view Text, bool IsError) override
 	{
-		TConsoleWindow *Console = ConsoleForLine(IsError);
+		TChats *const Console = ConsoleForLine(IsError);
 		if (Console != nullptr && Console->AddModsLine(ConsoleLine(Text).c_str(), IsError)) ++Lines;
 	}
 
@@ -882,6 +911,66 @@ public:
 		return {};
 	}
 
+	std::string ShowChat(std::string_view Key) override
+	{
+		return WithChat(Key, [](TChats &All, const std::string &Its) {
+			All.Show(Its);
+			return std::string();
+		});
+	}
+	std::string MoveChat(std::string_view Key, int Index) override
+	{
+		return WithChat(Key, [Index](TChats &All, const std::string &Its) {
+			All.Move(Its, (std::max)(Index, 1) - 1);
+			return std::string();
+		});
+	}
+	std::string CloseChat(std::string_view Key) override
+	{
+		return WithChat(Key, [](TChats &All, const std::string &Its) -> std::string {
+			if (All.Find(Its)->Buffer->IsDefault()) return "this channel can't be closed";
+			if (const char *Reason = Obstacle()) return Reason;
+			All.Close(Its);
+			return {};
+		});
+	}
+	std::string SetServerMessages(std::string_view Key, bool IsOn) override
+	{
+		return WithChat(Key, [IsOn](const TChats &All, const std::string &Its) -> std::string {
+			TTalkBuffer &Buffer = *All.Find(Its)->Buffer;
+			if (Buffer.IsDefault()) return "this channel always has them";
+			Buffer.ShowMessages = IsOn;
+			return {};
+		});
+	}
+	std::string ChatMenu(std::string_view Key) override
+	{
+		return WithChat(Key, [](TChats &All, const std::string &Its) -> std::string {
+			if (::GUI().ModalWindow != nullptr || ::Interaction().PeekMessageType() != 0) return MenuIsOpen;
+			All.MenuKey = Its;
+			::Interaction().AddMessage(MESSAGE_CHANNEL_MENU, 0, 0);
+			return {};
+		});
+	}
+	std::string SendChat(std::string_view Key, std::string_view Text, std::optional<std::string> &Rest) override
+	{
+		return WithChat(Key, [&](TChats &All, const std::string &Its) -> std::string {
+			if (const char *Reason = Obstacle()) return Reason;
+			const std::string Line = text::Utf8ToCp1252(Text);
+			if (Line.size() > MaxText) return "the text is longer than 255 characters";
+			if (std::ranges::any_of(Line, IsControl)) return "the text has a line break or another control character";
+			if (!Line.empty() && !All.Find(Its)->Buffer->CanWrite()) return "nobody can write in this channel now";
+			Rest = All.Return(Its, Line);
+			if (Rest) Rest = text::Cp1252ToUtf8(*Rest);
+			return {};
+		});
+	}
+	void SetVolume(std::string_view Volume) override
+	{
+		TChats *const All = OpenChats();
+		if (const std::optional<std::size_t> Its = WordIndex(VolumeWords, Volume); All != nullptr && Its) All->SetVolume(TALK_SAY + static_cast<int>(*Its));
+	}
+
 	bool BlinkState() override { return ::Interaction().GetBlinkState(); }
 
 	std::optional<std::string> CaughtException() override
@@ -907,6 +996,14 @@ private:
 	bool WantsFullscreen = false;
 	std::optional<std::string> GameWorld; // while a character is in the game
 
+	template <typename TJob> static std::string WithChat(std::string_view Key, const TJob &Job)
+	{
+		TChats *const All = OpenChats();
+		if (All == nullptr) return NotInGame;
+		const std::string Its = text::Utf8ToCp1252(Key);
+		return All->Find(Its) == nullptr ? std::string(NoSuchChat) : Job(*All, Its);
+	}
+
 	static std::string CharacterWorld()
 	{
 		const int Character = ::Session().GetActiveCharacter();
@@ -916,9 +1013,9 @@ private:
 	}
 
 	// The console, where it may have one more line in this second.
-	TConsoleWindow *ConsoleForLine(bool IsError)
+	TChats *ConsoleForLine(bool IsError)
 	{
-		TConsoleWindow *Console = ::GUI().MainWindow == nullptr ? nullptr : ::GUI().MainWindow->Console;
+		TChats *const Console = OpenChats();
 		if (Console == nullptr) return nullptr;
 		const double Now = Milliseconds();
 		if (Now - Second >= 1000) {

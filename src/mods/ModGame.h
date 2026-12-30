@@ -27,10 +27,12 @@ inline constexpr const char *DirectionWords = "north east south west";
 inline constexpr const char *FeatureWords = "soul stamina itemHotkeys quests npcTrade addons experienceBar reportOffence";
 // Of the client's own modules: the client's commands, the windows that a key or button opens and closes, and the player's
 // options that they show and set.
-inline constexpr const char *CommandWords = "logout askLogout characterList options quests fullscreen bugReport help helpMode tutorChannel report ruleViolation reportOffence";
+inline constexpr const char *CommandWords = "logout askLogout characterList options quests fullscreen bugReport help helpMode tutorChannel report ruleViolation reportOffence "
+											"channels ignoreList hotkeyOptions";
 inline constexpr const char *ToggleWords = "skills battle vip";
-inline constexpr const char *OptionWords = "experienceBar levelBar magicLevelBar staminaBar fistBar clubBar swordBar axeBar distanceBar shieldingBar fishingBar floatingWindows";
+inline constexpr const char *OptionWords = "experienceBar levelBar magicLevelBar staminaBar fistBar clubBar swordBar axeBar distanceBar shieldingBar fishingBar floatingWindows wasdWalking";
 
+inline constexpr const char *VolumeWords = "say whisper yell";
 inline constexpr const char *SortBuyWords = "name price weight";
 inline constexpr const char *SortSellWords = "name price amount";
 inline constexpr const char *SideWords = "own partner"; // of a trade
@@ -146,6 +148,33 @@ struct TNpcTradeView {
 	bool operator==(const TNpcTradeView &) const = default;
 };
 
+// A channel of the console.
+struct TChatView {
+	std::string Key; // the same as long as it is open
+	std::string Title;
+	bool CanClose = false;            // not the first one
+	bool CanWrite = false;            // now
+	bool HasVolume = false;           // the player says, whispers or yells there
+	bool ShowsServerMessages = false; // besides its own
+	int Lines = 0;                    // so many have come in all
+	bool IsUnread = false;            // some of them while another one was in front
+	bool IsFlashing = false;          // the last of these a moment ago
+	bool operator==(const TChatView &) const = default;
+};
+// The text that a hotkey has sent last, for the lines sent before.
+struct THotkeyLine {
+	int Number = 0; // another one each time
+	std::string Sent;
+	bool operator==(const THotkeyLine &) const = default;
+};
+struct TChatsView {
+	std::vector<TChatView> All; // in the order of the tabs
+	std::string Current;        // the key of the one in front
+	std::string Volume;         // of VolumeWords
+	bool IsThrottled = false;   // the player has said too much
+	THotkeyLine Hotkey;
+};
+
 struct TContainerView {
 	int Number = 0;
 	std::string Name;
@@ -221,6 +250,7 @@ public:
 	virtual std::vector<TVipView> Vips() = 0;      // as the VIP window lists them: in its order, without those that the player hides
 	virtual std::optional<TTradeView> Trade() = 0; // nothing: there is none
 	virtual std::optional<TNpcTradeView> NpcTrade() = 0;
+	virtual TChatsView Chats() = 0; // as long as there is the window; without any channel: there is none
 	virtual std::optional<std::vector<TItem>> Tile(TPosition Position) = 0;
 	virtual bool KeyTaken(int Code, bool IsModule) = 0;          // the client's, or an F-key with the player's hotkey; for a module Ctrl+L, Ctrl+Q and Escape are free
 	virtual void Print(std::string_view Text, bool IsError) = 0; // a line of the "Mods" tab
@@ -256,7 +286,16 @@ public:
 	virtual std::string SellWare(int Id, int Data, int Amount) = 0;
 	virtual std::string NpcTradeMenu(bool IsBuying) = 0;                                           // as VipMenu; none where the builder has fixed all its entries
 	virtual std::string SetFightModes(std::string_view Attack, bool IsChasing, bool IsSecure) = 0; // Attack: of AttackWords; tells the server
-	virtual bool BlinkState() = 0;                                                                 // whether blinking marks are shown now
+	// Of a channel by its key. These answer as actions; only what goes to the server is one.
+	virtual std::string ShowChat(std::string_view Key) = 0;
+	virtual std::string MoveChat(std::string_view Key, int Index) = 0; // from 1; past the last: to the end
+	virtual std::string CloseChat(std::string_view Key) = 0;
+	virtual std::string SetServerMessages(std::string_view Key, bool IsOn) = 0;
+	virtual std::string ChatMenu(std::string_view Key) = 0; // as VipMenu
+	// As the console's line. Rest: what stands in it next; nothing: the text had the account's data in it, and isn't to be kept.
+	virtual std::string SendChat(std::string_view Key, std::string_view Text, std::optional<std::string> &Rest) = 0;
+	virtual void SetVolume(std::string_view Volume) = 0; // of VolumeWords; "say" again after a line
+	virtual bool BlinkState() = 0;                       // whether blinking marks are shown now
 
 	// Called inside a catch block: the text of the exception being handled when it is of the client's own kinds, which are
 	// no std::exception and whose types the mods' code doesn't know. Nothing for every other: it is passed on.

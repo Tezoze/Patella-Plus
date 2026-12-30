@@ -45,7 +45,7 @@ using mods::TPartEvent;
 using mods::TPartPlace;
 using mods::TPartView;
 
-constexpr int LeastConsoleWidth = 240; // the map's, too
+constexpr int LeastMapWidth = 240;
 
 struct TOpenPart {
 	int Identifier;
@@ -115,10 +115,6 @@ TPartView ViewOf(const TOpenPart &Part)
 	if (Part.Identifier == MAP_PART) {
 		View.MinHeight = Part.Its->GetMinimumHeight();
 		View.Height = View.MaxHeight = TMapFrame::GetMaximumHeight();
-		return View;
-	}
-	if (Part.Identifier == CONSOLE_PART) {
-		View.MinHeight = Part.Its->GetMinimumHeight();
 		return View;
 	}
 	const TModPart &OfMod = *Part.OfMod; // all others are modules'
@@ -443,8 +439,8 @@ void OpenPart(int Identifier)
 
 void OpenFixedPart(int Identifier, TComponent *Component, int Height)
 {
-	PATELLA_ASSERT(Identifier==MAP_PART || Identifier==CONSOLE_PART);
-	Screen().Add({Identifier, NameOf(Identifier), 0, Component, Height, {}, {}, {}}, (std::max)(LeastConsoleWidth, Component->GetMinimumWidth()), 0);
+	PATELLA_ASSERT(Identifier==MAP_PART);
+	Screen().Add({Identifier, NameOf(Identifier), 0, Component, Height, {}, {}, {}}, (std::max)(LeastMapWidth, Component->GetMinimumWidth()), 0);
 }
 
 void OpenModPart(TModPart Part, TSubWindow *Holder)

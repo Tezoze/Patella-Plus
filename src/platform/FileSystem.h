@@ -2,7 +2,7 @@
 //
 // The client's files are opened by name, a name in the client's text (Windows-1252; types/File.h): the script and
 // binary files of Script.cpp (Tibia.dat, Tibia.spr, Tibia.pic, Tibia.cfg, the automap, the options), the saved
-// channels of ConsoleWindow.cpp, Preferences.cpp's test whether Tibia.cfg is there, Patella.ini (settings/Settings.h)
+// channels of Chats.cpp, Preferences.cpp's test whether Tibia.cfg is there, Patella.ini (settings/Settings.h)
 // and the developer log's file (log/Log.h). Each goes through the process's IFileSystem (platform/Platform.h), which
 // is TDataFileSystem: the files of the data folder (Patella.ini of the settings folder), with the original names found
 // without regard to ASCII case where asked (Linux). Until the client's start-up sets its folders

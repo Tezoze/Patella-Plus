@@ -138,6 +138,21 @@ struct TMinimapState {
 	bool operator==(const TMinimapState &) const = default;
 };
 
+// A line of one of the console's channels.
+struct TChatLine {
+	int Id = 0; // a later one has a higher number
+	std::string Text;
+	std::string Kind;    // what gives it its colour: mods/ClientWindows.cpp has the words
+	bool IsFlat = false; // its second line isn't moved to the right
+};
+// Which lines there are.
+struct TChatState {
+	int First = 0, Last = 0; // the numbers of the oldest one and the newest
+	int Count = 0;
+	unsigned Version = 0; // another one: all lines are others, or look so
+	bool operator==(const TChatState &) const = default;
+};
+
 // The client's pictures and what else the pages need of it. False: there is none.
 class IPictures {
 public:
@@ -158,6 +173,9 @@ public:
 	virtual bool Creature(std::uint32_t Id, TThing &Out) = 0; // only one that a mod may see
 	// Out is drawn anew where State isn't that of now any more, and State is then. False: there is no map.
 	virtual bool Minimap(const TMinimapView &View, int Width, int Height, TMinimapState &State, TPixels &Out) = 0;
+	// Out: the lines after State.Last; all of them where State's Version isn't that of now. State is then that of now. False: there is
+	// no such channel.
+	virtual bool ChatLines(std::string_view Channel, TChatState &State, std::vector<TChatLine> &Out) = 0;
 	virtual bool Png(std::string_view Bytes, TPixels &Out) = 0;
 	virtual std::string ClipboardText() = 0;
 	virtual void SetClipboardText(std::string_view Text) = 0;

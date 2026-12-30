@@ -49,6 +49,7 @@ enum class TType {
 	Container,
 	Containers,
 	Vips,
+	Chats,
 	Trade,
 	TradeItems,
 	NpcTrade,
@@ -148,6 +149,7 @@ public:
 	const std::vector<std::uint32_t> &Opponents();
 	const std::vector<TContainerView> &Containers();
 	const std::vector<TVipView> &Vips();
+	const TChatsView &Chats();
 	const std::optional<TTradeView> &Trade();
 	const std::optional<TNpcTradeView> &NpcTrade();
 	void Refresh();
@@ -219,6 +221,7 @@ private:
 	std::optional<std::vector<std::uint32_t>> KnownOpponents;
 	std::optional<std::vector<TContainerView>> KnownContainers;
 	std::optional<std::vector<TVipView>> KnownVips;
+	std::optional<TChatsView> KnownChats;
 	std::optional<std::optional<TTradeView>> KnownTrade;
 	std::optional<std::optional<TNpcTradeView>> KnownNpcTrade;
 };
@@ -239,6 +242,7 @@ void PushView(lua_State *L, const TFightModes &View);
 void PushView(lua_State *L, const TCreatureView &View);
 void PushView(lua_State *L, const TContainerView &View);
 void PushView(lua_State *L, const TVipView &View);
+void PushView(lua_State *L, const TChatView &View);
 void PushView(lua_State *L, const TTradeItem &View);
 void PushView(lua_State *L, const TTradeView &View);
 void PushView(lua_State *L, const TWareView &View);

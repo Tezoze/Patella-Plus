@@ -5,7 +5,7 @@
 // (TStartWindow): the background picture and a frame with the buttons "Enter
 // Game", "Access Account", "Options", "Info" and "Exit Game". In the game its
 // child is the modules' screen (ScreenWindow.h, Patella-Plus) with the map
-// frame (MapWindow.h), the console, the side-bar windows, the containers and
+// frame (MapWindow.h) and the modules' windows: the console, the side-bar windows, the containers and
 // the skill, battle, VIP and trade windows. The keys and hotkeys of the game window are
 // handled here (walking, turning and the Ctrl shortcuts).
 
@@ -13,13 +13,14 @@
 
 #include "GUI.h"
 
+#include <memory>
 #include <vector>
 
-class TMapFrame;      // MapWindow.h
-class TBorder;        // DialogElements.h
-class TConsoleWindow; // ConsoleWindow.h
+class TMapFrame; // MapWindow.h
+class TBorder;   // DialogElements.h
 class TStartWindow;
 namespace patella {
+class TChats;        // Chats.h
 class TScreenWindow; // ScreenWindow.h
 }
 
@@ -51,14 +52,13 @@ public:
 	[[nodiscard]] bool IsOfGame() const { return InGame; } // Patella-Plus: not the start window's
 	void OpenContentWindow(int Identifier) const;
 	void CloseContentWindow(int Identifier) const;
-	void SetConsoleActive(bool Active) const;
 
 	// The children; all NULL in the mode that does not use them.
 	TMapFrame *MapFrame;
-	TConsoleWindow *Console;
 	TStartWindow *StartWindow;
 	patella::TScreenWindow *Screen; // Patella-Plus: the only child in the game, with all its windows
 	bool InGame;
+	std::unique_ptr<patella::TChats> Chats; // Patella-Plus: the console's channels, in the game
 
 protected:
 	void OnClose() override; // the preferences
@@ -67,6 +67,8 @@ private:
 	// Patella-Plus, not in the original: the walking keys held, as KeyPress got them without the flags and with a
 	// letter in lower case, the newest last, each once (KeyPress adds a key that walks, KeyRelease takes it out).
 	std::vector<int> HeldKeys;
+	void PressConsole(int Key);
+	void EndChats();
 	int LastHeldWalk{}; // when WalkHeldKey last walked (GetMilliseconds)
 };
 

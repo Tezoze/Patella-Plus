@@ -10,7 +10,9 @@
 #include "ContextMenus.h"
 #include "BuildConfig.h"
 #include "Communication.h"
-#include "ConsoleWindow.h"
+#include "Chats.h"
+#include "MainWindow.h"
+#include "ScreenWindow.h"
 #include "Creatures.h"
 #include "DialogElements.h"
 #include "Dialogs.h"
@@ -952,17 +954,29 @@ void TBuddyContextMenu::HandleEvent(int Event)
 
 // --- TTextContextMenu ----------------------------------------------------------
 
+namespace {
+// Patella-Plus: of the game, which has them as long as such a menu is open.
+patella::TChats &Chats()
+{
+	PATELLA_ASSERT(GUI().MainWindow!=nullptr);
+	PATELLA_ASSERT(GUI().MainWindow->Chats!=nullptr);
+	return *GUI().MainWindow->Chats;
+}
+} // namespace
+
 // The entries for the speaker are offered for lines of other characters
 // only, and none for a game master's answer in the rule violation channel.
 // The test of the addressee array against NULL is the binary's.
-TTextContextMenu::TTextContextMenu(TTextWindow *_TextWindow, int _LineNumber, int x, int y, int ParentWidth,
+TTextContextMenu::TTextContextMenu(const std::string &_Key, int _Line, int x, int y, int ParentWidth,
 	int ParentHeight)
 {
-	PATELLA_ASSERT(_TextWindow!=nullptr);
+	const patella::TChats::TChat *Chat = Chats().Find(_Key);
+	PATELLA_ASSERT(Chat!=nullptr);
 	PATELLA_ASSERT_VALUES(Creatures().GetCreature(PlayerState().GetID()), PlayerState().GetID());
-	TextWindow = _TextWindow;
-	LineNumber = _LineNumber;
-	TTalkLine *Line = TextWindow->GetTalkLine(_LineNumber);
+	Key = _Key;
+	LineId = _Line;
+	const TTalkLine *Line = Chats().FindLine(Key, LineId);
+	const bool HasSelection = !GUI().MainWindow->Screen->SelectedChat(Key).empty();
 	bool OtherSpeaker = false;
 	bool HasSpeaker = false;
 	if (Line != nullptr) {
@@ -972,13 +986,13 @@ TTextContextMenu::TTextContextMenu(TTextWindow *_TextWindow, int _LineNumber, in
 			if (strcmp(Creatures().GetCreature(PlayerState().GetID())->Name, Speaker) != 0)
 				OtherSpeaker = true;
 		}
-		if (TextWindow->TextBuffer->IsRuleViolation() && Line->Mode == TALK_GAMEMASTER_ANSWER) {
+		if (Chat->Buffer->IsRuleViolation() && Line->Mode == TALK_GAMEMASTER_ANSWER) {
 			HasSpeaker = false;
 		} else if (OtherSpeaker) {
 			TFixedString<50> Text;
 			Text.Format("Message to {}", Speaker);
 			AddEntry(EVENT_MENU_PRIVATE_MESSAGE, Text, nullptr);
-			if (TextWindow->TextBuffer->IsSelected() && TextWindow->TextBuffer->IsPrivateChannel()) {
+			if (Chat->Buffer->IsSelected() && Chat->Buffer->IsPrivateChannel()) {
 				if (Talk().HasOwnPrivateChannel())
 					AddEntry(EVENT_MENU_EXCLUDE_PRIVATE, "Exclude from private chat", nullptr);
 			} else if (Talk().HasOwnPrivateChannel()) {
@@ -995,7 +1009,7 @@ TTextContextMenu::TTextContextMenu(TTextWindow *_TextWindow, int _LineNumber, in
 		// Patella-Plus: 8.60's order, "Report Offence" for a line with a speaker before "Rule Violation" and
 		// "Copy Name" (Tibia.exe 8.60 FUN_00453d60).
 		AddEntry(EVENT_MENU_SELECT_ALL, "Select all", nullptr);
-		if (TextWindow->HasSelection())
+		if (HasSelection)
 			AddEntry(EVENT_MENU_COPY, "Copy", nullptr);
 		if (Line != nullptr)
 			AddEntry(EVENT_MENU_COPY_MESSAGE, "Copy Message", nullptr);
@@ -1010,7 +1024,7 @@ TTextContextMenu::TTextContextMenu(TTextWindow *_TextWindow, int _LineNumber, in
 		Show(x, y, ParentWidth, ParentHeight);
 		return;
 	}
-	if (TextWindow->HasSelection())
+	if (HasSelection)
 		AddEntry(EVENT_MENU_COPY, "Copy", nullptr);
 	if (HasSpeaker)
 		AddEntry(EVENT_MENU_COPY_NAME, "Copy Name", nullptr);
@@ -1030,7 +1044,7 @@ TTextContextMenu::TTextContextMenu(TTextWindow *_TextWindow, int _LineNumber, in
 // nothing without one.
 void TTextContextMenu::HandleEvent(int Event)
 {
-	TTalkLine *Line = TextWindow->GetTalkLine(LineNumber);
+	const TTalkLine *Line = Chats().FindLine(Key, LineId);
 	const char *Speaker = nullptr;
 	if (Line != nullptr)
 		Speaker = Line->Addressee;
@@ -1075,13 +1089,13 @@ void TTextContextMenu::HandleEvent(int Event)
 			Interaction().CopyToClipboard(Line->GetText());
 		break;
 	case EVENT_MENU_COPY: {
-		const char *Selection = TextWindow->GetSelectedText();
-		if (Selection != nullptr)
-			Interaction().CopyToClipboard(Selection);
+		const std::string Selection = GUI().MainWindow->Screen->SelectedChat(Key);
+		if (!Selection.empty())
+			Interaction().CopyToClipboard(Selection.c_str());
 		break;
 	}
 	case EVENT_MENU_SELECT_ALL:
-		TextWindow->SelectAll();
+		GUI().MainWindow->Screen->SelectChat(Key);
 		break;
 	case EVENT_MENU_REPORT_OFFENCE: // Patella-Plus: 8.60's, the statement if the line is one, else the speaker
 		if (Line != nullptr && Line->StatementID != 0)
@@ -1107,13 +1121,12 @@ void TTextContextMenu::HandleEvent(int Event)
 
 // --- TRequestContextMenu -------------------------------------------------------
 
-TRequestContextMenu::TRequestContextMenu(TConsoleWindow *_ConsoleWindow, int _LineNumber, int x, int y,
+TRequestContextMenu::TRequestContextMenu(const std::string &_Key, int _Line, int x, int y,
 	int ParentWidth, int ParentHeight)
 {
-	PATELLA_ASSERT(_ConsoleWindow!=nullptr);
-	ConsoleWindow = _ConsoleWindow;
-	LineNumber = _LineNumber;
-	TTalkLine *Line = ConsoleWindow->CurrentConsole->TextWindow->GetTalkLine(_LineNumber);
+	Key = _Key;
+	LineId = _Line;
+	const TTalkLine *Line = Chats().FindLine(Key, LineId);
 	if (Line != nullptr && Line->Addressee != nullptr && strlen(Line->Addressee) != 0) {
 		TFixedString<50> Text;
 		Text.Format("Process {}", Line->Addressee);
@@ -1131,14 +1144,14 @@ TRequestContextMenu::TRequestContextMenu(TConsoleWindow *_ConsoleWindow, int _Li
 // Unknown events do nothing.
 void TRequestContextMenu::HandleEvent(int Event)
 {
-	TTalkLine *Line = ConsoleWindow->CurrentConsole->TextWindow->GetTalkLine(LineNumber);
+	const TTalkLine *Line = Chats().FindLine(Key, LineId);
 	if (Line != nullptr && Line->Addressee != nullptr && strlen(Line->Addressee) != 0) {
 		const char *Name = Line->Addressee;
 		switch (Event) {
 		case EVENT_MENU_PROCESS_REPORT: {
 			TFixedString<220> Title;
 			Title.Format("{}'s Report", Name);
-			ConsoleWindow->OpenChannel(TALK_PLAYER_ANSWER, TALK_GAMEMASTER_ANSWER, Name, -1, Title);
+			Chats().Open(TALK_PLAYER_ANSWER, TALK_GAMEMASTER_ANSWER, Name, -1, Title);
 			TTalkBuffer *TextBuffer = Talk().GetTextBuffer(TALK_PLAYER_ANSWER, Name, -1);
 			PATELLA_ASSERT(TextBuffer!=nullptr);
 			TextBuffer->Clear();
@@ -1171,13 +1184,13 @@ void TRequestContextMenu::HandleEvent(int Event)
 
 // The default channel cannot be closed; a private channel of the
 // player's own gets "Invite player" and "Exclude player".
-TChannelContextMenu::TChannelContextMenu(TConsoleWindow *_ConsoleWindow, int x, int y, int ParentWidth,
+TChannelContextMenu::TChannelContextMenu(const std::string &_Key, int x, int y, int ParentWidth,
 	int ParentHeight)
 {
-	PATELLA_ASSERT(_ConsoleWindow!=nullptr);
-	ConsoleWindow = _ConsoleWindow;
-	TTalkBuffer *TextBuffer = ConsoleWindow->GetTextBuffer();
-	PATELLA_ASSERT(TextBuffer!=nullptr);
+	Key = _Key;
+	const patella::TChats::TChat *Chat = Chats().Find(Key);
+	PATELLA_ASSERT(Chat!=nullptr);
+	TTalkBuffer *TextBuffer = Chat->Buffer;
 	if (!TextBuffer->IsDefault()) {
 		if (TextBuffer->IsSelected() && TextBuffer->IsPrivateChannel()) {
 			AddEntry(EVENT_MENU_INVITE_PRIVATE, "Invite player", nullptr);
@@ -1185,7 +1198,7 @@ TChannelContextMenu::TChannelContextMenu(TConsoleWindow *_ConsoleWindow, int x, 
 			Separator = true;
 		}
 		AddEntry(EVENT_MENU_CLOSE_CHANNEL, "Close", nullptr);
-		const bool Shown = ConsoleWindow->GetServerMessages();
+		const bool Shown = TextBuffer->ShowMessages;
 		ShowServerMessages = !Shown;
 		AddEntry(EVENT_MENU_SERVER_MESSAGES, Shown ? "Hide server messages" : "Show server messages", nullptr);
 		Separator = true;
@@ -1202,7 +1215,7 @@ void TChannelContextMenu::HandleEvent(int Event)
 {
 	switch (Event) {
 	case EVENT_MENU_CLOSE_CHANNEL:
-		ConsoleWindow->CloseChannel();
+		Chats().Close(Key);
 		break;
 	case EVENT_MENU_INVITE_PRIVATE:
 		Interaction().AddMessage(MESSAGE_INVITE_DIALOG, 0, 0);
@@ -1211,17 +1224,14 @@ void TChannelContextMenu::HandleEvent(int Event)
 		Interaction().AddMessage(MESSAGE_EXCLUDE_DIALOG, 0, 0);
 		break;
 	case EVENT_MENU_SERVER_MESSAGES:
-		ConsoleWindow->SetServerMessages(ShowServerMessages);
+		if (const patella::TChats::TChat *Chat = Chats().Find(Key)) Chat->Buffer->ShowMessages = ShowServerMessages;
 		break;
 	case EVENT_MENU_SAVE_WINDOW:
-		static_cast<void>(ConsoleWindow->SaveChannel()); // the original ignores whether it was saved
+		static_cast<void>(Chats().Save(Key)); // the original ignores whether it was saved
 		break;
-	case EVENT_MENU_CLEAR_WINDOW: {
-		TTalkBuffer *TextBuffer = ConsoleWindow->GetTextBuffer();
-		PATELLA_ASSERT(TextBuffer!=nullptr);
-		Talk().ClearTextBuffer(TextBuffer);
+	case EVENT_MENU_CLEAR_WINDOW:
+		Chats().Clear(Key);
 		break;
-	}
 	default:
 		TERROR1("unknown event", Event);
 	}
@@ -1270,6 +1280,39 @@ void TEditContextMenu::HandleEvent(int Event)
 		break;
 	default:
 		TERROR1("unknown event", Event);
+	}
+}
+
+// --- TLineContextMenu ----------------------------------------------------------
+
+TLineContextMenu::TLineContextMenu(bool HasSelection, int x, int y, int ParentWidth, int ParentHeight)
+{
+	if (HasSelection) {
+		AddEntry(EVENT_MENU_CUT, "Cut", nullptr);
+		AddEntry(EVENT_MENU_COPY, "Copy", nullptr);
+	}
+	if (!IsClipboardEmpty())
+		AddEntry(EVENT_MENU_PASTE, "Paste", nullptr);
+	Separator = true;
+	if (HasSelection) {
+		AddEntry(EVENT_MENU_DELETE, "Delete", nullptr);
+		Separator = true;
+	}
+	AddEntry(EVENT_MENU_SELECT_ALL, "Select All", nullptr);
+	Show(x, y, ParentWidth, ParentHeight);
+}
+
+void TLineContextMenu::HandleEvent(int Event)
+{
+	using patella::ui::TPageKey;
+	patella::TScreenWindow &Screen = *GUI().MainWindow->Screen;
+	switch (Event) {
+	case EVENT_MENU_PASTE: Screen.EditLine(TPageKey::V); break;
+	case EVENT_MENU_CUT: Screen.EditLine(TPageKey::X); break;
+	case EVENT_MENU_COPY: Screen.EditLine(TPageKey::C); break;
+	case EVENT_MENU_DELETE: Screen.EditLine(TPageKey::Delete); break;
+	case EVENT_MENU_SELECT_ALL: Screen.EditLine(TPageKey::A); break;
+	default: break;
 	}
 }
 

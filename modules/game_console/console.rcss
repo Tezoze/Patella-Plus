@@ -1,0 +1,55 @@
+/* The styles of all modules are of one screen: each rule here begins with .console, or it would be for the other windows, too. */
+.console { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; decorator: skin(console); }
+
+.console .wasd { position: absolute; left: 4px; top: 3px; width: 12px; height: 12px; decorator: skin(check-off); }
+.console .wasd.on { decorator: skin(check-on); }
+
+/* ---- The tabs ---- */
+
+.console .tabs { position: absolute; overflow: hidden; }
+.console .tab {
+	position: absolute; box-sizing: border-box; padding-top: 4px; white-space: nowrap; text-align: center; drag: drag;
+	font-family: bordered; color: #808080; decorator: skin(tab);
+}
+.console .tab.unread { color: #f86060; }
+.console .tab.flashing { color: #f8f8f8; }
+.console .tab.active { color: #e0e0e0; decorator: skin(tab-active); }
+.console .tab.held { z-index: 1; }
+
+.console .arrow { position: absolute; decorator: skin(tabs-right); }
+.console .arrow.unread { decorator: skin(tabs-right-unread); }
+.console .arrow.flashing { decorator: skin(tabs-right-flashing); }
+.console .arrow:active:hover { decorator: skin(tabs-right-down); }
+.console #later { decorator: skin(tabs-left); }
+.console #later.unread { decorator: skin(tabs-left-unread); }
+.console #later.flashing { decorator: skin(tabs-left-flashing); }
+.console #later:active:hover { decorator: skin(tabs-left-down); }
+
+/* ---- The buttons: as large as their pictures ---- */
+
+.console .button { position: absolute; top: 0; width: 16px; height: 16px; }
+.console .close { right: 48px; decorator: skin(channel-close); }
+.console .close:active:hover { decorator: skin(channel-close-down); }
+.console .server { right: 32px; decorator: skin(server-messages); }
+.console .server.on, .console .server:active:hover { decorator: skin(server-messages-down); }
+.console .new { right: 16px; decorator: skin(channel-new); }
+.console .new:active:hover { decorator: skin(channel-new-down); }
+.console .ignore { right: 0; decorator: skin(ignore); }
+.console .ignore.throttled { decorator: skin(ignore-throttled); }
+.console .ignore:active:hover { decorator: skin(ignore-down); }
+
+.console .volume { position: absolute; left: 5px; bottom: 4px; width: 16px; height: 16px; decorator: skin(say); }
+.console .volume:active:hover { decorator: skin(say-down); }
+.console .volume.whisper { decorator: skin(whisper); }
+.console .volume.whisper:active:hover { decorator: skin(whisper-down); }
+.console .volume.yell { decorator: skin(yell); }
+.console .volume.yell:active:hover { decorator: skin(yell-down); }
+
+/* ---- The lines, and the one that you write ---- */
+
+.console .paper { position: absolute; left: 4px; top: 21px; right: 4px; bottom: 22px; decorator: skin(console-text); }
+.console .lines { position: absolute; left: 5px; top: 3px; right: 3px; bottom: 3px; padding: 2px 0; overflow: hidden scroll; }
+.console .write { position: absolute; left: 23px; right: 4px; bottom: 4px; height: 16px; }
+.console #line { display: block; box-sizing: border-box; width: 100%; height: 16px; color: #a0a0ff; }
+.console #line.loud { color: #e0e0e0; }
+.console #line:disabled { color: transparent; decorator: skin(field-shut); }

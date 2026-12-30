@@ -9,8 +9,8 @@
 
 #include "MainWindow.h"
 #include "BuildTexts.h"
+#include "Chats.h"
 #include "Communication.h"
-#include "ConsoleWindow.h"
 #include "Creatures.h"
 #include "DialogElements.h"
 #include "Dialogs.h"
@@ -108,6 +108,7 @@ void TMainWindow::OnClose()
 		if (FirstChild != nullptr && InGame) {
 			patella::StoreOpenParts();
 			patella::EndParts();
+			EndChats();
 		}
 	} catch (...) {
 		CloseWhileUnwinding([this] { TWindow::OnClose(); });
@@ -207,9 +208,23 @@ void TMainWindow::KeyPress(int Key)
 	case KEY_CONTROL | KEY_RIGHT: Communication().SendTurnEast(); break;
 	case KEY_CONTROL | KEY_DOWN: Communication().SendTurnSouth(); break;
 	default:
-		Console->KeyPress(Key);
+		PressConsole(Key);
 		break;
 	}
+}
+
+// Patella-Plus: F1 to F12 are the console's whoever makes its window, and so is Return, which ends and begins the WASD
+// walking; all else is the line's.
+void TMainWindow::PressConsole(int Key)
+{
+	const bool Repeats = GUI().IsKeyRepeat();
+	if ((Key != KEY_RETURN || !Repeats) && Chats->KeyPress(Key))
+		return;
+	Screen->TendLine();
+	if (Key == KEY_RETURN && !Repeats && !Screen->IsTyping())
+		Chats->Return(Chats->Current().Key, "");
+	else
+		Screen->PressLine(Key, Repeats);
 }
 
 // Patella-Plus, not in the original: a key released (TGUI::KeyRelease), as KeyPress names it without the flags and with
@@ -269,7 +284,7 @@ void TMainWindow::WalkHeldKey(int Flags)
 // before it looks for a hotkey, so that Ctrl+W, Ctrl+S and Ctrl+D turn instead of being their hotkeys.
 int TMainWindow::WasdKey(int Key) const
 {
-	if (Session().GetConnectionState() != CONNECTION_IN_GAME || !Console->GetWasdWalking())
+	if (Session().GetConnectionState() != CONNECTION_IN_GAME || !Chats->IsWalking())
 		return 0;
 	const int Turn = Key & KEY_CONTROL;
 	switch (Key & ~(KEY_SHIFT | KEY_CONTROL)) {
@@ -411,6 +426,16 @@ void TMainWindow::HandleEvent(int Event)
 		if (Session().CheckAnyRight())
 			Interaction().AddMessage(MESSAGE_RULE_VIOLATION_DIALOG, 0, 0);
 		break;
+	// Patella-Plus: these three were the console's.
+	case EVENT_REQUEST_CHANNELS:
+		Communication().SendRequestChannels();
+		break;
+	case EVENT_IGNORE_LIST:
+		Interaction().AddMessage(MESSAGE_IGNORE_LIST_DIALOG, 0, 0);
+		break;
+	case EVENT_OPTIONS_HOTKEYS:
+		Interaction().AddMessage(MESSAGE_HOTKEY_DIALOG, 0, 0);
+		break;
 	case EVENT_REPORT_OFFENCE: // Patella-Plus: 8.60's Report Offence wizard without a name (FUN_004d4ea0)
 		OpenReportOffence(nullptr, false, nullptr);
 		break;
@@ -429,24 +454,30 @@ void TMainWindow::HandleEvent(int Event)
 }
 PATELLA_GCC_DIAGNOSTIC("GCC diagnostic pop")
 
+// Patella-Plus: they are kept for the next session, and left on the server.
+void TMainWindow::EndChats()
+{
+	const std::unique_ptr<patella::TChats> Ended = std::exchange(Chats, nullptr);
+	if (Ended != nullptr) Ended->End();
+}
+
 // Rebuilds the window for the game (InGame) or for the start window. The
 // open sub-windows are stored in the preferences first and read back when
 // the game starts: the side-bar windows 1-5 (missing ones are added at the
 // top: 3, 4, the inventory and 5) and the skill, battle and VIP windows (not
 // the trade window). The member pointers are not initialised before the
-// first call: only FirstChild guards them. Patella-Plus: the map and the
-// console get sizes as before, for whoever asks them before the modules have
-// placed them.
+// first call: only FirstChild guards them. Patella-Plus: the map gets its
+// size as before, for whoever asks it before the modules have placed it.
 void TMainWindow::ChangeMode(bool InGame)
 {
 	if (FirstChild != nullptr && this->InGame) {
 		patella::StoreOpenParts();
 		patella::EndParts();
+		EndChats();
 	}
 	while (FirstChild != nullptr)
 		DeleteChild(FirstChild);
 	MapFrame = nullptr;
-	Console = nullptr;
 	Screen = nullptr;
 	StartWindow = nullptr;
 	this->InGame = InGame;
@@ -457,17 +488,14 @@ void TMainWindow::ChangeMode(bool InGame)
 		// smaller than its minimum height; then it gets its own minimum.
 		MapFrame = new TMapFrame;
 		patella::OpenFixedPart(patella::MAP_PART, MapFrame, 0);
-		Console = new TConsoleWindow;
 		const int MapWidth = (std::max)(Width - SkinProperties().SideBarWidth, MapFrame->GetMinimumWidth());
-		const int StoredHeight = (std::max)(Console->GetMinimumHeight(), Preferences().GetConsoleHeight());
-		int ConsoleHeight = StoredHeight;
+		constexpr int LeastHeight = 106; // of the console, as in game_console
+		int ConsoleHeight = (std::max)(LeastHeight, Preferences().GetConsoleHeight());
 		if (Height - ConsoleHeight - SkinProperties().SplitterHeight < MapFrame->GetMinimumHeight())
-			ConsoleHeight = Console->GetMinimumHeight();
+			ConsoleHeight = LeastHeight;
 		MapFrame->SetSize(MapWidth, (std::max)(Height - ConsoleHeight - SkinProperties().SplitterHeight, MapFrame->GetMinimumHeight()));
-		Console->SetSize(MapWidth, ConsoleHeight);
-		patella::OpenFixedPart(patella::CONSOLE_PART, Console, StoredHeight);
-		Console->OpenDefaultChannel(Talk().DefaultTextBuffer, "Default");
-		Console->Arrange();
+		Chats = std::make_unique<patella::TChats>();
+		patella::OpenPart(patella::CONSOLE_PART);
 		int *Dialogs = nullptr;
 		const int Count = Preferences().GetOpenDialogs(&Dialogs);
 		const std::vector<int> Stored(Dialogs, Dialogs + Count);
@@ -504,7 +532,6 @@ void TMainWindow::ChangeMode(bool InGame)
 			GUI().RemoveHotkey(Its.Key);
 	}
 	SetSize(Width, Height);
-	SetConsoleActive(GUI().ModalWindow == nullptr);
 	patella::ThrowKept(); // Patella-Plus: what went wrong in the old window isn't the next game's
 }
 
@@ -570,14 +597,6 @@ void TMainWindow::OpenContentWindow(int Identifier) const
 void TMainWindow::CloseContentWindow(int Identifier) const
 {
 	patella::ClosePart(Identifier);
-}
-
-// The console takes the keyboard while no modal window is open
-// (Control.cpp passes ModalWindow==NULL).
-void TMainWindow::SetConsoleActive(bool Active) const
-{
-	if (Console != nullptr)
-		Console->SetActive(Active);
 }
 
 // --- TStartWindow ----------------------------------------------------------

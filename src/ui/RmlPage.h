@@ -84,6 +84,7 @@ struct TSheet {
 };
 
 class TPartElement;
+class TChatInstancer;
 
 class TRmlPage : public IPage {
 public:
@@ -175,6 +176,8 @@ protected:
 	virtual void Settled() {}
 	virtual void Answer(const TPageFile &File, const std::string &Action, Rml::Event &Event, const Rml::VariantList &Arguments);
 	// Whether the event answers a click or a key, and whether it isn't the first that does.
+	// From here on: the event that follows is the answer to a press.
+	void BeginPress() { Press = TPress::Fresh; }
 	void MarkPress(TPageAction &Its, const Rml::Event &Event);
 	[[nodiscard]] Rml::Element *TextField() const;
 	[[nodiscard]] TPageFile *FileOf(std::string_view Path) const;
@@ -237,6 +240,7 @@ private:
 [[nodiscard]] TRmlPage *RunningPage(); // whose call into RmlUi is running; may be null
 [[nodiscard]] int NextFileNumber();
 [[nodiscard]] TDrawing &PageDrawing();
+[[nodiscard]] TChatInstancer &PageChats();
 void RefreshPictures(); // where the client read its files again
 
 // Makes <part> and <map>. It lives until the library has ended.

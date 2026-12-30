@@ -109,7 +109,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_SCROLL_DOWN = 4,
 	EVENT_SCROLL_LEFT = 5,
 	EVENT_SCROLL_RIGHT = 6,
-	// The clipboard, of TEditLine and TTextWindow.
+	// The clipboard, of TEditLine.
 	EVENT_COPY = 16,
 	EVENT_CUT = 17,
 	EVENT_PASTE = 18,
@@ -120,27 +120,11 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_ABORT = 29,            // the Abort of a waiting dialog; TMainWindow disconnects
 	EVENT_TIMER = 31,            // the tick of a dialog's timer
 	EVENT_HELP = 701,            // a Help button: the main window's opens the help dialog, a dialog's the page of its subject
-	EVENT_OPTIONS_HOTKEYS = 403, // TOptionsDialog's button and TConsoleWindow's Ctrl+K
+	EVENT_OPTIONS_HOTKEYS = 403, // TOptionsDialog's button and the console's Ctrl+K
 
-	// TTabBar.
-	EVENT_TABS_MOVE_RIGHT = 5,
-	EVENT_TABS_MOVE_LEFT = 6,
-	EVENT_TABS_MOVE_ALL_RIGHT = 25,
-	EVENT_TABS_MOVE_ALL_LEFT = 26,
-	// TConsoleWindow.
-	EVENT_SHOW_CHANNEL = 201,
-	EVENT_CLOSE_CHANNEL = 202,
-	EVENT_SERVER_MESSAGES = 203, // the button's state decides
+	// The console's windows, of its keys and buttons.
 	EVENT_IGNORE_LIST = 204,
 	EVENT_REQUEST_CHANNELS = 205,
-	EVENT_VOLUME_SAY = 206,
-	EVENT_VOLUME_WHISPER = 207,
-	EVENT_VOLUME_YELL = 208,
-	EVENT_TOGGLE_SERVER_MESSAGES = 210,
-	EVENT_DEFAULT_CHANNEL = 211,
-	EVENT_NEXT_CHANNEL = 212,
-	EVENT_PREVIOUS_CHANNEL = 213,
-	EVENT_WASD_WALKING = 214, // Patella-Plus, not in the original: the check box left of the tabs
 
 	// TSubWindow.
 	EVENT_WINDOW_CLOSE = 10,

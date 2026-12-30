@@ -266,6 +266,7 @@ private:
 	void FindOptionChanges(TMod &Mod);
 	void FindBlink(TMod &Mod);
 	void FindOpenChanges(TMod &Mod);
+	void FindChatChanges(TMod &Mod, TSight &Sight);
 	void FindChanges(TMod &Mod, TSight &Sight);
 	template <auto Number, typename TViews, typename TDifference>
 	static void QueueDifferences(TMod &Mod, const TApiEntry &Event, TViews &Seen, const TViews &Now, TDifference Difference);

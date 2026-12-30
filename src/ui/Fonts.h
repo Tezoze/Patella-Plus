@@ -27,6 +27,12 @@ public:
 
 	// A text that the client writes into a page itself. x: its left end, or its right end.
 	void AddText(TQuads &Quads, TPageFont Font, float x, float y, std::string_view Text, Rml::ColourbPremultiplied Color, bool IsRight);
+	// The same for the client's own text, whose bytes are its letters.
+	void AddBytes(TQuads &Quads, TPageFont Font, float x, float y, std::string_view Bytes, Rml::ColourbPremultiplied Color) const;
+	[[nodiscard]] int Width(TPageFont Font, std::string_view Bytes) const;
+	[[nodiscard]] int Fitting(TPageFont Font, std::string_view Bytes, int Width) const; // how many are at most so wide
+	[[nodiscard]] int LineHeight(TPageFont Font) const { return Faces[static_cast<std::size_t>(Font)].Letters.LineHeight; }
+	[[nodiscard]] int LetterHeight(TPageFont Font) const { return Faces[static_cast<std::size_t>(Font)].Letters.Height; }
 	[[nodiscard]] TImage &Image(TPageFont Font) { return Faces[static_cast<std::size_t>(Font)].Image; }
 	[[nodiscard]] int Height(TPageFont Font, std::string_view Text) const; // of its highest letter
 

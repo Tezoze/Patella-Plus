@@ -225,6 +225,18 @@ constexpr TViewField<TVipView> VipFields[] = {
 	{"isNew", TType::Boolean, false, nullptr, "Whether it has come online a moment ago.", PushMember<&TVipView::IsNew>},
 };
 
+constexpr TViewField<TChatView> ChatFields[] = {
+	{"key", TType::Text, false, nullptr, "Its name for the functions of chats and for <chat>: the same as long as it is open.", PushMember<&TChatView::Key>},
+	{"title", TType::Text, false, nullptr, "What its tab says.", PushMember<&TChatView::Title>},
+	{"canClose", TType::Boolean, false, nullptr, "Whether it can be closed: not the first one.", PushMember<&TChatView::CanClose>},
+	{"canWrite", TType::Boolean, false, nullptr, "Whether you can write there now.", PushMember<&TChatView::CanWrite>},
+	{"hasVolume", TType::Boolean, false, nullptr, "Whether chats.volume counts there.", PushMember<&TChatView::HasVolume>},
+	{"showsServerMessages", TType::Boolean, false, nullptr, "Whether the server's messages are shown there, too.", PushMember<&TChatView::ShowsServerMessages>},
+	{"lines", TType::Integer, false, nullptr, "How many lines have come since it was opened; it never goes down.", PushMember<&TChatView::Lines>},
+	{"isUnread", TType::Boolean, false, nullptr, "Whether lines have come while another one was in front.", PushMember<&TChatView::IsUnread>},
+	{"isFlashing", TType::Boolean, false, nullptr, "Whether the last of these came a moment ago.", PushMember<&TChatView::IsFlashing>},
+};
+
 constexpr TViewField<TTradeItem> TradeItemFields[] = {
 	{"id", TType::Integer, false, nullptr, "The item's number, for <item>.", PushMember<&TTradeItem::Id>},
 	{"count", TType::Integer, false, nullptr, "For <item>: how many, or the kind of a liquid.", PushMember<&TTradeItem::Count>},
@@ -586,6 +598,33 @@ int VipsAll(TCallContext &Call)
 	return 1;
 }
 
+int ChatsAll(TCallContext &Call)
+{
+	PushValue(Call.L, Call.Context.Chats().All);
+	return 1;
+}
+
+int ChatsCurrent(TCallContext &Call)
+{
+	const TChatsView &Its = Call.Context.Chats();
+	if (Its.All.empty()) lua_pushnil(Call.L);
+	else PushValue(Call.L, Its.Current);
+	return 1;
+}
+
+int ChatsVolume(TCallContext &Call)
+{
+	const std::string &Its = Call.Context.Chats().Volume;
+	PushValue(Call.L, Its.empty() ? std::string(Word(VolumeWords, 0)) : Its);
+	return 1;
+}
+
+int ChatsIsThrottled(TCallContext &Call)
+{
+	PushValue(Call.L, Call.Context.Chats().IsThrottled);
+	return 1;
+}
+
 int TradesCurrent(TCallContext &Call)
 {
 	PushValue(Call.L, Call.Context.Trade());
@@ -847,6 +886,36 @@ int UiCreatureMenu(TCallContext &Call) { return Done(Call, Call.Context.Game.Cre
 int UiVipMenu(TCallContext &Call) { return Done(Call, Call.Context.Game.VipMenu(Call.Has(1) ? Call.Id(1) : 0)); }
 
 int UiNpcTradeMenu(TCallContext &Call) { return Done(Call, Call.Context.Game.NpcTradeMenu(lua_toboolean(Call.L, 1) != 0)); }
+
+int ChatsShow(TCallContext &Call) { return Done(Call, Call.Context.Game.ShowChat(Call.Text(1))); }
+int ChatsMove(TCallContext &Call) { return Done(Call, Call.Context.Game.MoveChat(Call.Text(1), Call.Integer(2))); }
+int ChatsClose(TCallContext &Call) { return Done(Call, Call.Context.Game.CloseChat(Call.Text(1))); }
+int ChatsSetServerMessages(TCallContext &Call) { return Done(Call, Call.Context.Game.SetServerMessages(Call.Text(1), lua_toboolean(Call.L, 2) != 0)); }
+int ChatsMenu(TCallContext &Call) { return Done(Call, Call.Context.Game.ChatMenu(Call.Text(1))); }
+
+int ChatsSetVolume(TCallContext &Call)
+{
+	Call.Context.Game.SetVolume(Call.Text(1));
+	Call.Context.Refresh();
+	return 0;
+}
+
+int ChatsSend(TCallContext &Call)
+{
+	std::optional<std::string> Rest;
+	Done(Call, Call.Context.Game.SendChat(Call.Text(1), Call.Text(2), Rest));
+	PushValue(Call.L, Rest);
+	return 1;
+}
+
+std::string PlaceProblem(const TCallContext &Call) { return Call.Integer(2) >= 1 ? std::string() : "index must be 1 or more"; }
+
+// The press last, as for every action.
+std::string ChatProblem(const TCallContext &Call)
+{
+	Call.Context.Refresh();
+	return Call.Context.TakePress();
+}
 
 int UiLoad(TCallContext &Call)
 {
@@ -1123,6 +1192,23 @@ std::vector<TApiEntry> MakeTable()
 		ForModulesInGame(MakeFunction("vips", "all", {}, Vips, "The VIP list as its window shows it: in its order, without those that the player hides. In a new table.", VipsAll)),
 		ForModules(MakeEvent("vips", "onChange", {}, "Calls handler once for all that has changed in vips.all: who is listed, the order, or what is known of one.")),
 
+		// Also while there is only the game's window: the player reads what was said.
+		ForModules(MakeFunction("chats", "all", {}, Chats, "The channels of the console in the order of their tabs, in a new table.", ChatsAll)),
+		ForModules(MakeFunction("chats", "current", {}, Text, "The key of the channel in front, or nil outside the game.", ChatsCurrent, MayBeNil)),
+		ForModules(MakeFunction("chats", "volume", {}, Text, "\"say\", \"whisper\" or \"yell\": how the next line is said where a channel has a volume.", ChatsVolume)),
+		ForModules(MakeFunction("chats", "isThrottled", {}, Boolean, "Whether you have said too much and must wait.", ChatsIsThrottled)),
+		ForModules(MakeEvent("chats", "onChange", {}, "Calls handler once for all that has changed: a channel, a new line, the order, the one in front, the volume or isThrottled.")),
+		ForModules(MakeEvent("chats", "onHotkey", {{"sent", Text}}, "Calls handler with the text that a hotkey has sent.")),
+		ForModules(MakeFunction("chats", "show", {{"key", Text}}, Nothing, "Puts a channel in front.", ChatsShow)),
+		ForModules(MakeFunction("chats", "move", {{"key", Text}, {"index", Integer}}, Nothing, "Puts a channel's tab at another place, 1 is the first.", ChatsMove, false, PlaceProblem)),
+		ForModules(MakeFunction("chats", "close", {{"key", Text}}, Nothing, "Closes a channel and leaves it. An action: one per key press or click.", ChatsClose, false, ChatProblem)),
+		ForModules(MakeFunction("chats", "setServerMessages", {{"key", Text}, {"isOn", Boolean}}, Nothing, "Whether a channel shows the server's messages, too.", ChatsSetServerMessages)),
+		ForModules(MakeFunction("chats", "setVolume", {{"volume", Text, false, VolumeWords}}, Nothing, "How the next line is said; \"say\" again after it.", ChatsSetVolume)),
+		ForModules(MakeFunction("chats", "menu", {{"key", Text}}, Nothing, "Opens the client's menu of a channel at the mouse. Only in answer to a press, which it doesn't use up.", ChatsMenu, false, PressProblem)),
+		ForModules(MakeFunction("chats", "send", {{"key", Text}, {"text", Text}}, Text,
+			"Sends a written line as the console did, #y and *name* too, and gives the next one; nil: your account's data was in it, keep it nowhere. One per press.",
+			ChatsSend, MayBeNil, ChatProblem)),
+
 		ForModulesInGame(MakeFunction("trades", "current", {}, Trade, "The trade with another player, or nil.", TradesCurrent, MayBeNil)),
 		ForModules(MakeEvent("trades", "onChange", {}, "Calls handler once for all that has changed in trades.current.")),
 		ForModulesInGame(MakeFunction("trades", "npc", {}, NpcTrade, "The trade with an NPC, or nil.", TradesNpc, MayBeNil)),
@@ -1212,7 +1298,7 @@ std::vector<TApiEntry> MakeTable()
 		ForModules(MakeFunction("client", "close", {{"name", Text}}, Nothing,
 			"Closes a window as its close button does. Bags and trades use up a press, one for all of them, unless there is no room for what was opened.", ClientClose)),
 		ForModules(MakeFunction("client", "claim", {{"name", Text}, {"handler", OpenHandler}}, Nothing,
-			"This module makes that window; \"bags\" are all of them. The client calls handler where it opens, fills again, resizes or closes one. Not yet the map and console.", ClientClaim)),
+			"This module makes that window; \"bags\" are all of them. The client calls handler where it opens, fills again, resizes or closes one. Not yet the map.", ClientClaim)),
 		ForModules(MakeFunction("client", "claimedBy", {{"name", Text}}, Text, "The id of the module that has claimed that window, or nil.", ClientClaimedBy, MayBeNil)),
 		ForModules(MakeFunction("client", "setOpen", {{"name", Text}, {"isOpen", Boolean}}, Nothing, "Whether a claimed window is open, for its button and the next login.", ClientSetOpen)),
 		ForModules(MakeFunction("client", "remember", {{"name", Text}, {"place", Place}}, Nothing,
@@ -1495,6 +1581,7 @@ std::string TypeText(TType Type, const char *Words)
 	case TType::Container: return "Container";
 	case TType::Containers: return "{ Container }";
 	case TType::Vips: return "{ Vip }";
+	case TType::Chats: return "{ Chat }";
 	case TType::Trade: return "Trade";
 	case TType::TradeItems: return "{ TradeItem }";
 	case TType::NpcTrade: return "NpcTrade";
@@ -1596,8 +1683,8 @@ std::vector<TFieldText> ElementFields()
 		{"find", "(self: Element, id: string) -> Element?", "The element inside it with this id, or nil."},
 		{"parent", "(self: Element) -> Element?", "The element that it is directly in, or nil."},
 		{"remove", "(self: Element) -> ()", "Takes it off the screen, with all that is in it."},
-		{"on", "(self: Element, kind: string, handler: (event: { read x: number, read y: number, read shift: boolean, read alt: boolean, read control: boolean, read value: any }) -> ()) -> Connection",
-			"Calls handler when this happens to it: click, rightclick, bothclick, doubleclick, mousedown, mouseup, mouseover, mouseout, dragstart, drag, dragend, partpress, resize, move or change. bothclick is both buttons together, and no other click. Only of click, rightclick, doubleclick, mousedown and mouseup do shift, alt and control tell whether the key was held. Of partpress it hears when the client's part in it takes the left button: that is no press."},
+		{"on", "(self: Element, kind: string, handler: (event: { read x: number, read y: number, read shift: boolean, read alt: boolean, read control: boolean, read value: any, read text: string? }) -> ()) -> Connection",
+			"Calls handler when this happens to it: click, rightclick, bothclick, doubleclick, mousedown, mouseup, mouseover, mouseout, dragstart, drag, dragend, partpress, resize, move, change or key. bothclick is both buttons together, and no other click. Only of click, rightclick, doubleclick, mousedown and mouseup do shift, alt and control tell whether the key was held. Of partpress it hears when the client's part in it takes the left button: that is no press. key is for a text field with the attribute idle-keys, which has the keyboard while nothing else wants it: value is Return, Tab, Shift+Tab, Up or Down, and with Return, Up and Down text is what stood in it: Return empties it. Such a field has no change."},
 		{"setClass", "(self: Element, name: string, on: boolean) -> ()", "Gives it a class of the style sheet, or takes it away."},
 		{"setStyle", "(self: Element, name: string, value: (string | number)?) -> ()", "Sets one property of its style; nil gives it back to the style sheet."},
 		{"setAttribute", "(self: Element, name: string, value: string | number) -> ()", "Sets one of its attributes."},
@@ -1620,6 +1707,7 @@ std::vector<TViewText> ViewTexts()
 		DescribeView("Creature", "The creature as it was when you asked: a copy that never changes. == tells whether it is the same creature, whatever else has changed; as a key of a table use its id.", CreatureFields),
 		DescribeView("Container", "The container as it was when you asked: a copy that never changes. == compares the numbers alone.", ContainerFields),
 		DescribeView("Vip", "A character of the VIP list as it was when you asked: a copy that never changes. == compares the ids alone.", VipFields),
+		DescribeView("Chat", "A channel of the console as it was when you asked: a copy that never changes. == compares the keys alone.", ChatFields),
 		DescribeView("TradeItem", "An item that is offered to or by another player: a copy that never changes.", TradeItemFields),
 		DescribeView("Trade", "The trade with another player as it was when you asked: a copy that never changes.", TradeFields),
 		DescribeView("Ware", "What an NPC sells or buys, as it was when you asked: a copy that never changes.", WareFields),
@@ -1720,6 +1808,12 @@ const std::vector<TVipView> &TModContext::Vips()
 	return *KnownVips;
 }
 
+const TChatsView &TModContext::Chats()
+{
+	if (!KnownChats) KnownChats = Game.Chats();
+	return *KnownChats;
+}
+
 const std::optional<TTradeView> &TModContext::Trade()
 {
 	if (!KnownTrade) KnownTrade = Game.Trade();
@@ -1739,6 +1833,7 @@ void TModContext::Refresh()
 	KnownOpponents.reset();
 	KnownContainers.reset();
 	KnownVips.reset();
+	KnownChats.reset();
 	KnownTrade.reset();
 	KnownNpcTrade.reset();
 }
@@ -1775,6 +1870,7 @@ void RegisterApi(TMachine &Machine, TModContext *const *Running)
 	MakeView<CreatureFields, 1>(L, "Creature");
 	MakeView<ContainerFields, 1>(L, "Container");
 	MakeView<VipFields, 1>(L, "Vip");
+	MakeView<ChatFields, 1>(L, "Chat");
 	MakeView<TradeItemFields, 0>(L, "TradeItem");
 	MakeView<TradeFields, 0>(L, "Trade");
 	MakeView<WareFields, 0>(L, "Ware");
@@ -1804,6 +1900,7 @@ void PushView(lua_State *L, const TFightModes &View) { PushFields(L, View, Fight
 void PushView(lua_State *L, const TCreatureView &View) { PushFields(L, View, CreatureFields, "Creature"); }
 void PushView(lua_State *L, const TContainerView &View) { PushFields(L, View, ContainerFields, "Container"); }
 void PushView(lua_State *L, const TVipView &View) { PushFields(L, View, VipFields, "Vip"); }
+void PushView(lua_State *L, const TChatView &View) { PushFields(L, View, ChatFields, "Chat"); }
 void PushView(lua_State *L, const TTradeItem &View) { PushFields(L, View, TradeItemFields, "TradeItem"); }
 void PushView(lua_State *L, const TTradeView &View) { PushFields(L, View, TradeFields, "Trade"); }
 void PushView(lua_State *L, const TWareView &View) { PushFields(L, View, WareFields, "Ware"); }

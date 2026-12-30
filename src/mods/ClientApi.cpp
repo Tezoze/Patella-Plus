@@ -273,7 +273,7 @@ std::string TSetParts::Claim(TModContext &Caller, std::string_view Name, int Han
 {
 	if (IsBag(Name)) return std::format("claim \"{}\", for all of them", Bags);
 	if (const TClaim *First = FindClaim(Name); First != nullptr) return std::format("\"{}\" has claimed \"{}\" already", First->Owner->ModName, Name);
-	if (Name == "map" || Name == "console" || IsOfMod(Name)) return std::format("\"{}\" is still the client's", Name);
+	if (Name == "map" || IsOfMod(Name)) return std::format("\"{}\" is still the client's", Name);
 	if (Name != Bags && !IsPart(Name)) return NoPart(Name);
 	TClaim Its{std::string(Name), &Caller, Handler};
 	Claims.reserve(Claims.size() + 1);

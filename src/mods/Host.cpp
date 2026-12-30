@@ -287,6 +287,8 @@ struct TEvents {
 	const TApiEntry &Change = FindEvent("containers", "onChange");
 	const TApiEntry &Close = FindEvent("containers", "onClose");
 	const TApiEntry &VipChange = FindEvent("vips", "onChange");
+	const TApiEntry &ChatChange = FindEvent("chats", "onChange");
+	const TApiEntry &Hotkey = FindEvent("chats", "onHotkey");
 	const TApiEntry &TradeChange = FindEvent("trades", "onChange");
 	const TApiEntry &NpcTradeChange = FindEvent("trades", "onNpcChange");
 	const TApiEntry &Talk = FindEvent("chat", "onTalk");
@@ -307,7 +309,17 @@ const TEvents &Events()
 }
 
 // Values that change also without a game, and that the modules compare there.
-bool NeedsNoGame(const TApiEntry &Event) { return &Event == &Events().OptionChange || &Event == &Events().Blink || &Event == &Events().OpenChange; }
+bool NeedsNoGame(const TApiEntry &Event)
+{
+	const TEvents &All = Events();
+	return &Event == &All.OptionChange || &Event == &All.Blink || &Event == &All.OpenChange || &Event == &All.ChatChange || &Event == &All.Hotkey;
+}
+
+// Without what a hotkey did, which has its own event.
+bool AreSame(const TChatsView &One, const TChatsView &Other)
+{
+	return One.All == Other.All && One.Current == Other.Current && One.Volume == Other.Volume && One.IsThrottled == Other.IsThrottled;
+}
 
 // ---- Lists ----
 
@@ -1027,6 +1039,8 @@ public:
 	std::vector<std::uint32_t> SeenOrder; // of creatures.onChange
 	std::map<const TApiEntry *, TList<TContainerView>> SeenContainers;
 	std::vector<TVipView> SeenVips;
+	TChatsView SeenChats; // not only in the game
+	int SeenHotkey = 0;
 	std::optional<TTradeView> SeenTrade;
 	std::optional<TNpcTradeView> SeenNpcTrade;
 	std::array<bool, WordCount(OptionWords)> SeenOptions{}; // not only in the game
@@ -1136,6 +1150,14 @@ private:
 		}
 		if (&Event == &Events().OpenChange) {
 			for (std::size_t Index = 0; Index < SeenOpen.size(); ++Index) SeenOpen[Index] = Set->Parts.IsOpen(Word(ToggleWords, Index));
+			return;
+		}
+		if (&Event == &Events().ChatChange) {
+			SeenChats = Chats();
+			return;
+		}
+		if (&Event == &Events().Hotkey) {
+			SeenHotkey = Chats().Hotkey.Number;
 			return;
 		}
 		for (const TPlayerEvent &PlayerEvent : PlayerEvents())
@@ -1319,6 +1341,11 @@ public:
 		if (!KnownVips) KnownVips = Game.Vips();
 		return *KnownVips;
 	}
+	const TChatsView &Chats()
+	{
+		if (!KnownChats) KnownChats = Game.Chats();
+		return *KnownChats;
+	}
 	const std::optional<TTradeView> &Trade()
 	{
 		if (!KnownTrade) KnownTrade = Game.Trade();
@@ -1337,6 +1364,7 @@ private:
 	std::optional<std::vector<std::uint32_t>> KnownOpponents;
 	TList<TContainerView> KnownContainers;
 	std::optional<std::vector<TVipView>> KnownVips;
+	std::optional<TChatsView> KnownChats;
 	std::optional<std::optional<TTradeView>> KnownTrade;
 	std::optional<std::optional<TNpcTradeView>> KnownNpcTrade;
 };
@@ -1785,6 +1813,7 @@ void THost::Pass()
 			FindOptionChanges(Mod);
 			FindBlink(Mod);
 			FindOpenChanges(Mod);
+			FindChatChanges(Mod, Sight);
 			if (IsInside && Mod.IsInside()) FindChanges(Mod, Sight);
 			DeliverEvents(Mod);
 		}
@@ -2431,6 +2460,21 @@ void THost::FindOpenChanges(TMod &Mod)
 	}
 }
 
+void THost::FindChatChanges(TMod &Mod, TSight &Sight)
+{
+	const TEvents &All = Events();
+	if (Mod.Watches(All.ChatChange) && !AreSame(Mod.SeenChats, Sight.Chats())) {
+		TChatsView Now = Sight.Chats(); // first what can fail
+		Mod.Queue(All.ChatChange, Arguments());
+		std::swap(Mod.SeenChats, Now);
+	}
+	if (Mod.Watches(All.Hotkey) && Mod.SeenHotkey != Sight.Chats().Hotkey.Number) {
+		const THotkeyLine &Its = Sight.Chats().Hotkey;
+		if (Its.Number != 0) Mod.Queue(All.Hotkey, Arguments(Its.Sent));
+		Mod.SeenHotkey = Its.Number;
+	}
+}
+
 // Compares what the mod's handlers know with what is there now.
 void THost::FindChanges(TMod &Mod, TSight &Sight)
 {
@@ -3003,6 +3047,10 @@ THost::TPush THost::PushOf(const TScreenEvent &Its)
 		if (!Event.Action.Arguments.empty()) {
 			PushValue(L, Event.Action.Arguments.front());
 			lua_rawsetfield(L, -2, "value");
+		}
+		if (Event.Action.Arguments.size() > 1) { // the event "key"
+			PushValue(L, Event.Action.Arguments[1]);
+			lua_rawsetfield(L, -2, "text");
 		}
 		return 1;
 	};

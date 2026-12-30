@@ -23,7 +23,6 @@ cmake_path(GET CMAKE_CURRENT_LIST_DIR PARENT_PATH PATELLA_ROOT_DIR)
 # MSVC: measured with MSVC 14.51 (cl 19.51) for x64.
 set(PATELLA_WARNING_BASELINE_MSVC
 	src/Communication.cpp
-	src/ConsoleWindow.cpp
 	src/ContextMenus.cpp
 	src/Control.cpp
 	src/Creatures.cpp
@@ -74,7 +73,6 @@ list(APPEND PATELLA_WARNING_BASELINE_CLANG
 # -Wsign-conversion, -Wshadow, -Wunnecessary-virtual-specifier (virtual members of final classes); the window headers
 # that warn so are on it too.
 list(APPEND PATELLA_WARNING_BASELINE_GCC
-	src/ConsoleWindow.cpp
 	src/ContextMenus.cpp
 	src/DialogElements.cpp
 	src/DialogWindow.cpp
@@ -84,7 +82,6 @@ list(APPEND PATELLA_WARNING_BASELINE_GCC
 	src/MapWindow.cpp)
 list(APPEND PATELLA_WARNING_BASELINE_CLANG
 	src/Client.cpp
-	src/ConsoleWindow.cpp
 	src/ContextMenus.cpp
 	src/Control.cpp
 	src/DialogElements.cpp
@@ -98,7 +95,6 @@ list(APPEND PATELLA_WARNING_BASELINE_CLANG
 	src/Status.cpp
 	src/Talk.cpp
 	src/graphics.cpp
-	src/ConsoleWindow.h
 	src/DialogElements.h
 	src/DialogWindow.h
 	src/Dialogs.h

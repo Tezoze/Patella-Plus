@@ -2,6 +2,7 @@
 
 #include "ScreenWindow.h"
 
+#include "Chats.h"
 #include "ClientVersion.h"
 #include "Communication.h"
 #include "Creatures.h"
@@ -14,6 +15,7 @@
 #include "Status.h"
 #include "Surface.h"
 #include "Talk.h"
+#include "types/Cp1252.h"
 #include "mods/ClientScreen.h"
 
 #include <algorithm>
@@ -79,7 +81,10 @@ void TScreenWindow::SetScreen(ui::IScreen *Its)
 	LetGoOfMouse();
 	if (Page) Page->Leave();
 	Page.reset();
-	if (Screen != nullptr) Screen->SetParts(NoParts());
+	if (Screen != nullptr) {
+		if (std::string Text = Screen->IdleText(); !Text.empty()) KeptLine = std::move(Text);
+		Screen->SetParts(NoParts());
+	}
 	Screen = Its;
 	Areas.clear();
 	for (TPart &Part : Parts) {
@@ -109,11 +114,9 @@ void TScreenWindow::PlacePart(TPart &Part)
 {
 	const auto Found = Areas.find(Part.Name);
 	TComponent &Its = *Part.Its;
-	// The map's height is rounded, so the console may get one pixel less than its minimum. It always could.
-	const int Rounded = Part.Name == "console" ? 1 : 0;
 	// Left of or above the edge the client can't draw.
 	Part.IsShown = Found != Areas.end() && Found->second.x >= 0 && Found->second.y >= 0 && Found->second.Width >= Part.LeastWidth
-		&& Found->second.Height >= (std::max)(Part.LeastHeight, Its.GetMinimumHeight() - Rounded);
+		&& Found->second.Height >= (std::max)(Part.LeastHeight, Its.GetMinimumHeight());
 	if (!Part.IsShown) {
 		if (Capture == &Its) LetGoOfMouse();
 		return;
@@ -151,9 +154,9 @@ void TScreenWindow::Draw(std::string_view Name, ui::TArea Area, platform::TEdgeR
 		const TClip Cut(Clip);
 		const TComponent &Its = *Part->Its;
 		Part->Its->Draw(SCREEN_SURFACE, Area.x, Area.y);
-		// These two draw every pixel of theirs, as in the original, which cleared nothing below them.
+		// It draws every pixel of its own, as in the original, which cleared nothing below it.
 		const bool IsWhole = Clip.left <= Area.x && Clip.top <= Area.y && Clip.right >= Area.x + Its.Width && Clip.bottom >= Area.y + Its.Height;
-		if (IsWhole && (Name == "map" || Name == "console")) Part->Covered = {Area.x, Area.y, Its.Width, Its.Height};
+		if (IsWhole && Name == "map") Part->Covered = {Area.x, Area.y, Its.Width, Its.Height};
 	} catch (...) {
 		KeepException();
 	}
@@ -185,8 +188,8 @@ void TScreenWindow::RemoveChild(TComponent *Child)
 
 // ---- The picture ----
 
-// Where the page has nothing the last picture would stay; without modules, everywhere but under the dialogs. The map and the console
-// are most of the window, and the CPU driver takes a millisecond for it: not below them, where they are still where they were.
+// Where the page has nothing the last picture would stay; without modules, everywhere but under the dialogs. The map is most
+// of the window, and the CPU driver takes a millisecond for it: not below it, where it is still where it was.
 void TScreenWindow::Blacken(int Surface, int x, int y)
 {
 	std::vector<platform::TEdgeRect> Rest{{x, y, x + Width, y + Height}};
@@ -239,6 +242,7 @@ void TScreenWindow::Draw(int Surface, int x, int y)
 	Highlight(x, y);
 	if (!IsSeen()) return;
 	TellStates();
+	TendLine();
 	Page->NoteMouse();
 	Screen->Draw(PagePainter(), x, y, {x, y, x + Width, y + Height});
 	ThrowKept();
@@ -248,6 +252,69 @@ void TScreenWindow::Draw(int Surface, int x, int y)
 	// Nobody can type in a field that isn't seen, also where a new screen has no place for its window.
 	for (const TPart &Part : Parts)
 		if (!Part.IsShown) EndPageTextIn(*Part.Its);
+}
+
+// ---- The console's line ----
+
+// A dialog, another field and the letters that walk have the keys before it. While a menu is open nothing changes: it may be for what
+// is selected there.
+void TScreenWindow::TendLine()
+{
+	if (Screen == nullptr || Interaction().GetActionState() == ACTIONSTATE_CONTEXT_MENU) return;
+	if (!KeptLine.empty() && Screen->SetIdleText(KeptLine)) KeptLine.clear(); // the player has saved a module while writing
+	const TChats *const Chats = GUI().MainWindow == nullptr ? nullptr : GUI().MainWindow->Chats.get();
+	Screen->SetIdleKeys(IsReady && GUI().ModalWindow == nullptr && !HasPageText() && Chats != nullptr && !Chats->IsWalking());
+}
+
+void TScreenWindow::PressLine(int Key, bool IsRepeat)
+{
+	if (!IsSeen() || !Page) return;
+	// The modules get the line with these keys, so the account's data goes before.
+	const int Code = Key & KEY_CODE_MASK;
+	if ((Code == KEY_RETURN || Code == KEY_UP || Code == KEY_DOWN) && Screen->IsTyping() && Session().HoldsAccountData(ToClient(Screen->IdleText()).c_str())) {
+		(void)Screen->SetIdleText("");
+		if (Code == KEY_RETURN) return GUI().MainWindow->Chats->Hold();
+	}
+	(void)Page->KeyPress(Key, IsRepeat);
+}
+
+void TScreenWindow::WriteLine(std::string_view Text)
+{
+	KeptLine.clear();
+	if (Screen != nullptr) (void)Screen->SetIdleText(text::Cp1252ToUtf8(Text));
+}
+
+void TScreenWindow::EditLine(ui::TPageKey Key)
+{
+	if (IsSeen()) Screen->KeyPress(Key, false, Key != ui::TPageKey::Delete);
+}
+
+std::string TScreenWindow::SelectedChat(const std::string &Channel) const { return Screen == nullptr ? std::string() : ToClient(Screen->SelectedChat(text::Cp1252ToUtf8(Channel))); }
+
+void TScreenWindow::SelectChat(const std::string &Channel)
+{
+	if (Screen != nullptr) Screen->SelectChat(text::Cp1252ToUtf8(Channel));
+}
+
+// Of a line, or of the console's own one. In the gamemasters' channel only a line with a speaker has one.
+bool TScreenWindow::OpenChatMenu(int x, int y)
+{
+	if (GUI().MainWindow == nullptr || GUI().MainWindow->Chats == nullptr) return false;
+	TChats &Chats = *GUI().MainWindow->Chats;
+	if (const std::optional<ui::TChatAt> Its = Screen->ChatAt(x, y, true)) {
+		const std::string Key = ToClient(Its->Channel);
+		const TChats::TChat *const Chat = Chats.Find(Key);
+		if (Chat == nullptr) return true;
+		const TTalkLine *const Line = Chats.FindLine(Key, Its->Line);
+		const bool IsRequest = Chat->Buffer->IsRuleViolationChannel();
+		if (IsRequest && (Line == nullptr || Line->Addressee[0] == 0)) return true;
+		Chats.MenuKey = Key;
+		Interaction().AddMessage(IsRequest ? MESSAGE_REQUEST_MENU : MESSAGE_TEXT_MENU, Its->Line, 0);
+		return true;
+	}
+	const std::optional<bool> HasSelection = Screen->IdleFieldAt(x, y);
+	if (HasSelection) Interaction().AddMessage(MESSAGE_EDIT_MENU, 0, *HasSelection ? 1 : 0);
+	return HasSelection.has_value();
 }
 
 // ---- The mouse ----
@@ -277,6 +344,8 @@ bool TScreenWindow::MouseMove(int x, int y)
 bool TScreenWindow::PressPage(int x, int y, int Flags)
 {
 	Page->LeftButtonDown(x, y, Flags);
+	// A click into the line while the letters walk opens it for one message.
+	if (IsTyping() && GUI().MainWindow->Chats != nullptr && GUI().MainWindow->Chats->IsWalking()) GUI().MainWindow->Chats->OpenLine();
 	SetCapture(nullptr);
 	return true;
 }
@@ -316,6 +385,7 @@ bool TScreenWindow::RightClickOwn(int x, int y, int Flags)
 		OpenMinimapMenu(*Its, x - Its->Area.x, y - Its->Area.y);
 		return true;
 	}
+	if (OpenChatMenu(x, y)) return true;
 	const std::optional<TItemSlot> Slot = SlotNamed(Screen->SlotAt(x, y, true));
 	if (Slot) UseSlot(*Slot, Flags);
 	return Slot.has_value();
@@ -413,6 +483,8 @@ int HelpNamed(std::string_view Name)
 	if (Name == "npc-trade") return HELP_NPC_TRADE;
 	if (Name == "bag") return HELP_OPEN_CONTAINERS;
 	if (Name == "minimap") return HELP_AUTOMAP;
+	if (Name == "console") return HELP_CONSOLE;
+	if (Name == "console-channels") return HELP_CONSOLE_CHANNELS;
 	if (Name == "status") return HELP_STATUS_BARS;
 	if (Name == "inventory") return HELP_INVENTORY;
 	if (Name == "small-inventory") return HELP_MINIMISED_INVENTORY;
@@ -433,9 +505,10 @@ bool TScreenWindow::HelpMouseMove(int x, int y)
 		return true;
 	}
 	if (const std::optional<ui::THelpArea> Its = IsSeen() && Part == nullptr ? Screen->HelpAt(x, y) : std::nullopt; Its && HelpNamed(Its->Name) != HELP_NONE) {
-		// The rows of the panel are in no window, and the combat controls belong to the inventory's.
+		// The rows of the panel and the console are in no window, and the combat controls belong to the inventory's.
 		const TRect Edges = IsPanelRow(Its->Name) ? TRect(0, 0, 0, 0) : SkinProperties().SubWindow.Body;
 		const std::string_view Around = Its->Name == "combat" || Its->Name == "information" ? "inventory" : Its->Name == "small-combat" ? "small-inventory"
+			: Its->Name == "console-channels"                                                                                           ? "console"
 																																		: "";
 		const ui::TArea Area = Around.empty() ? Its->Area : Screen->HelpArea(Around).value_or(Its->Area);
 		Help().SetHandle(HelpNamed(Its->Name));

@@ -40,7 +40,7 @@ struct TNodeEvent {
 	TNode Node = 0;   // the one that listens; of an action that a file names: the number that Load gave for the file
 	std::string Kind; // one of Screen.cpp's Kinds
 	int MouseX = 0, MouseY = 0;
-	TPageAction Action; // Name is empty unless data-event-... named one. Of a change that is listened to: the new value as argument
+	TPageAction Action; // Name is empty unless data-event-... named one. Of a change that is listened to: the new value as argument; of a key its name
 	TModifiers Held;    // only of click, rightclick, doubleclick, mousedown and mouseup; a move and both buttons don't tell
 };
 
@@ -53,6 +53,11 @@ struct THelpArea {
 struct TMinimapAt {
 	TMinimapView View;
 	TArea Area;
+};
+
+struct TChatAt {
+	std::string Channel;
+	int Line = 0; // its number; 0: there is none
 };
 
 class IScreen : public IPage {
@@ -90,8 +95,22 @@ public:
 	// Of the nearest element with slot="...", which stands for a place for items with all that is in it. Empty: none.
 	[[nodiscard]] virtual std::string SlotAt(int x, int y, bool IsBelowGrip) = 0;
 	[[nodiscard]] virtual std::optional<TMinimapAt> MinimapAt(int x, int y, bool IsBelowGrip) = 0; // none: no <minimap/> is there
+	[[nodiscard]] virtual std::optional<TChatAt> ChatAt(int x, int y, bool IsBelowGrip) = 0;       // none: no <chat/> is there
+	[[nodiscard]] virtual std::string SelectedChat(std::string_view Channel) = 0;                  // what the player has selected of the channel that is shown
+	virtual void SelectChat(std::string_view Channel) = 0;                                         // all of it
 	[[nodiscard]] virtual int TextWidth(TNode Node, std::string_view Text) = 0;                    // in pixels, on one line in that element's font
 	[[nodiscard]] virtual std::string Cursor() = 0;                                                // the style of the element that had the last MouseMove: "ns-resize"
+
+	// A text field with the attribute "idle-keys", the console's line: what is typed goes there while no other field has the keyboard
+	// (HasTextFocus is false for it) and IsOn. Return, Tab, Shift+Tab, Up and Down are the event "key" for it, with their name as the
+	// value, and Return is a press; Tab and Ctrl+A, C and X, which are for a <chat/>, too, come also while it is disabled or not IsOn.
+	// Return, Up and Down bring its text, and Return empties it. Nobody hears of "change": the client looks at the text before the
+	// modules get it, and clears what isn't for them.
+	virtual void SetIdleKeys(bool IsOn) = 0;
+	[[nodiscard]] virtual bool IsTyping() = 0; // it has the keyboard now
+	[[nodiscard]] virtual std::string IdleText() = 0;
+	virtual bool SetIdleText(std::string_view Text) = 0;                     // the caret goes to its end. False: there is no such field
+	[[nodiscard]] virtual std::optional<bool> IdleFieldAt(int x, int y) = 0; // it is there, and whether something in it is selected
 
 	// What the client tells all styles: a class of the body, such as "client-dragging".
 	virtual void SetState(std::string_view Class, bool On) = 0;

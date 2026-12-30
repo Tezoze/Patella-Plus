@@ -225,7 +225,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	SKIN_SCROLL_RIGHT_BUTTON_UP = 167,
 	SKIN_SCROLL_RIGHT_BUTTON_DOWN = 168,
 
-	// The console. TConsole's frame, around a channel's text.
+	// The console: the frame around a channel's text.
 	SKIN_CONSOLETEXT_CORNER_TOPLEFT = 169,
 	SKIN_CONSOLETEXT_CORNER_TOPRIGHT = 170, // the original's name
 	SKIN_CONSOLETEXT_CORNER_BOTTOMLEFT = 171,
@@ -234,7 +234,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	SKIN_CONSOLETEXT_EDGE_RIGHT = 174,
 	SKIN_CONSOLETEXT_EDGE_TOP = 175,
 	SKIN_CONSOLETEXT_EDGE_BOTTOM = 176,
-	// TConsoleWindow's frame.
+	// The frame around all of it.
 	SKIN_CONSOLE_CORNER_TOPLEFT = 177,
 	SKIN_CONSOLE_CORNER_TOPRIGHT = 178,
 	SKIN_CONSOLE_CORNER_BOTTOMLEFT = 179,
@@ -455,39 +455,6 @@ struct TListBoxProperties {
 	TFont SelectedFont;
 };
 
-// The console: its minimum height, the areas
-// of the tab bar, the edit line and the text, the button positions, the text
-// window's area in its TConsole, the selection colour and the font of the
-// channels other than the default.
-struct TConsoleWindowProperties {
-	int MinimumHeight;              // the console's minimum height
-	TRect TabBar;                   // the tab bar (SetChildArea)
-	TRect Input;                    // the edit line
-	TRect CurrentConsole;           // the current channel (TConsole)
-	TGUIPoint MoveRightButton;      // the button "Move channels to the right"
-	TGUIPoint MoveLeftButton;       // "Move channels to the left"
-	TGUIPoint VolumeButton;         // "Adjust volume"
-	TGUIPoint CloseButton;          // "Close this Channel"
-	TGUIPoint ServerMessagesButton; // the server messages button
-	TGUIPoint IgnoreButton;         // the ignore button
-	TGUIPoint NewChannelButton;     // "Open new channel"
-	TRect TextWindow;               // the text window in its TConsole
-	TRGBColor SelectionColor;       // the selection
-	TFont InputFont;                // the edit line's font in a channel that accepts no messages (TConsoleWindow, ConsoleWindow.cpp)
-};
-
-// A tab of the console (TTab, ConsoleWindow.cpp).
-struct TTabProperties {
-	int Width;
-	int Height;
-	TGUIPoint Caption;
-	int CaptionMargin; // left and right of the caption, for shortening it (TTab's constructor)
-	TFont ActiveFont;
-	TFont InactiveFont;
-	TFont UnreadFont;
-	TFont BlinkingFont; // an unread tab while it blinks
-};
-
 // The frame of a dialog (TDialog, Dialogs.cpp), and the font of the texts and labels in the dialogs.
 struct TDialogProperties {
 	int MinimumWidth;
@@ -678,8 +645,6 @@ struct TSkinProperties {
 	int EditLineTextMargin;
 	TListBoxProperties ListBox;
 	int ListBoxSelectionMargin; // the selected line's background is larger than its text by this
-	TConsoleWindowProperties ConsoleWindow;
-	TTabProperties Tab;
 	TDialogProperties Dialog;
 	int LoginDialogWidth;
 	int LoginDialogHeight;

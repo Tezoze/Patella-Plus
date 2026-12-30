@@ -1,0 +1,36 @@
+<rml>
+<head>
+	<title>Console</title>
+	<link type="text/rcss" href="console.rcss"/>
+</head>
+<body>
+	<!-- With the attribute help it is a console for the client: a press anywhere in it ends what is selected in its lines. -->
+	<div class="console" id="console-window" help="console">
+		<div class="wasd" data-if="hasWasd" data-class-on="isWalking" data-event-click="toggleWasd()"
+			data-attr-tooltip="isWalking ? 'Write in the console instead of walking with W, A, S and D (Enter)' : 'Walk with W, A, S and D instead of writing (Enter)'"/>
+		<!-- tabs.luau puts the tabs in, and gives these three their places -->
+		<div id="tabs" class="tabs" help="console-channels"/>
+		<div id="earlier" class="arrow" tooltip="Move channels to the right"/>
+		<div id="later" class="arrow" tooltip="Move channels to the left"/>
+
+		<div class="button close" data-if="canClose" tooltip="Close this Channel (Ctrl+E)" data-event-click="close()"/>
+		<div class="button server" data-if="canClose" data-class-on="showsServerMessages" data-event-click="toggleServerMessages()"
+			data-attr-tooltip="showsServerMessages ? 'Hide server messages in this channel (Ctrl+M)' : 'Show server messages in this channel (Ctrl+M)'"/>
+		<div class="button new" tooltip="Open new channel (Ctrl+O)" data-event-click="open()"/>
+		<div class="button ignore" data-class-throttled="isThrottled" tooltip="Ignore and unignore other players (Ctrl+I)" data-event-click="ignore()"/>
+
+		<div class="paper">
+			<!-- scroll-step: the height of a line. The client writes the lines itself, and opens their menu. -->
+			<div class="lines" scroll-step="14" scroll-margin="4">
+				<chat data-attr-channel="channel" colors="say:#f0f000; whisper:#f0f000; yell:#f0f000; channel:#f0f000; answer:#f0f000;
+					private:#60f8f8; npc:#60f8f8; request:#f0f0f0; event:#f0f0f0; status:#f0f0f0; channelMessage:#f0f0f0;
+					gamemaster:#f86060; admin:#f86060; red:#f86060; orange:#f0b400; monster:#ff6600; info:#00f000; blue:#a0a0ff; npcTo:#a0a0ff"/>
+			</div>
+		</div>
+
+		<div class="volume" data-if="hasVolume" data-class-whisper="volume == 'whisper'" data-class-yell="volume == 'yell'" tooltip="Adjust volume" data-event-click="turnVolume()"/>
+		<!-- idle-keys: what is typed goes here while no other field has the keyboard -->
+		<div class="write"><input id="line" type="text" maxlength="255" idle-keys="1" data-attrif-disabled="!canWrite" data-class-loud="hasVolume"/></div>
+	</div>
+</body>
+</rml>

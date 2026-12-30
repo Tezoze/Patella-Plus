@@ -325,7 +325,7 @@ bool TPreferences::GetFloatingWindows() const
 	return patella::buildconfig::Enforce(patella::buildconfig::OptionFloatingWindows, FloatingWindows);
 }
 
-// Patella-Plus, not in the original: W, A, S and D walk and the console's edit line takes no keys (ConsoleWindow.cpp).
+// Patella-Plus, not in the original: W, A, S and D walk and the console's edit line takes no keys.
 void TPreferences::SetWasdWalking(bool Value)
 {
 	WasdWalking = Value;
