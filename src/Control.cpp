@@ -22,6 +22,7 @@
 #include "log/Log.h"
 #include "ContextMenus.h"
 #include "Dialogs.h"
+#include "DialogModels.h"
 #include "DialogWindow.h" // Patella-Plus: BATTLE_WINDOW, 8.60's tutorial hint 7
 #include "Help.h"
 #include "Inventory.h"
@@ -104,7 +105,7 @@ void patella::TGUI::Resize(int Width, int Height)
 			ModalWindow->SetPosition(MainWindow->Width / 2 - ModalWindow->Width / 2,
 				MainWindow->Height / 2 - ModalWindow->Height / 2);
 		if (ModalWindow != nullptr && Interaction.GetActionState() == ACTIONSTATE_HELP)
-			(static_cast<THelpBubble *>(ModalWindow))->Place(MainWindow.get());
+			patella::PlaceHelp(ModalWindow);
 	}
 }
 
@@ -337,15 +338,15 @@ void patella::TGUI::MouseMove(int x, int y)
 		// The bubble is kept in a local: ModalWindow is read after
 		// HelpMouseMove and written only after Place, so an exception before
 		// that leaves it as it was.
-		THelpBubble *Bubble = static_cast<THelpBubble *>(ModalWindow);
+		TWindow *Bubble = ModalWindow;
 		if (Help.TakeHandleChanged()) {
 			DeleteComponent(Bubble);
 			Bubble = nullptr;
 			if (Help.GetHandle() != HELP_NONE)
-				Bubble = new THelpBubble(Help.GetCurrentText());
+				Bubble = patella::MakeModuleHelp();
 		}
 		if (Bubble != nullptr)
-			Bubble->Place(MainWindow.get());
+			patella::PlaceHelp(Bubble);
 		ModalWindow = Bubble;
 		break;
 	}
@@ -1058,10 +1059,11 @@ void patella::TGUI::TimerEvent()
 void patella::TGUI::ProcessEvents()
 {
 	int Type = 0;
-	if (ModalWindow != nullptr && Interaction.GetActionState() == ACTIONSTATE_NONE) {
+	patella::DoLater(); // Patella-Plus
+	// Patella-Plus: a module's answer may have begun something else, a crosshair, and that goes on.
+	if (ModalWindow != nullptr && (Interaction.GetActionState() == ACTIONSTATE_NONE || patella::IsAnswered(ModalWindow))) {
 		DeleteComponent(ModalWindow);
 		ModalWindow = nullptr;
-		Interaction.SetActionState(ACTIONSTATE_NONE);
 		Redraw(false);
 	}
 	while (MainWindow->GetCapture() == nullptr && ModalWindow == nullptr && Interaction.PeekMessageType() != 0) {
@@ -1261,66 +1263,40 @@ void patella::TGUI::ProcessEvents()
 			MainWindow->Chats->ReportRuleViolation(reinterpret_cast<const char *>(Param1));
 			delete[] reinterpret_cast<char *>(Param1);
 			break;
-		case MESSAGE_OBJECT_MENU: {
-			const TMousePosition Mouse = MousePosition();
-			ModalWindow = new TObjectContextMenu(Mouse.x, Mouse.y, MainWindow->Width,
-				MainWindow->Height);
+		case MESSAGE_OBJECT_MENU:
+			ModalWindow = new TObjectContextMenu();
 			break;
-		}
-		case MESSAGE_CREATURE_MENU: {
-			const TMousePosition Mouse = MousePosition();
-			ModalWindow = new TCreatureContextMenu((uint32)Param1, Mouse.x, Mouse.y,
-				MainWindow->Width, MainWindow->Height);
+		case MESSAGE_CREATURE_MENU:
+			ModalWindow = new TCreatureContextMenu((uint32)Param1);
 			break;
-		}
-		case MESSAGE_BUDDY_MENU: {
-			const TMousePosition Mouse = MousePosition();
-			ModalWindow = new TBuddyContextMenu((uint32)Param1, Mouse.x, Mouse.y,
-				MainWindow->Width, MainWindow->Height);
+		case MESSAGE_BUDDY_MENU:
+			ModalWindow = new TBuddyContextMenu((uint32)Param1);
 			break;
-		}
-		case MESSAGE_TEXT_MENU: {
+		case MESSAGE_TEXT_MENU:
 			if (MainWindow->Chats->Find(MainWindow->Chats->MenuKey) == nullptr) break; // Patella-Plus: these three: it may be gone again
-			const TMousePosition Mouse = MousePosition();
-			ModalWindow = new TTextContextMenu(MainWindow->Chats->MenuKey, (int)Param1,
-				Mouse.x, Mouse.y, MainWindow->Width, MainWindow->Height);
+			ModalWindow = new TTextContextMenu(MainWindow->Chats->MenuKey, (int)Param1);
 			break;
-		}
-		case MESSAGE_CHANNEL_MENU: {
+		case MESSAGE_CHANNEL_MENU:
 			if (MainWindow->Chats->Find(MainWindow->Chats->MenuKey) == nullptr) break;
-			const TMousePosition Mouse = MousePosition();
-			ModalWindow = new TChannelContextMenu(MainWindow->Chats->MenuKey, Mouse.x, Mouse.y,
-				MainWindow->Width, MainWindow->Height);
+			ModalWindow = new TChannelContextMenu(MainWindow->Chats->MenuKey);
 			break;
-		}
-		case MESSAGE_REQUEST_MENU: {
+		case MESSAGE_REQUEST_MENU:
 			if (MainWindow->Chats->FindLine(MainWindow->Chats->MenuKey, (int)Param1) == nullptr) break;
-			const TMousePosition Mouse = MousePosition();
-			ModalWindow = new TRequestContextMenu(MainWindow->Chats->MenuKey, (int)Param1, Mouse.x,
-				Mouse.y, MainWindow->Width, MainWindow->Height);
+			ModalWindow = new TRequestContextMenu(MainWindow->Chats->MenuKey, (int)Param1);
 			break;
-		}
-		case MESSAGE_EDIT_MENU: {
-			const TMousePosition Mouse = MousePosition();
+		case MESSAGE_EDIT_MENU:
 			if (Param1 != 0)
-				ModalWindow = new TEditContextMenu(reinterpret_cast<TEditLine *>(Param1), Mouse.x, Mouse.y,
-					MainWindow->Width, MainWindow->Height);
+				ModalWindow = new TEditContextMenu(reinterpret_cast<TEditLine *>(Param1));
 			else // Patella-Plus: the console's line
-				ModalWindow = new TLineContextMenu(Param2 != 0, Mouse.x, Mouse.y, MainWindow->Width, MainWindow->Height);
+				ModalWindow = new TLineContextMenu(Param2 != 0);
 			break;
-		}
-		case MESSAGE_MARK_MENU: {
-			const TMousePosition Mouse = MousePosition();
-			ModalWindow = new TMarkContextMenu(reinterpret_cast<TMarkMenuData *>(Param1), Mouse.x, Mouse.y,
-				MainWindow->Width, MainWindow->Height);
+		case MESSAGE_MARK_MENU:
+			ModalWindow = new TMarkContextMenu(reinterpret_cast<TMarkMenuData *>(Param1));
 			break;
-		}
 		// Patella-Plus: 8.60's NPC trade window's menu (message 0x4a) and its close (message 0x3e).
-		case MESSAGE_NPC_TRADE_MENU: {
-			const TMousePosition Mouse = MousePosition();
-			ModalWindow = new TNpcTradeContextMenu(Param1 != 0, Mouse.x, Mouse.y, MainWindow->Width, MainWindow->Height);
+		case MESSAGE_NPC_TRADE_MENU:
+			ModalWindow = new TNpcTradeContextMenu(Param1 != 0);
 			break;
-		}
 		case MESSAGE_NPC_TRADE_CLOSED:
 			RestoreNpcTradeInventory(*MainWindow);
 			break;
@@ -1378,11 +1354,9 @@ void patella::TGUI::ProcessEvents()
 		case MESSAGE_MOD_DIALOG: // Patella-Plus; it may be gone again
 			ModalWindow = patella::CreateModDialog((int)Param1);
 			break;
-		case MESSAGE_MOD_MENU: { // Patella-Plus; it may be gone again
-			const TMousePosition Mouse = MousePosition();
-			ModalWindow = patella::CreateModMenu((int)Param1, Mouse.x, Mouse.y, MainWindow->Width, MainWindow->Height);
+		case MESSAGE_MOD_MENU: // Patella-Plus; it may be gone again
+			ModalWindow = patella::CreateModMenu((int)Param1);
 			break;
-		}
 		case MESSAGE_REPORT_OFFENCE_DIALOG: // Patella-Plus: 8.60's
 			ModalWindow = CreateReportOffenceDialog((int)Param1);
 			break;
@@ -1406,6 +1380,8 @@ void patella::TGUI::ProcessEvents()
 					MainWindow->Height / 2 - ModalWindow->Height / 2);
 				Interaction.SetActionState(ACTIONSTATE_DIALOG);
 			} else {
+				const TMousePosition Mouse = MousePosition();
+				ModalWindow = patella::MakeModuleMenu(static_cast<TContextMenu *>(ModalWindow), Mouse.x, Mouse.y); // Patella-Plus: a module shows it
 				Interaction.SetActionState(ACTIONSTATE_CONTEXT_MENU);
 			}
 		}

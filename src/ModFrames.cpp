@@ -2,6 +2,8 @@
 
 #include "ModFrames.h"
 
+#include "DialogModels.h"
+
 #include "ContextMenus.h"
 #include "DialogElements.h"
 #include "Help.h"
@@ -179,6 +181,24 @@ bool TPageBody::KeyPress(int Key, bool IsRepeat)
 	default: break; // of no use in a field, and not the client's
 	}
 	return true;
+}
+
+void TPageBody::PressFront(int x, int y, int Flags)
+{
+	(void)Page.LeftButtonDown(x, y, ModifiersOf(Flags));
+	Held = true;
+}
+
+// An answer is given once, however long its key is held.
+void TPageBody::FrontKey(int Key, bool IsRepeat)
+{
+	const int Code = Key & KEY_CODE_MASK;
+	if (Code == KEY_ESCAPE) {
+		if (!IsRepeat) Page.KeyPress(ui::TPageKey::Escape, false, false);
+		return;
+	}
+	if (IsRepeat && Code >= ' ' && Code < KEY_F1 && !Page.HasTextFocus()) return;
+	(void)KeyPress(Key, IsRepeat);
 }
 
 void TPageBody::Draw(int x, int y, int Width, int Height)
@@ -554,7 +574,7 @@ namespace {
 
 class TModMenu final : public TContextMenu {
 public:
-	TModMenu(int ItsMenu, const std::vector<std::string> &Entries, int x, int y, int ParentWidth, int ParentHeight);
+	TModMenu(int ItsMenu, const std::vector<std::string> &Entries);
 	~TModMenu() override;
 	void HandleEvent(int Event) override { Choice = Event; } // the menu closes next
 
@@ -572,7 +592,7 @@ std::optional<TAskedMenu> AskedMenu; // for the next MESSAGE_MOD_MENU
 TModMenu *OpenMenu = nullptr;
 std::optional<TModMenuEnd> MenuEnd; // that nobody has taken yet; the next menu ends later
 
-TModMenu::TModMenu(int ItsMenu, const std::vector<std::string> &Entries, int x, int y, int ParentWidth, int ParentHeight) : Menu(ItsMenu)
+TModMenu::TModMenu(int ItsMenu, const std::vector<std::string> &Entries) : Menu(ItsMenu)
 {
 	for (int Index = 0; const std::string &Text : Entries) {
 		if (!Text.empty())
@@ -581,7 +601,6 @@ TModMenu::TModMenu(int ItsMenu, const std::vector<std::string> &Entries, int x, 
 			Separator = true;
 		++Index;
 	}
-	Show(x, y, ParentWidth, ParentHeight);
 	OpenMenu = this;
 }
 
@@ -601,12 +620,12 @@ void AskForModMenu(int Menu, std::vector<std::string> Entries)
 	AskedMenu.emplace(Menu, std::move(Entries));
 }
 
-TWindow *CreateModMenu(int Menu, int x, int y, int ParentWidth, int ParentHeight)
+TWindow *CreateModMenu(int Menu)
 {
 	if (!AskedMenu || AskedMenu->Menu != Menu) return nullptr;
 	const TAskedMenu Its = std::move(*AskedMenu);
 	AskedMenu.reset();
-	return new TModMenu(Its.Menu, Its.Entries, x, y, ParentWidth, ParentHeight);
+	return new TModMenu(Its.Menu, Its.Entries);
 }
 
 bool HasModMenu() { return AskedMenu || OpenMenu != nullptr; }
@@ -628,7 +647,7 @@ void CloseModMenu(int Menu)
 	if (MenuEnd && MenuEnd->Menu == Menu) MenuEnd.reset();
 	if (OpenMenu == nullptr || OpenMenu->Menu != Menu) return;
 	TGUI &Its = GUI();
-	if (Its.ModalWindow != std::exchange(OpenMenu, nullptr)) return;
+	if (!IsMenuIn(Its.ModalWindow, std::exchange(OpenMenu, nullptr))) return;
 	DeleteComponent(Its.ModalWindow);
 	Its.ModalWindow = nullptr;
 	Interaction().SetActionState(ACTIONSTATE_NONE);

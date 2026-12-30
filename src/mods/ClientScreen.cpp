@@ -163,7 +163,8 @@ public:
 	std::vector<TPartEvent> Events;
 	std::vector<std::string> Claims;
 	ui::IScreen *Screen = nullptr;
-	TScreenWindow *Window = nullptr; // in the game
+	TScreenWindow *Window = nullptr;  // in the game
+	TScreenWindow *Outside = nullptr; // and out of it
 	int LastNumber = 0;
 	int Room = 0;
 
@@ -230,7 +231,7 @@ public:
 	void SetScreen(ui::IScreen *Its) override
 	{
 		Try([&] {
-			if (Window != nullptr) Window->SetScreen(Its);
+			if (TScreenWindow *const Now = DialogPage()) Now->SetScreen(Its);
 		});
 		Screen = Its;
 	}
@@ -388,7 +389,7 @@ TClientScreen &Screen()
 
 TScreenWindow *MakeScreenWindow()
 {
-	auto *Window = new TScreenWindow(ToUtf8, ToClient);
+	auto *Window = new TScreenWindow(ToUtf8, ToClient, true);
 	Screen().Window = Window;
 	Window->SetScreen(Screen().Screen);
 	return Window;
@@ -427,7 +428,30 @@ void NoteMainSize(int Width, int Height)
 	if (Events.empty() || Events.back().Kind != TPartEvent::TKind::Resized) Screen().Note(TPartEvent::TKind::Resized, {}, 0);
 	Events.back().Width = Width;
 	Events.back().Height = Height;
+	if (Screen().Outside != nullptr) Screen().Outside->SetSize(Width, Height);
 }
+
+void BeginOutside()
+{
+	EndOutside();
+	Screen().Outside = new TScreenWindow(ToUtf8, ToClient, false);
+	Screen().Outside->SetScreen(Screen().Screen);
+}
+
+void EndOutside()
+{
+	TScreenWindow *const Window = std::exchange(Screen().Outside, nullptr);
+	if (Window == nullptr) return;
+	Window->SetScreen(nullptr);
+	DeleteComponent(Window);
+}
+
+void DrawOutside()
+{
+	if (Screen().Outside != nullptr) Screen().Outside->DrawFront(0, 0);
+}
+
+TScreenWindow *DialogPage() { return Screen().Window != nullptr ? Screen().Window : Screen().Outside; }
 
 // ---- The parts ----
 

@@ -94,6 +94,7 @@ void TScreenWindow::SetScreen(ui::IScreen *Its)
 	if (Screen == nullptr) return;
 	Page.emplace(*Screen, ToUtf8);
 	Screen->SetParts(*this);
+	Screen->SetState("client-outside", !IsInside);
 }
 
 // ---- The parts ----
@@ -252,6 +253,60 @@ void TScreenWindow::Draw(int Surface, int x, int y)
 	// Nobody can type in a field that isn't seen, also where a new screen has no place for its window.
 	for (const TPart &Part : Parts)
 		if (!Part.IsShown) EndPageTextIn(*Part.Its);
+}
+
+// ---- What is in front ----
+
+void TScreenWindow::FrontMouseMove(int x, int y)
+{
+	if (Page) (void)Page->MouseMove(x, y);
+}
+
+void TScreenWindow::FrontButtonDown(int x, int y, int Flags)
+{
+	if (Page) Page->PressFront(x, y, Flags);
+}
+
+bool TScreenWindow::FrontButtonUp(int x, int y, int Flags) { return Page && Page->LeftButtonUp(x, y, Flags); }
+
+bool TScreenWindow::FrontClick(int x, int y) { return Page && Page->ClickFront(x, y); }
+
+bool TScreenWindow::FrontRightButtonUp(int x, int y, int Flags) { return Page && Page->RightButtonUp(x, y, Flags); }
+
+void TScreenWindow::FrontMouseWheel(int x, int y, int Direction)
+{
+	if (Page) (void)Page->MouseWheel(x, y, Direction);
+}
+
+void TScreenWindow::FrontHover(int x, int y)
+{
+	Interaction().SetMouseOverText(nullptr); // it may show the old one
+	Tooltip = Screen == nullptr ? std::string() : ToClient(Screen->TooltipAt(x, y));
+	if (!Tooltip.empty()) Interaction().SetMouseOverText(Tooltip.c_str());
+}
+
+void TScreenWindow::FrontKey(int Key, bool IsRepeat)
+{
+	if (Page) Page->FrontKey(Key, IsRepeat);
+}
+
+void TScreenWindow::LeaveFront()
+{
+	if (Page) Page->StopMouse();
+}
+
+void TScreenWindow::EndFront()
+{
+	if (Screen != nullptr) (void)Screen->SetFront(0);
+}
+
+void TScreenWindow::DrawFront(int x, int y)
+{
+	ThrowKept();
+	if (!HasFront()) return;
+	Page->NoteMouse();
+	Screen->Draw(PagePainter(), x, y, {x, y, x + Width, y + Height});
+	ThrowKept();
 }
 
 // ---- The console's line ----

@@ -18,17 +18,33 @@ class TCreature;
 
 namespace patella {
 
-// The main window's only child in the game.
+// The main window's only child in the game. Out of it there is another one, for the dialogs (mods/ClientScreen.h).
 class TScreenWindow final : public TWindow, public ui::IParts {
 public:
 	using TToClient = std::string (*)(std::string_view Utf8);
-	TScreenWindow(TPageBody::TToUtf8 ItsToUtf8, TToClient ItsToClient) : ToUtf8(ItsToUtf8), ToClient(ItsToClient) {}
+	TScreenWindow(TPageBody::TToUtf8 ItsToUtf8, TToClient ItsToClient, bool IsOfGame) : ToUtf8(ItsToUtf8), ToClient(ItsToClient), IsInside(IsOfGame) {}
 	~TScreenWindow() override;
 
 	// None: nothing of the game is drawn, and the mouse finds nothing. The one before must still be there.
 	void SetScreen(ui::IScreen *Its);
 	// From now on it is drawn. Until then all is black.
 	void Show() { IsReady = true; }
+
+	// What the modules have in front of all else: a dialog, a menu. The client's modal window passes everything on to here
+	// (DialogModels.cpp).
+	[[nodiscard]] bool HasScreen() const { return Screen != nullptr; }
+	[[nodiscard]] bool HasFront() const { return Screen != nullptr && Screen->HasFront(); }
+	void FrontMouseMove(int x, int y);
+	void FrontButtonDown(int x, int y, int Flags);
+	bool FrontButtonUp(int x, int y, int Flags); // false: beside it
+	bool FrontClick(int x, int y);               // the same without a press before
+	bool FrontRightButtonUp(int x, int y, int Flags);
+	void FrontMouseWheel(int x, int y, int Direction);
+	void FrontHover(int x, int y);
+	void FrontKey(int Key, bool IsRepeat);
+	void LeaveFront();
+	void EndFront();              // the keys are the screen's again
+	void DrawFront(int x, int y); // out of the game, where nothing else of the page is shown
 
 	// Takes the part, which isn't shown before the page has a place for it. It isn't shown either where the page gives it less
 	// than the least size, or less than its GetMinimumHeight.
@@ -73,6 +89,7 @@ private:
 
 	TPageBody::TToUtf8 ToUtf8;
 	TToClient ToClient;
+	bool IsInside; // false: over the start window, and no child of the main window
 	ui::IScreen *Screen = nullptr;
 	std::optional<TPageBody> Page;                       // Screen's, for the mouse and the keyboard
 	std::vector<TPart> Parts;                            // each is a child

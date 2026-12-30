@@ -24,7 +24,7 @@
 #	Preferences.cpp, Status.cpp, Talk.cpp, Help.cpp, Script.cpp, sysinc.cpp, graphics.cpp, Client.cpp
 #	                      the preferences, the session and the messages, the consoles, the hints, the script and
 #	                      binary files, the error texts, the sprite and picture caches, the one TClient
-#	GUI.cpp, DialogWindow.cpp, DialogElements.cpp, Dialogs.cpp, ModFrames.cpp, ScreenWindow.cpp,
+#	GUI.cpp, DialogWindow.cpp, DialogElements.cpp, Dialogs.cpp, DialogModels.cpp, TextDialogModels.cpp, OptionDialogModels.cpp, GameDialogModels.cpp, ModFrames.cpp, ScreenWindow.cpp,
 #	ItemSlots.cpp, Minimap.cpp, NpcTradeWindow.cpp, ContextMenus.cpp, Chats.cpp, MapWindow.cpp, MainWindow.cpp, Control.cpp
 #	                      the GUI's logic, the windows and the dialogs, and the main loop's control
 #
@@ -76,6 +76,10 @@ list(APPEND patella_core_sources
 	src/DialogWindow.cpp
 	src/DialogElements.cpp
 	src/Dialogs.cpp
+	src/DialogModels.cpp
+	src/TextDialogModels.cpp
+	src/OptionDialogModels.cpp
+	src/GameDialogModels.cpp
 	src/ModFrames.cpp
 	src/ScreenWindow.cpp
 	src/ItemSlots.cpp

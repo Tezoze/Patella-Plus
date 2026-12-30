@@ -488,7 +488,8 @@ std::string ArgumentProblem(lua_State *L, int Index, const TArgument &Argument)
 		return WrongType(L, Index, Argument.Name, "a string or a number");
 	case TType::Boolean: return lua_isboolean(L, Index) ? std::string() : WrongType(L, Index, Argument.Name, "true or false");
 	case TType::Handler:
-	case TType::OpenHandler: return lua_isfunction(L, Index) ? std::string() : WrongType(L, Index, Argument.Name, "a function");
+	case TType::OpenHandler:
+	case TType::DialogHandler: return lua_isfunction(L, Index) ? std::string() : WrongType(L, Index, Argument.Name, "a function");
 	case TType::Position: return FieldsProblem(L, Index, Argument.Name, "a position", {"x", "y", "z"}, TType::Integer);
 	case TType::Creature: return FieldsProblem(L, Index, Argument.Name, "a creature", {"id"}, TType::Id);
 	case TType::Ware: return FieldsProblem(L, Index, Argument.Name, "a ware", {"id", "data"}, TType::Integer);
@@ -932,6 +933,57 @@ int UiCreate(TCallContext &Call)
 	return 1;
 }
 
+// ---- What the client asks ----
+
+TJson ValuesAt(const TCallContext &Call, int Argument)
+{
+	TJson Values;
+	if (!Call.Has(Argument)) return Values;
+	if (const std::string Problem = ValueAt(Call.L, Argument, Values); !Problem.empty()) Call.Fail("values " + Problem);
+	return Values;
+}
+
+int DialogsClaim(TCallContext &Call)
+{
+	THandler Handler(Call.L, 2);
+	const std::string Problem = Call.Context.ClaimDialog(Call.Text(1), Handler.Get());
+	if (!Problem.empty()) Call.Fail(Problem);
+	Handler.Take();
+	return 0;
+}
+
+bool IsDialogOpen(const TCallContext &Call) { return Call.Integer(1) != 0 && Call.Context.Game.DialogState().Number == Call.Integer(1); }
+
+int DialogsAnswer(TCallContext &Call)
+{
+	const TJson Values = ValuesAt(Call, 3);
+	if (IsDialogOpen(Call)) {
+		if (const std::string Problem = Call.Context.TakePress(); !Problem.empty()) Call.Fail(Problem);
+		const std::string Wrong = Call.Context.Game.AnswerDialog(Call.Integer(1), Call.Text(2), Values);
+		Call.Context.Refresh();
+		if (!Wrong.empty()) return lua_pushlstring(Call.L, Wrong.data(), Wrong.size()), 1;
+	}
+	lua_pushnil(Call.L);
+	return 1;
+}
+
+int DialogsNote(TCallContext &Call)
+{
+	const TJson Values = ValuesAt(Call, 2);
+	if (!IsDialogOpen(Call)) return 0;
+	Call.Context.KeepDialog(Call.Integer(1), Values);
+	Call.Context.Game.NoteDialog(Call.Integer(1), Values);
+	return 0;
+}
+
+int UiSetFront(TCallContext &Call)
+{
+	const ui::TNode Node = Call.Has(1) ? NodeAt(Call.L, 1) : 0;
+	if (Node != 0 && !Call.Context.IsAsked()) Call.Fail("only while the client asks something");
+	if (const std::string Problem = Call.Context.Screen()->SetFront(Node); !Problem.empty()) Call.Fail(Problem);
+	return 0;
+}
+
 // What client.* answers: nothing, or why not.
 int Checked(const TCallContext &Call, const std::string &Problem)
 {
@@ -1264,6 +1316,8 @@ std::vector<TApiEntry> MakeTable()
 		ForModules(MakeFunction("ui", "load", {{"file", Text}, {"options", Options, Optional, "parent data actions caller"}}, Element,
 			"Puts the elements of an RML file at the end of parent, or of the screen; gives the first. caller = true: the file is one of the module that called yours.", UiLoad)),
 		ForModules(MakeFunction("ui", "create", {{"tag", Text}, {"parent", Element, Optional}}, Element, "Makes one element at the end of parent, or of the screen.", UiCreate)),
+		ForModules(MakeFunction("ui", "setFront", {{"element", Element, Optional}}, Nothing,
+			"Only this element gets the mouse and the keys (its event key). Only while the client asks something; it ends with that, or with nil.", UiSetFront)),
 		ForModulesInGame(MakeFunction("ui", "menu", {{"entries", MenuEntries}}, Nothing,
 			"Opens a menu at the mouse, of { text, handler } and \"-\". Only in answer to a press, which it doesn't use up; the chosen handler answers a new one.", UiMenu, false, PressProblem)),
 		ForModulesInGame(MakeFunction("ui", "creatureMenu", {{"creature", Creature}}, Nothing,
@@ -1306,6 +1360,13 @@ std::vector<TApiEntry> MakeTable()
 		ForModules(MakeFunction("client", "setRoom", {{"pixels", Integer}}, Nothing, "The free height for one more window, its frame included. ui.window of mods asks for it.", ClientSetRoom, false, RoomProblem)),
 		ForModules(MakeFunction("client", "press", {{"name", Text}, {"button", Text, false, "up small large"}}, Nothing,
 			"Presses \"up\" of a bag, which uses up a press, or \"small\" or \"large\" of the inventory. While the modules start it does nothing.", ClientPress)),
+
+		ForModules(MakeFunction("dialogs", "claim", {{"kind", Text}, {"handler", DialogHandler}}, Nothing,
+			"Your module shows this kind of dialog. Calls handler when one opens and when its values change; with nil when it is gone.", DialogsClaim)),
+		ForModules(MakeFunction("dialogs", "answer", {{"number", Integer}, {"button", Text}, {"values", Any, Optional}}, Text,
+			"Answers the open dialog, which uses up a press. Gives what is wrong with the values, or nil. One that is gone does nothing.", DialogsAnswer, MayBeNil)),
+		ForModules(MakeFunction("dialogs", "note", {{"number", Integer}, {"values", Any}}, Nothing,
+			"Tells what the player has typed and chosen so far. When a module is saved, the dialog comes again with it as kept.", DialogsNote)),
 
 		ForModules(MakeFunction("modules", "require", {{"id", Text}}, Any, "What another module's main.luau returned; module.json must have its id in \"needs\".", ModulesRequire, MayBeNil)),
 		ForModules(MakeFunction("modules", "call", {{"handler", Any}, {"value", Any, Optional}}, Any,
@@ -1572,6 +1633,7 @@ std::string TypeText(TType Type, const char *Words)
 	case TType::TextOrInteger: return "string | number";
 	case TType::Boolean: return "boolean";
 	case TType::Handler: return "() -> ()";
+	case TType::DialogHandler: return "(dialog: { read number: number, read kind: string, read values: any, read kept: any }?) -> ()";
 	case TType::OpenHandler: return "(isOpen: boolean, place: Place?, name: string) -> ()";
 	case TType::Position: return "Position";
 	case TType::Creature: return "Creature";
@@ -1684,11 +1746,13 @@ std::vector<TFieldText> ElementFields()
 		{"parent", "(self: Element) -> Element?", "The element that it is directly in, or nil."},
 		{"remove", "(self: Element) -> ()", "Takes it off the screen, with all that is in it."},
 		{"on", "(self: Element, kind: string, handler: (event: { read x: number, read y: number, read shift: boolean, read alt: boolean, read control: boolean, read value: any, read text: string? }) -> ()) -> Connection",
-			"Calls handler when this happens to it: click, rightclick, bothclick, doubleclick, mousedown, mouseup, mouseover, mouseout, dragstart, drag, dragend, partpress, resize, move, change or key. bothclick is both buttons together, and no other click. Only of click, rightclick, doubleclick, mousedown and mouseup do shift, alt and control tell whether the key was held. Of partpress it hears when the client's part in it takes the left button: that is no press. key is for a text field with the attribute idle-keys, which has the keyboard while nothing else wants it: value is Return, Tab, Shift+Tab, Up or Down, and with Return, Up and Down text is what stood in it: Return empties it. Such a field has no change."},
+			"Calls handler when this happens to it: click, rightclick, bothclick, doubleclick, mousedown, mouseup, mouseover, mouseout, dragstart, drag, dragend, partpress, resize, move, change or key. bothclick is both buttons together, and no other click. Only of click, rightclick, doubleclick, mousedown and mouseup do shift, alt and control tell whether the key was held. Of partpress it hears when the client's part in it takes the left button: that is no press. key is for a text field with the attribute idle-keys, which has the keyboard while nothing else wants it: value is Return, Tab, Shift+Tab, Up or Down, and with Return, Up and Down text is what stood in it: Return empties it. Such a field has no change. key is also for the element of ui.setFront, and is a press there: value is Return, Escape, Up, Down, PageUp or PageDown, and where no text field in it has the keyboard, any other key's name or the letter."},
 		{"setClass", "(self: Element, name: string, on: boolean) -> ()", "Gives it a class of the style sheet, or takes it away."},
 		{"setStyle", "(self: Element, name: string, value: (string | number)?) -> ()", "Sets one property of its style; nil gives it back to the style sheet."},
-		{"setAttribute", "(self: Element, name: string, value: string | number) -> ()", "Sets one of its attributes."},
+		{"setAttribute", "(self: Element, name: string, value: (string | number)?) -> ()", "Sets one of its attributes, or takes it away with nil."},
 		{"toFront", "(self: Element) -> ()", "Puts it in front of the others in its parent."},
+		{"scrollTo", "(self: Element, y: number, height: number) -> ()", "Scrolls it, no farther than needed, until these pixels of what is in it are seen."},
+		{"focus", "(self: Element, isAll: boolean?) -> ()", "Gives a text field the keyboard, with the caret at the end, or all of it selected."},
 		{"box", "(self: Element) -> { read x: number, read y: number, read width: number, read height: number }?", "Its place on the screen at the last layout; nil while it isn't shown."},
 		{"textWidth", "(self: Element, text: string) -> number", "How wide the text is on one line in the element's font, in pixels; 0 before its first layout."},
 		{"isThere", "(self: Element) -> boolean", "Whether it is still on the screen."},

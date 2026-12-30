@@ -66,11 +66,12 @@ enum class TType {
 	Actions, // of a window: functions by name
 	Options, // Words are their names
 	Window,
-	Element,     // of the modules' screen
-	Part,        // what the client draws in it
-	Place,       // of a part; given, any of its fields may be missing
-	OpenHandler, // of client.claim
-	MenuEntries, // of ui.menu
+	Element,       // of the modules' screen
+	Part,          // what the client draws in it
+	Place,         // of a part; given, any of its fields may be missing
+	OpenHandler,   // of client.claim
+	DialogHandler, // of dialogs.claim
+	MenuEntries,   // of ui.menu
 	Nothing,
 };
 
@@ -193,6 +194,10 @@ public:
 	virtual bool IsInside() const { return true; }     // the game; a mod always is
 	virtual ui::IScreen *Screen() { return nullptr; }
 	virtual TSetParts *Parts() { return nullptr; }
+	// Of a kind of dialog; with a problem Handler is the caller's.
+	virtual std::string ClaimDialog(std::string_view /*Kind*/, int /*Handler*/) { return "there are no dialogs"; }
+	virtual bool IsAsked() { return false; }                             // the module that shows it has been told of a dialog that is open
+	virtual void KeepDialog(int /*Number*/, const TJson & /*Values*/) {} // for a new set, while it is open
 	// With a number the references are the host's.
 	virtual std::expected<ui::TNode, std::string> LoadFile(TLoadWish) { return std::unexpected(std::string()); }
 	virtual std::string RemoveNode(ui::TNode) { return {}; }

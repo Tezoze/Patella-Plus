@@ -854,7 +854,7 @@ int TRmlPage::ContentHeight()
 Rml::Element *TRmlPage::TextField() const
 {
 	Rml::Element *Its = Context != nullptr ? Context->GetFocusElement() : nullptr;
-	if (Its == nullptr || Its->HasAttribute("disabled")) return nullptr;
+	if (Its == nullptr || Its->HasAttribute("disabled") || !IsInFront(Its)) return nullptr;
 	if (Its->GetTagName() == "textarea") return Its;
 	return Its->GetTagName() == "input" && Its->IsClassSet("text") ? Its : nullptr;
 }
@@ -862,12 +862,19 @@ Rml::Element *TRmlPage::TextField() const
 bool TRmlPage::MouseMove(int x, int y)
 {
 	bool Takes = false;
-	Do([&] { Takes = !Context->ProcessMouseMove(x, y, 0); });
+	const bool IsNowhere = IsBeside(x, y);
+	Do([&] {
+		if (IsNowhere)
+			(void)Context->ProcessMouseLeave();
+		else
+			Takes = !Context->ProcessMouseMove(x, y, 0);
+	});
 	return Takes;
 }
 
 bool TRmlPage::LeftButtonUp(int x, int y, TModifiers Held)
 {
+	if (IsBeside(x, y)) return MouseMove(x, y);
 	bool Takes = false;
 	Do([&] {
 		Takes = !Context->ProcessMouseMove(x, y, KeysOf(Held));
@@ -889,6 +896,7 @@ void TRmlPage::SendClick(const char *Kind, int x, int y, int Button, TModifiers 
 
 bool TRmlPage::RightButtonUp(int x, int y, TModifiers Held)
 {
+	if (IsBeside(x, y)) return MouseMove(x, y);
 	bool Takes = false;
 	Do([&] {
 		Takes = !Context->ProcessMouseMove(x, y, KeysOf(Held));
@@ -899,6 +907,7 @@ bool TRmlPage::RightButtonUp(int x, int y, TModifiers Held)
 
 void TRmlPage::BothButtonsUp(int x, int y)
 {
+	if (IsBeside(x, y)) return (void)MouseMove(x, y);
 	Do([&] {
 		if (IsHeld) EndMouse();
 		(void)Context->ProcessMouseMove(x, y, 0);
@@ -906,8 +915,20 @@ void TRmlPage::BothButtonsUp(int x, int y)
 	});
 }
 
+bool TRmlPage::Click(int x, int y)
+{
+	if (IsBeside(x, y)) return MouseMove(x, y);
+	bool Takes = false;
+	Do([&] {
+		Takes = !Context->ProcessMouseMove(x, y, 0);
+		SendClick("click", x, y, 0, {});
+	});
+	return Takes;
+}
+
 bool TRmlPage::MouseWheel(int x, int y, int Direction)
 {
+	if (IsBeside(x, y)) return MouseMove(x, y);
 	bool Takes = false;
 	Do([&] {
 		Takes = !Context->ProcessMouseMove(x, y, 0);
@@ -941,15 +962,24 @@ void TRmlPage::MouseLeave()
 }
 
 // Not with Do: it only looks, in every picture, and the picture stays as it is.
-Rml::Element *TRmlPage::ElementAt(int x, int y)
+Rml::Element *TRmlPage::ElementAt(int x, int y, bool IsAlsoBehind)
 {
 	if (Context == nullptr || !Problem.empty()) return nullptr;
 	try {
-		return Context->GetElementAtPoint({static_cast<float>(x), static_cast<float>(y)});
+		Rml::Element *const Its = Context->GetElementAtPoint({static_cast<float>(x), static_cast<float>(y)});
+		return IsAlsoBehind || IsInFront(Its) ? Its : nullptr;
 	} catch (const std::exception &Error) {
 		Break(Error);
 		return nullptr;
 	}
+}
+
+bool TRmlPage::IsInFront(const Rml::Element *Its) const
+{
+	const Rml::Element *const First = Front.get();
+	if (First == nullptr) return true;
+	while (Its != nullptr && Its != First) Its = Its->GetParentNode();
+	return Its != nullptr;
 }
 
 Rml::Element *TRmlPage::BelowGrip(Rml::Element *Its, int x, int y) const
@@ -980,7 +1010,7 @@ std::string TRmlPage::TooltipAt(int x, int y)
 void TRmlPage::Text(std::string_view Utf8)
 {
 	Do([&] {
-		if (TextField() != nullptr) (void)Context->ProcessTextInput(CutText(std::string(Utf8)));
+		if (const Rml::Element *const Field = TextField(); Field != nullptr && !Field->HasAttribute("readonly")) (void)Context->ProcessTextInput(CutText(std::string(Utf8)));
 	});
 }
 
@@ -993,6 +1023,7 @@ void TRmlPage::LeaveText()
 
 bool TRmlPage::LeftButtonDown(int x, int y, TModifiers Held)
 {
+	if (IsBeside(x, y)) return MouseMove(x, y);
 	bool Takes = false;
 	Do([&] {
 		(void)Context->ProcessMouseMove(x, y, KeysOf(Held));
@@ -1001,6 +1032,7 @@ bool TRmlPage::LeftButtonDown(int x, int y, TModifiers Held)
 		Takes = !Context->ProcessMouseButtonDown(0, KeysOf(Held));
 		IsHeld = true;
 		if (Field == nullptr || TextField() != nullptr) return;
+		if (Front) return (void)Field->Focus();
 		// A button doesn't end the typing.
 		for (Rml::Element *Its = Context->GetHoverElement(); Its != nullptr; Its = Its->GetParentNode()) {
 			if (Its->GetTagName() != "button" && Its->GetTagName() != "input") continue;
@@ -1021,11 +1053,13 @@ void TRmlPage::KeyPress(TPageKey Key, bool Shift, bool Control)
 	Do([&] {
 		Rml::Element *const Field = TextField();
 		if (Field == nullptr) return;
+		if (Field->HasAttribute("readonly") && (Key == TPageKey::Return || Key == TPageKey::HeldReturn || Key == TPageKey::Backspace || Key == TPageKey::Delete || Key == TPageKey::V || Key == TPageKey::X)) return;
 		if (Field->GetTagName() == "input") {
 			if (Key == TPageKey::HeldReturn) return;
 			if (Key == TPageKey::Return) Press = TPress::Fresh;
 		}
 		(void)Context->ProcessKeyDown(Keys[Index], With);
+		if (Keys[Index] == KI_RETURN && Field->GetTagName() == "textarea") (void)Context->ProcessTextInput('\n'); // it takes it for a letter
 		if (Key != TPageKey::Tab) return;
 		// From one text field to the next: the rest of the page has no keys.
 		for (int Tries = 0; Tries < 200 && TextField() == nullptr; ++Tries) (void)Context->ProcessKeyDown(KI_TAB, With);

@@ -818,6 +818,13 @@ public:
 
 	ui::IScreen *Screen() override { return Set == nullptr ? nullptr : Set->Screen.get(); }
 	TSetParts *Parts() override { return Set == nullptr ? nullptr : &Set->Parts; }
+	std::string ClaimDialog(std::string_view Kind, int Handler) override { return Set->Dialogs.Claim(*this, Kind, Handler); }
+	bool IsAsked() override { return Set != nullptr && Set->Dialogs.Told.Number != 0; }
+	void KeepDialog(int Number, const TJson &Values) override
+	{
+		Host.KeptOf.Number = Number;
+		Host.KeptValues = Values;
+	}
 
 	std::expected<ui::TNode, std::string> LoadFile(TLoadWish Wish) override
 	{
@@ -1628,7 +1635,7 @@ void THost::DescribeModules(std::vector<TModInfo> &Out) const
 		Info.CanTurnOn = !Its.IsAbsent && (Its.IsOwn || Its.Package.Problem.empty()); // the client's copy can always run
 		Info.IsModule = true;
 		Info.CanRestore = Its.CanRestore;
-		Info.IsNeeded = Info.Id == std::format("@{}", StyleModule) || Info.Id == std::format("@{}", ScreenModule); // one that takes their place can go: they are back then
+		Info.IsNeeded = Info.Id == std::format("@{}", StyleModule) || IsAlwaysNeeded(std::string_view(Info.Id).substr(1)); // one that takes their place can go: they are back then
 		Info.Remark = Its.Remark;
 		if (const TMod *Running = Find(Info.Id); Running != nullptr) {
 			Info.HasClosedWindows = std::ranges::any_of(Running->Windows, &TMod::CanShow);
@@ -1825,6 +1832,8 @@ void THost::Pass()
 	const std::size_t Others = Mods.size() - Modules;
 	for (std::size_t Index = 0; Index < Others; ++Index) Visit(*Mods[Modules + (First + Index) % Others]);
 	if (AllLeft <= 0) FirstMod = First + 1;
+	if (Abandoned) return;
+	TellDialog();
 	if (Abandoned) return;
 	SettleNow();
 	if (Abandoned) return;
@@ -2772,6 +2781,7 @@ std::optional<TModuleFault> THost::TryModules(const TModulePlan &Plan)
 		const auto Other = Plan.Replaced.find(ScreenModule);
 		Owner = Other == Plan.Replaced.end() ? std::string(ScreenModule) : Other->second;
 		if (Plan.Find(Owner) != nullptr && !NewSet->Screen->HasMap()) return Failure("the screen has no <map/>");
+		if (const std::string Kind = UnclaimedDialog(Plan, Owner); !Kind.empty()) return Failure(std::format("shows no dialog \"{}\"", Kind));
 		return std::nullopt;
 	} catch (const std::bad_alloc &) {
 		TModuleFault Its;
@@ -3066,6 +3076,74 @@ void THost::UpdateScreen()
 		Print(Its == nullptr ? "modules" : Its->ModName, Message, true);
 	}
 	if (!Problem.empty() && !Fault) Fault = TModuleFault{{}, {}, std::move(Problem), {}, false};
+}
+
+// ---- What the client asks ----
+
+THost::TPush THost::PushOfDialog(const TDialogView &View) const
+{
+	std::map<std::string, TJson> Its{{"number", {static_cast<double>(View.State.Number)}}, {"kind", {View.Kind}}, {"values", View.Values}};
+	if (KeptOf.Number == View.State.Number) Its.insert_or_assign("kept", KeptValues);
+	return [Value = std::make_shared<const TJson>(TJson{std::move(Its)})](lua_State *L) { return PushValue(L, *Value), 1; };
+}
+
+// Its Owner is the module that has to.
+std::string THost::UnclaimedDialog(const TModulePlan &Plan, std::string &Owner) const
+{
+	for (const TDialogKind &Kind : DialogKinds) {
+		if (NewSet->Dialogs.Find(Kind.Name) != nullptr) continue;
+		const auto Other = Plan.Replaced.find(Kind.Module);
+		Owner = Other == Plan.Replaced.end() ? std::string(Kind.Module) : Other->second;
+		if (Plan.Find(Owner) != nullptr) return std::string(Kind.Name);
+	}
+	return {};
+}
+
+// No question stays without a window: a module that fails to show one is at fault at once, and the next set hears of it again.
+void THost::TellDialog()
+{
+	const std::shared_ptr<TModuleSet> Its = Set;
+	if (Its == nullptr || Fault) return;
+	struct TScope { // the player waits for it, whatever else goes on
+		explicit TScope(double &InLeft) : Left(InLeft), Before(std::exchange(InLeft, NoLimit)) {}
+		~TScope() { Left = Before; }
+		TScope(const TScope &) = delete;
+		TScope &operator=(const TScope &) = delete;
+		double &Left;
+		const double Before;
+	};
+	const TScope Scope(AllLeft);
+	TSetDialogs &Dialogs = Its->Dialogs;
+	const TDialogState Now = Game.DialogState();
+	if (Now.Number != KeptOf.Number) {
+		KeptOf = {};
+		KeptValues = {};
+	}
+	if (Dialogs.Told.Number != 0 && Dialogs.Told.Number != Now.Number) {
+		const TSetDialogs::TClaim *const Claim = Dialogs.Find(Dialogs.Kind);
+		Dialogs.Told = {};
+		(void)Its->Screen->SetFront(0);
+		if (Claim != nullptr && !static_cast<const TMod *>(Claim->Owner)->IsStopped) Call(static_cast<TMod &>(*Claim->Owner), Claim->Handler, [](lua_State *L) { return lua_pushnil(L), 1; }, false);
+		if (Abandoned || Set != Its) return;
+	}
+	if (Now.Number == 0 || Dialogs.Told == Now) return;
+	const std::optional<TDialogView> View = Game.Dialog();
+	const TSetDialogs::TClaim *const Claim = View ? Dialogs.Find(View->Kind) : nullptr;
+	if (Claim == nullptr) return;
+	TMod &Mod = static_cast<TMod &>(*Claim->Owner);
+	if (!MayCall(Mod)) return;
+	const bool IsNew = Dialogs.Told.Number != Now.Number;
+	Dialogs.Told = Now;
+	Dialogs.Kind = View->Kind;
+	const std::string Id = Mod.PlainId();
+	const bool HasFailed = Call(Mod, Claim->Handler, PushOfDialog(*View), false);
+	if (HasFailed && IsNew) { // it may be what was kept: the next module begins with the client's own values
+		KeptOf = {};
+		KeptValues = {};
+	}
+	if (!IsNew || Abandoned || Set != Its || Fault) return;
+	const TDialogKind *const Kind = std::ranges::find(DialogKinds, View->Kind, &TDialogKind::Name);
+	if (HasFailed || (Kind->IsInFront && !Its->Screen->HasFront())) Fault = FaultOf(Id, std::format("doesn't show the dialog \"{}\"", View->Kind));
 }
 
 // ---- The parts ----

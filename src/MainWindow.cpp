@@ -105,6 +105,7 @@ TMainWindow::~TMainWindow()
 void TMainWindow::OnClose()
 {
 	try {
+		patella::EndOutside(); // Patella-Plus
 		if (FirstChild != nullptr && InGame) {
 			patella::StoreOpenParts();
 			patella::EndParts();
@@ -152,6 +153,7 @@ void TMainWindow::Draw(int Surface, int x, int y)
 	if (!InGame) {
 		try {
 			TWindow::Draw(Surface, x, y);
+			patella::DrawOutside(); // Patella-Plus
 		} catch (...) {
 			throw TProgramError{PROGRAM_ERROR::SURFACE};
 		}
@@ -475,6 +477,7 @@ void TMainWindow::ChangeMode(bool InGame)
 		patella::EndParts();
 		EndChats();
 	}
+	patella::EndOutside(); // Patella-Plus
 	while (FirstChild != nullptr)
 		DeleteChild(FirstChild);
 	MapFrame = nullptr;
@@ -528,6 +531,7 @@ void TMainWindow::ChangeMode(bool InGame)
 	} else {
 		StartWindow = new TStartWindow;
 		InsertChild(StartWindow);
+		patella::BeginOutside(); // Patella-Plus
 		for (const TFallbackKey &Its : FallbackKeys)
 			GUI().RemoveHotkey(Its.Key);
 	}

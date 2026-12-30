@@ -48,6 +48,11 @@ public:
 	void LeaveText() { Page.LeaveText(); }
 	bool KeyPress(int Key, bool IsRepeat); // while it has the text focus; false: the key is the client's
 
+	// What is in front of all else (ui::IScreen::SetFront) has all presses and keys, without the text focus above.
+	void PressFront(int x, int y, int Flags);
+	bool ClickFront(int x, int y) { return Page.Click(x, y); } // false: beside it
+	void FrontKey(int Key, bool IsRepeat);
+
 private:
 	ui::IPage &Page;
 	TToUtf8 ToUtf8;
@@ -171,8 +176,8 @@ struct TModMenuEnd {
 	int Choice; // the entry's place, from 0; -1: none
 };
 void AskForModMenu(int Menu, std::vector<std::string> Entries);
-[[nodiscard]] TWindow *CreateModMenu(int Menu, int x, int y, int ParentWidth, int ParentHeight); // for Control.cpp; nullptr: it was closed meanwhile
-[[nodiscard]] bool HasModMenu();                                                                 // asked for or open
+[[nodiscard]] TWindow *CreateModMenu(int Menu); // for Control.cpp; nullptr: it was closed meanwhile
+[[nodiscard]] bool HasModMenu();                // asked for or open
 [[nodiscard]] std::optional<TModMenuEnd> TakeModMenuEnd();
 void CloseModMenu(int Menu); // asked for or open; it has no end then
 

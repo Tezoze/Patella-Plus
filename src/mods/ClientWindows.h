@@ -26,4 +26,7 @@ public:
 // Data is the folder mod-data: each mod's windows.json. Game is for lines in the Mods tab.
 std::unique_ptr<IClientWindows> MakeClientWindows(IModGame &Game, std::filesystem::path Data);
 
+// What the pages call this picture of the client's; nothing if they have no name for it.
+[[nodiscard]] std::string_view SkinName(int Skin);
+
 } // namespace patella::mods

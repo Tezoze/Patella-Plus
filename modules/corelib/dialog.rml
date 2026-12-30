@@ -1,0 +1,14 @@
+<rml>
+<head>
+	<title>Dialog</title>
+</head>
+<body>
+	<!-- The frame of every dialog. Its styles are at the end of style.rcss; dialog.luau adds the buttons and gives it its place. -->
+	<div class="corelib-dialog">
+		<div class="content" id="content"/>
+		<div class="title" id="title"/>
+		<div class="grip" id="grip"/>
+		<div class="line"/>
+	</div>
+</body>
+</rml>

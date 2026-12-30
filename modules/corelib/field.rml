@@ -1,0 +1,8 @@
+<rml>
+<head>
+	<title>Field</title>
+</head>
+<body>
+	<input type="text" class="corelib-field"/>
+</body>
+</rml>

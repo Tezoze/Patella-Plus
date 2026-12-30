@@ -139,6 +139,23 @@ std::vector<TStamp> WithoutEmpty(std::vector<TStamp> Files, const std::vector<TS
 
 } // namespace
 
+bool IsAlwaysNeeded(std::string_view Id) { return Id == ScreenModule || std::ranges::contains(DialogKinds, Id, &TDialogKind::Module); }
+
+std::string TSetDialogs::Claim(TModContext &Owner, std::string_view Its, int Handler)
+{
+	if (!std::ranges::contains(DialogKinds, Its, &TDialogKind::Name)) return std::format("the client has no dialog \"{}\"", Its.substr(0, 60));
+	if (Changes >= 500) return "too many claims"; // their handlers stay as long as the set
+	++Changes;
+	Claims.insert_or_assign(std::string(Its), TClaim{&Owner, Handler});
+	return {};
+}
+
+const TSetDialogs::TClaim *TSetDialogs::Find(std::string_view Its) const
+{
+	const auto Found = Claims.find(Its);
+	return Found == Claims.end() ? nullptr : &Found->second;
+}
+
 std::expected<std::vector<std::string>, std::string> LoadOrder(std::span<const TPackage> Packages)
 {
 	TOrder Order(Packages);
@@ -431,11 +448,14 @@ TModulePlan TModuleShelf::Plan() const
 	}
 	for (const auto &[Id, By] : Result.Replaced) Found.erase(Id);
 
-	// What others need is there, also where the player doesn't want it, and so is the screen: without it there is no map.
-	if (HasOwn(ScreenModule) && !Result.Replaced.contains(ScreenModule) && !Found.contains(std::string(ScreenModule))) {
-		Found.emplace(ScreenModule, MakeModule(std::string(ScreenModule), false, false));
-		Result.Notes.insert_or_assign(std::string(ScreenModule), TModuleNote{"the client's own runs: the game needs it"});
-	}
+	// What others need is there, also where the player doesn't want it, and so are the screen, without which there is no map, and what answers the client.
+	const auto Keep = [&](std::string_view Id) {
+		if (!HasOwn(Id) || Result.Replaced.contains(Id) || Found.contains(std::string(Id))) return;
+		Found.emplace(Id, MakeModule(std::string(Id), false, false));
+		Result.Notes.insert_or_assign(std::string(Id), TModuleNote{"the client's own runs: the game needs it"});
+	};
+	Keep(ScreenModule);
+	for (const TDialogKind &Kind : DialogKinds) Keep(Kind.Module);
 	for (bool IsDone = false; !std::exchange(IsDone, true);) {
 		std::vector<std::string> Missing;
 		for (const auto &[Id, Module] : Found)
@@ -557,7 +577,7 @@ bool TModuleShelf::LeaveOut(const std::string &Id, const std::string &Text, std:
 			return (Other == Accepted.Replaced.end() ? Need : Other->second) == Id;
 		});
 	};
-	if (Id == ScreenModule || std::ranges::any_of(Accepted.Modules, Needs)) return false;
+	if (IsAlwaysNeeded(Id) || std::ranges::any_of(Accepted.Modules, Needs)) return false;
 	std::string Note = "switched off: " + Within(Id, Text);
 	Lines.push_back({Id, Note, {}});
 	Refused.insert_or_assign(Id, TRefusal{true, std::move(Note), FilesIn(Seen, Id)});

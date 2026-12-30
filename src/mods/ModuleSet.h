@@ -32,6 +32,9 @@ namespace patella::mods {
 // Makes the screen: it, or the module in its place, always runs.
 inline constexpr std::string_view ScreenModule = "game_interface";
 
+// Whether it, or the module in its place, always runs: the screen, and those that show what the client asks.
+[[nodiscard]] bool IsAlwaysNeeded(std::string_view Id);
+
 // What the client gives for its modules, and a test instead of it. Without MakeScreen there are no modules.
 struct TModuleParts {
 	std::span<const TOwnFile> Own; // OwnFiles(); outlives the host
@@ -203,6 +206,25 @@ private:
 	bool IsRunning = false;
 };
 
+// What one set of modules shows of what the client asks (ModGame.h).
+class TSetDialogs {
+public:
+	struct TClaim {
+		TModContext *Owner;
+		int Handler; // a reference
+	};
+	// The last claim of a kind counts. With a problem Handler is the caller's.
+	[[nodiscard]] std::string Claim(TModContext &Owner, std::string_view Kind, int Handler);
+	[[nodiscard]] const TClaim *Find(std::string_view Kind) const;
+
+	TDialogState Told; // Number 0: nothing that is open
+	std::string Kind;  // of Told
+
+private:
+	std::map<std::string, TClaim, std::less<>> Claims;
+	int Changes = 0;
+};
+
 // One set of modules: a machine and a screen, and what is common to those in them. Each module's own things are the host's.
 class TModuleSet {
 public:
@@ -232,6 +254,7 @@ public:
 	std::map<std::string, std::string, std::less<>> Replaced;
 	std::unique_ptr<ui::IScreen> Screen;
 	TSetParts Parts;
+	TSetDialogs Dialogs;
 	bool IsStarting = true; // nothing of it may be seen outside
 	bool IsInside = false;  // the game: its onEnter handlers were or are being called
 	bool IsLeaving = false;

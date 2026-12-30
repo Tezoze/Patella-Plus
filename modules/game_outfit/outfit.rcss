@@ -1,0 +1,12 @@
+/* The styles of all modules are of one screen: each rule here begins with .game-outfit. */
+.game-outfit { position: absolute; left: 0; top: 0; decorator: skin(check-frame); }
+.game-outfit > .inside { position: absolute; left: 1px; top: 1px; right: 1px; bottom: 1px; overflow: hidden; }
+.game-outfit > .inside > outfit { position: absolute; }
+.game-outfit-name { box-sizing: border-box; padding-top: 4px; text-align: center; white-space: nowrap; overflow: hidden; decorator: skin(check-frame); }
+.corelib-dialog .corelib-button.game-outfit-color { width: 12px; height: 12px; decorator: skin(color-button); }
+.corelib-dialog .corelib-button.game-outfit-color.pressed, .corelib-dialog .corelib-button.game-outfit-color:active:hover { decorator: skin(color-button-down); }
+.corelib-dialog .corelib-button.game-outfit-previous, .corelib-dialog .corelib-button.game-outfit-next { width: 20px; height: 20px; }
+.corelib-dialog .corelib-button.game-outfit-previous { decorator: skin(outfit-previous); }
+.corelib-dialog .corelib-button.game-outfit-previous:active:hover { decorator: skin(outfit-previous-down); }
+.corelib-dialog .corelib-button.game-outfit-next { decorator: skin(outfit-next); }
+.corelib-dialog .corelib-button.game-outfit-next:active:hover { decorator: skin(outfit-next-down); }

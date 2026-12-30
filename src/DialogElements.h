@@ -194,6 +194,9 @@ public:
 	int Skin;
 };
 
+// Patella-Plus: where the picture of 8.60's tutorial hints has this image.
+TRect TutorialHintImage(int Image);
+
 // Patella-Plus: 8.60's tutorial hint image, a part of Tibia.pic's picture 2 (Tibia.exe 8.60 FUN_0046bb10, the
 // <tutorialhintimage=n> of a formatted text, n from 0 to TUTORIALHINTIMAGES - 1).
 inline constexpr int TUTORIALHINTIMAGES = 13;

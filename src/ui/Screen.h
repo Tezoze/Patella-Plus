@@ -75,8 +75,10 @@ public:
 	virtual std::string SetClass(TNode Node, std::string_view Class, bool On) = 0;
 	virtual std::string SetStyle(TNode Node, std::string_view Name, std::string_view Value) = 0; // empty: taken away
 	virtual std::string SetAttribute(TNode Node, std::string_view Name, std::string_view Value) = 0;
+	virtual std::string RemoveAttribute(TNode Node, std::string_view Name) = 0;
 	virtual std::string Listen(TNode Node, std::string_view Kind) = 0;
 	virtual std::string ToFront(TNode Node) = 0;                             // by z-index; it stays where it is in the tree
+	virtual std::string ScrollTo(TNode Node, int y, int Height) = 0;         // no farther than needed to see so much of what is in it
 	[[nodiscard]] virtual TNode Find(TNode Inside, std::string_view Id) = 0; // Inside 0: anywhere
 	[[nodiscard]] virtual TNode Parent(TNode Node) = 0;                      // 0: the screen itself
 	[[nodiscard]] virtual bool IsThere(TNode Node) = 0;
@@ -111,6 +113,15 @@ public:
 	[[nodiscard]] virtual std::string IdleText() = 0;
 	virtual bool SetIdleText(std::string_view Text) = 0;                     // the caret goes to its end. False: there is no such field
 	[[nodiscard]] virtual std::optional<bool> IdleFieldAt(int x, int y) = 0; // it is there, and whether something in it is selected
+
+	// Only this element and what is in it has the mouse and the keys, until it is gone or this is 0. A button that is held ends without
+	// a click, and nothing outside of it is found at a place (but a help area is). It gets the event "key", always a press, with Return, Escape, Up,
+	// Down, PageUp or PageDown as the value, and where no field in it has the keyboard, with the other keys' names, Tab and each
+	// letter, too; in a <textarea> all but Escape are the field's. Else Tab goes to the next field in it. A click in it leaves the
+	// keyboard to the field that has it.
+	virtual std::string SetFront(TNode Node) = 0;
+	[[nodiscard]] virtual bool HasFront() = 0;
+	virtual std::string Focus(TNode Node, bool IsAll) = 0; // a text field gets the keyboard; all of it selected, or the caret at its end
 
 	// What the client tells all styles: a class of the body, such as "client-dragging".
 	virtual void SetState(std::string_view Class, bool On) = 0;

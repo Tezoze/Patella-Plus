@@ -1,0 +1,11 @@
+/* The styles of all modules are of one screen: each rule here begins with .client-. */
+.client-option-name { overflow: hidden; clip: always; white-space: nowrap; text-overflow: "..."; }
+.client-hotkey-object { position: absolute; left: 0; top: 226px; width: 53px; height: 53px; decorator: skin(check-frame); }
+.client-hotkey-object > item { position: absolute; left: 10px; top: 10px; width: 32px; height: 32px; }
+.client-hotkey, .corelib-list > .rows > .bar.client-hotkey { color: #b0b0b0; }
+.client-hotkey-sent, .corelib-list > .rows > .bar.client-hotkey-sent { color: #ffffff; }
+/* An object: only used, on the target, on the player, and where the player clicks. */
+.client-hotkey-use, .corelib-list > .rows > .bar.client-hotkey-use { color: #b0b0ff; }
+.client-hotkey-target, .corelib-list > .rows > .bar.client-hotkey-target { color: #ffb0b0; }
+.client-hotkey-yourself, .corelib-list > .rows > .bar.client-hotkey-yourself { color: #b0ffb0; }
+.client-hotkey-crosshairs, .corelib-list > .rows > .bar.client-hotkey-crosshairs { color: #c87d7d; }

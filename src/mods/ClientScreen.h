@@ -27,6 +27,12 @@ void StoreOpenParts();                           // in Patella.ini, for the next
 void EndParts();                                 // before the screen's window goes; the modules hear that all are closed
 void NoteMainSize(int Width, int Height);
 
+// Out of the game the same page is over the start window, but only what a module has in front is seen of it: the dialogs.
+void BeginOutside();
+void EndOutside();
+void DrawOutside();
+[[nodiscard]] TScreenWindow *DialogPage(); // that of now, or nullptr
+
 // ---- The parts ----
 
 void OpenPart(int Identifier);                                   // a module makes it, now or once it claims it; again: it has other contents

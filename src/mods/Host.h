@@ -231,6 +231,9 @@ private:
 	[[nodiscard]] static TPush PushOf(const TScreenEvent &Its);
 	[[nodiscard]] static TPush PushOfClaim(bool IsOpen, const std::optional<TPartPlace> &Place, const std::string &Name);
 	void UpdateScreen();
+	void TellDialog();
+	[[nodiscard]] TPush PushOfDialog(const TDialogView &View) const;
+	[[nodiscard]] std::string UnclaimedDialog(const TModulePlan &Plan, std::string &Owner) const;
 
 	void SettleNow();
 	[[nodiscard]] bool SettleWithin();
@@ -336,6 +339,8 @@ private:
 	bool IsClosed = false;
 	std::deque<TScreenEvent> ScreenEvents;
 	std::shared_ptr<TPressState> LastClick;
+	TDialogState KeptOf; // what the player has typed in the dialog of this number
+	TJson KeptValues;
 	TPartsBook Book;        // what is open in the client
 	int LastWindow = 0;     // TPartsBook::WindowNumber, the last time that somebody asked,
 	double WindowSince = 0; // and when it became that

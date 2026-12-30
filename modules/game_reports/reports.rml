@@ -1,0 +1,10 @@
+<rml>
+<head>
+	<title>Reports</title>
+	<link type="text/rcss" href="reports.rcss"/>
+</head>
+<body>
+	<!-- Only for its styles: main.luau makes what is in the dialogs. -->
+	<div/>
+</body>
+</rml>

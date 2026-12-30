@@ -175,7 +175,8 @@ const Rml::FontMetrics &TFonts::GetFontMetrics(Rml::FontFaceHandle Handle)
 int TFonts::GetStringWidth(Rml::FontFaceHandle Handle, Rml::StringView Text, const Rml::TextShapingContext &Shaping, Rml::Character Before)
 {
 	const TFace &Its = Face(Handle);
-	const std::string_view Letters(Text.begin(), Text.size());
+	std::string_view Letters(Text.begin(), Text.size());
+	if (Letters.size() > 1 && Letters.ends_with('\n')) Letters.remove_suffix(1); // the end of a line is no letter, or its box would be wider; an empty line without a width would have no height
 	const float Extra = std::round(Shaping.letter_spacing);
 	// RmlUi adds the widths of the words of a line: the space before the first letter belongs to it, but not at the beginning.
 	const float From = Before != Rml::Character::Null && !Letters.empty() ? static_cast<float>(Its.Letters.Spacing) + Extra : 0;

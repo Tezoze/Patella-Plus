@@ -1,12 +1,17 @@
 --!strict
--- What modules.require("corelib") gives: the windows of the client, the columns they stand in, and the edges that the mouse moves.
+-- What modules.require("corelib") gives: the windows and dialogs of the client, the columns the windows stand in, and the edges that the mouse moves.
 -- style.rcss is the look of all this, and of every page that a module or a mod shows.
 
 local arrange = require("column")
 local layout = require("layout")
 local newWindow = require("window")
 
+local dialog = require("dialog")
+local form = require("form")
+
 export type Window = newWindow.Window
+export type Dialog = dialog.Dialog
+export type Form = form.Form
 
 -- "Floating Windows" of the player's options is for these, too.
 local alone: { [any]: boolean } = {}
@@ -74,4 +79,11 @@ return {
 
 	-- See shortened.luau.
 	shortened = require("shortened"),
+
+	-- See dialog.luau and form.luau: the window for a question of the client, and what stands in it.
+	dialog = dialog,
+	form = form,
+
+	-- See asks.luau: for the module that shows some kinds of them.
+	asks = require("asks"),
 }

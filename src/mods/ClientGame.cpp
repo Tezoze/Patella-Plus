@@ -11,6 +11,7 @@
 #include "Communication.h"
 #include "ContextMenus.h"
 #include "Creatures.h"
+#include "DialogModels.h"
 #include "GUI.h"
 #include "Inventory.h"
 #include "MainWindow.h"
@@ -971,6 +972,10 @@ public:
 		if (const std::optional<std::size_t> Its = WordIndex(VolumeWords, Volume); All != nullptr && Its) All->SetVolume(TALK_SAY + static_cast<int>(*Its));
 	}
 
+	TDialogState DialogState() override { return DialogStateNow(); }
+	std::optional<TDialogView> Dialog() override { return DialogNow(); }
+	std::string AnswerDialog(int Number, std::string_view Answer, const TJson &Values) override { return patella::AnswerDialog(Number, Answer, Values); }
+	void NoteDialog(int Number, const TJson &Values) override { patella::NoteDialog(Number, Values); }
 	bool BlinkState() override { return ::Interaction().GetBlinkState(); }
 
 	std::optional<std::string> CaughtException() override

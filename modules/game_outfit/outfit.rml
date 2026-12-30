@@ -1,0 +1,14 @@
+<rml>
+<head>
+	<title>Outfit</title>
+	<link type="text/rcss" href="outfit.rcss"/>
+</head>
+<body>
+	<!-- The picture in its frame. main.luau makes the rest of the dialog. -->
+	<div class="game-outfit">
+		<div class="inside">
+			<outfit id="outfit"/>
+		</div>
+	</div>
+</body>
+</rml>

@@ -55,6 +55,9 @@ void RegisterUi(lua_State *L);
 void PushValue(lua_State *L, const ui::TValue &Value);
 int PushArguments(lua_State *L, const ui::TPageAction &Action); // the number of them
 
+// The value at Index in Out, or what is wrong with it: "holds a function".
+[[nodiscard]] std::string ValueAt(lua_State *L, int Index, ui::TValue &Out);
+
 // What is wrong with the argument at Index, or an empty text. Words: the options that there are.
 [[nodiscard]] std::string DataProblem(lua_State *L, int Index, std::string_view Name);
 [[nodiscard]] std::shared_ptr<ui::TPageData> SharedData(lua_State *L, int Index); // null: there is no data

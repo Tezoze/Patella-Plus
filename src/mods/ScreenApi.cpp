@@ -113,13 +113,34 @@ int SetStyle(const TElementCall &Call)
 int SetAttribute(const TElementCall &Call)
 {
 	const std::string Name = Call.Text(2, "name");
-	Call.Check(Call.Screen.SetAttribute(Call.Node, Name, Call.Value(3)));
+	if (lua_isnil(Call.L, 3))
+		Call.Check(Call.Screen.RemoveAttribute(Call.Node, Name));
+	else
+		Call.Check(Call.Screen.SetAttribute(Call.Node, Name, Call.Value(3)));
 	return 0;
 }
 
 int ToFront(const TElementCall &Call)
 {
 	Call.Check(Call.Screen.ToFront(Call.Node));
+	return 0;
+}
+
+int ScrollTo(const TElementCall &Call)
+{
+	int Its[2] = {};
+	for (int Index = 0; Index < 2; ++Index) {
+		const double Value = lua_tonumber(Call.L, Index + 2);
+		if (lua_type(Call.L, Index + 2) != LUA_TNUMBER || !(std::abs(Value) < 1e6)) Call.Fail(std::format("{} must be a number of pixels", Index == 0 ? "y" : "height"));
+		Its[Index] = static_cast<int>(Value);
+	}
+	Call.Check(Call.Screen.ScrollTo(Call.Node, Its[0], Its[1]));
+	return 0;
+}
+
+int Focus(const TElementCall &Call)
+{
+	Call.Check(Call.Screen.Focus(Call.Node, lua_toboolean(Call.L, 2) != 0));
 	return 0;
 }
 
@@ -157,7 +178,7 @@ struct TFunction {
 	const char *Name;
 	int (*Function)(const TElementCall &);
 };
-constexpr TFunction Functions[] = {{"find", Find}, {"parent", Parent}, {"remove", Remove}, {"on", On}, {"setClass", SetClass}, {"setStyle", SetStyle}, {"setAttribute", SetAttribute}, {"toFront", ToFront}, {"box", Box}, {"textWidth", TextWidth}, {"isThere", IsThere}};
+constexpr TFunction Functions[] = {{"find", Find}, {"parent", Parent}, {"remove", Remove}, {"on", On}, {"setClass", SetClass}, {"setStyle", SetStyle}, {"setAttribute", SetAttribute}, {"toFront", ToFront}, {"scrollTo", ScrollTo}, {"focus", Focus}, {"box", Box}, {"textWidth", TextWidth}, {"isThere", IsThere}};
 
 ui::IScreen &ScreenOf(lua_State *L, TModContext &Context)
 {

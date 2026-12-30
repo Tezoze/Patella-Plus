@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "mods/Json.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -227,6 +229,69 @@ struct TMessageView {
 	std::optional<int> Level; // the speaker's, where the server tells it
 };
 
+// ---- What the client asks ----
+
+// A dialog, a menu or the help bubble that is open; there is one at a time.
+struct TDialogState {
+	int Number = 0;  // another one for each; 0: none is open
+	int Version = 0; // another one: its values have changed
+	bool operator==(const TDialogState &) const = default;
+};
+struct TDialogView {
+	TDialogState State;
+	std::string Kind; // of DialogKinds
+	TJson Values;     // a table
+};
+
+// The kinds, and the module that ships with the client for each. Such a module, or one in its place, always runs and claims them all.
+struct TDialogKind {
+	std::string_view Name, Module;
+	bool IsInFront = true; // false: the client's windows keep the mouse and the keys
+};
+inline constexpr TDialogKind DialogKinds[] = {
+	{"add-vip", "client_texts"},
+	{"bug-report", "client_texts"},
+	{"connecting", "client_dialogs"},
+	{"death", "client_dialogs"},
+	{"edit-list", "client_texts"},
+	{"edit-vip", "client_texts"},
+	{"exclude", "client_texts"},
+	{"formatted", "client_dialogs"},
+	{"help", "client_dialogs"},
+	{"help-bubble", "client_menus", false},
+	{"hints", "client_dialogs"},
+	{"hotkeys", "client_options"},
+	{"ignore-list", "client_texts"},
+	{"info", "client_dialogs"},
+	{"invite", "client_texts"},
+	{"logout", "client_dialogs"},
+	{"mark", "client_texts"},
+	{"menu", "client_menus"},
+	{"message", "client_dialogs"},
+	{"move-objects", "client_dialogs"},
+	{"new-channel", "client_texts"},
+	{"options", "client_options"},
+	{"options-console", "client_options"},
+	{"options-general", "client_options"},
+	{"options-graphics", "client_options"},
+	{"options-graphics-advanced", "client_options"},
+	{"options-network", "client_options"},
+	{"outfit", "game_outfit"},
+	{"quest", "game_questlog"},
+	{"question", "client_dialogs"},
+	{"quests", "game_questlog"},
+	{"reconnect", "client_dialogs"},
+	{"report-1", "game_reports"},
+	{"report-2", "game_reports"},
+	{"report-3", "game_reports"},
+	{"report-4", "game_reports"},
+	{"request", "client_texts"},
+	{"rule-violation", "game_reports"},
+	{"text", "client_texts"},
+	{"tutorial-hint", "client_dialogs"},
+	{"wait", "client_dialogs"},
+};
+
 // ---- The game ----
 
 // Every call is safe at any time, and gives nothing or false where the game has none.
@@ -295,7 +360,13 @@ public:
 	// As the console's line. Rest: what stands in it next; nothing: the text had the account's data in it, and isn't to be kept.
 	virtual std::string SendChat(std::string_view Key, std::string_view Text, std::optional<std::string> &Rest) = 0;
 	virtual void SetVolume(std::string_view Volume) = 0; // of VolumeWords; "say" again after a line
-	virtual bool BlinkState() = 0;                       // whether blinking marks are shown now
+	// Of what the client asks. Answer: a button's name, or the number of a menu's entry; what is wrong with the values, for the player to read, or
+	// nothing: it is answered. One that isn't open any more does nothing. Note: what the player has chosen so far.
+	virtual TDialogState DialogState() = 0;
+	virtual std::optional<TDialogView> Dialog() = 0;
+	virtual std::string AnswerDialog(int Number, std::string_view Answer, const TJson &Values) = 0;
+	virtual void NoteDialog(int Number, const TJson &Values) = 0;
+	virtual bool BlinkState() = 0; // whether blinking marks are shown now
 
 	// Called inside a catch block: the text of the exception being handled when it is of the client's own kinds, which are
 	// no std::exception and whose types the mods' code doesn't know. Nothing for every other: it is passed on.

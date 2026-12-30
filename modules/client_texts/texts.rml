@@ -1,0 +1,10 @@
+<rml>
+<head>
+	<title>Letters and lists</title>
+	<link type="text/rcss" href="texts.rcss"/>
+</head>
+<body>
+	<!-- Only for its styles: main.luau makes what is in the dialogs. -->
+	<div/>
+</body>
+</rml>

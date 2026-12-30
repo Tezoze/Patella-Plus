@@ -25,7 +25,7 @@ namespace patella::ui {
 
 using TValue = mods::TJson; // text, number, boolean, list, table
 
-inline constexpr std::size_t MaxPageText = 4096; // bytes of one text that is shown or typed
+inline constexpr std::size_t MaxPageText = 16384; // bytes of one text that is shown or typed
 
 // One ui.data; may be shown by more than one page. The kind of a field is fixed when it is made; an empty list may also stand for
 // an empty table.
@@ -261,6 +261,7 @@ public:
 	// The second of both buttons was let go: data-event-bothclick, wherever they went down. A left button that is held ends without
 	// a click.
 	virtual void BothButtonsUp(int x, int y) = 0;
+	virtual bool Click(int x, int y) = 0;                     // the event "click" without a press before; the keyboard stays where it is
 	virtual bool MouseWheel(int x, int y, int Direction) = 0; // above 0: down
 	virtual void MouseLeave() = 0;                            // also ends a held button, without a click
 	// The nearest tooltip="..." around that place, at most 255 characters; empty: none.
