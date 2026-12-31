@@ -254,6 +254,13 @@ void patella::TCommunication::SendPing()
 	Network.SendCommand(true);
 }
 
+// Patella-Plus: ServerPing.h's question. A server that does not know it may end the connection.
+void patella::TCommunication::SendServerPing()
+{
+	Network.BeginCommand(GAME_SEND_SERVER_PING);
+	Network.SendCommand(true);
+}
+
 void patella::TCommunication::PrepareMovement()
 {
 	// Patella-Plus: not with a chase mode a developer fixed (BuildConfig.h), which would only send the same modes again.

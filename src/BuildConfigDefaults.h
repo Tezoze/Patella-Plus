@@ -134,8 +134,11 @@ inline constexpr std::optional<bool> OptionManaCircle = optional;      // (false
 // values for them stay. What you force elsewhere in this file holds here too. Forced, there is no switch and no way back.
 inline constexpr std::optional<bool> OptionClassicClient = optional; // (false)
 // Advanced Graphics.
-inline constexpr std::optional<bool> OptionShowFramerate = optional;       // (false) Patella-Plus
-inline constexpr std::optional<bool> OptionShowPing = optional;            // (false) Patella-Plus: how long the way to the server and back takes
+inline constexpr std::optional<bool> OptionShowFramerate = optional; // (false) Patella-Plus
+inline constexpr std::optional<bool> OptionShowPing = optional;      // (false) Patella-Plus: how long the way to the server and back takes
+// Patella-Plus: the ping asks the game server too, with OTClient's message (0x1d, answered with 0x1e). Only for servers that know it, as
+// TFS does; another may end the connection.
+inline constexpr std::optional<bool> OptionServerPing = optional;          // (false)
 inline constexpr std::optional<bool> OptionVSync = optional;               // (false) Patella-Plus
 inline constexpr std::optional<bool> OptionLightEffects = optional;        // (true) off: the original's dithered darkness
 inline constexpr std::optional<int> OptionNoStretching = optional;         // (chosen at the first start) 1 don't stretch the map, 0 stretch it

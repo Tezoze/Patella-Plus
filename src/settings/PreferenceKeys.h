@@ -31,6 +31,7 @@
 //	ManaCircle                            Patella-Plus: the mana as an arc right of the player on the map (no)
 //	ClassicClient                         Patella-Plus: the original's options windows, and nothing that Patella-Plus has added (no)
 //	ShowFramerate, ShowPing, VSync        Patella-Plus (no)
+//	ServerPing                            Patella-Plus: ShowPing asks the server too, which must know OTClient's ping (no)
 //	Antialiasing                          Patella-Plus, not in Tibia.cfg: stretched pictures are smoothed
 //	WasdWalking                           Patella-Plus, not in Tibia.cfg: W, A, S and D walk, Enter opens the console's line
 //	RememberLogin                         Patella-Plus, not in Tibia.cfg: the login window fills in the account
@@ -185,6 +186,7 @@ struct TPreferenceValues {
 	bool ClassicClient = false;
 	bool ShowFramerate = false;
 	bool ShowPing = false;
+	bool ServerPing = false;
 	bool VSync = false;
 	bool Antialiasing = false;
 	bool WasdWalking = false;

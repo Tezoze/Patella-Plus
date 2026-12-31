@@ -501,6 +501,7 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	Put(File, "ClassicClient", YesNo(Values.ClassicClient));
 	Put(File, "ShowFramerate", YesNo(Values.ShowFramerate));
 	Put(File, "ShowPing", YesNo(Values.ShowPing));
+	Put(File, "ServerPing", YesNo(Values.ServerPing));
 	Put(File, "VSync", YesNo(Values.VSync));
 	Put(File, "Antialiasing", YesNo(Values.Antialiasing));
 	Put(File, "WasdWalking", YesNo(Values.WasdWalking));
@@ -702,6 +703,7 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 	Read.Flag("ClassicClient", Values.ClassicClient);
 	Read.Flag("ShowFramerate", Values.ShowFramerate);
 	Read.Flag("ShowPing", Values.ShowPing);
+	Read.Flag("ServerPing", Values.ServerPing);
 	Read.Flag("VSync", Values.VSync);
 	Read.Flag("Antialiasing", Values.Antialiasing);
 	Read.Flag("WasdWalking", Values.WasdWalking);

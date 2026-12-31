@@ -342,7 +342,8 @@ std::vector<TSwitch> GraphicsSwitches()
 		{"antialiasing", "Anti-aliasing", IsForced(OptionAntialiasing), &TPreferences::GetAntialiasing, &TPreferences::SetAntialiasing, true, "Smooths the map where it is stretched", Fresh().Antialiasing},
 		{"vSync", "V-Sync", IsForced(OptionVSync), &TPreferences::GetVSync, &TPreferences::SetVSync, true, "Each picture waits for the display: no torn pictures, and no more of them than it can show", Fresh().VSync},
 		{"showFramerate", "Show Framerate", IsForced(OptionShowFramerate), &TPreferences::GetShowFramerate, &TPreferences::SetShowFramerate, true, "In the upper left corner, as with Alt+F8", Fresh().ShowFramerate},
-		{"showPing", "Show Ping", IsForced(OptionShowPing), &TPreferences::GetShowPing, &TPreferences::SetShowPing, true, "In the upper left corner: how long the way to the server and back takes", Fresh().ShowPing}};
+		{"showPing", "Show Ping", IsForced(OptionShowPing), &TPreferences::GetShowPing, &TPreferences::SetShowPing, true, "In the upper left corner: how long the way to the server and back takes", Fresh().ShowPing},
+		{"serverPing", "Ping Asks the Server", IsForced(OptionServerPing), &TPreferences::GetServerPing, &TPreferences::SetServerPing, true, "Show Ping then has the server's own delay too. Only for servers that know OTClient's ping: others may disconnect you", Fresh().ServerPing}};
 }
 
 // The device is changed at once, as is the limit of the pictures while its bar moves; Cancel sets that one back.
@@ -393,7 +394,7 @@ private:
 	static std::vector<TSwitch> SwitchesNow()
 	{
 		std::vector<TSwitch> All = GraphicsSwitches();
-		std::erase_if(All, [](const TSwitch &Its) { return std::string_view(Its.Id) == "antialiasing" || std::string_view(Its.Id) == "showFramerate" || std::string_view(Its.Id) == "showPing" || std::string_view(Its.Id) == "vSync"; });
+		std::erase_if(All, [](const TSwitch &Its) { return std::string_view(Its.Id) == "antialiasing" || std::string_view(Its.Id) == "showFramerate" || std::string_view(Its.Id) == "showPing" || std::string_view(Its.Id) == "serverPing" || std::string_view(Its.Id) == "vSync"; });
 		return All;
 	}
 

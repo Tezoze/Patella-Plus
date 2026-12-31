@@ -12,6 +12,7 @@
 // TGUI (below) owns Talk.cpp's, Help.cpp's and Status.cpp's objects.
 #include "Help.h"
 // SkinProperties (and its types) and the skin table, which the windows read.
+#include "ServerPing.h"
 #include "Skins.h" // IWYU pragma: export
 #include "Status.h"
 #include "Talk.h"
@@ -387,7 +388,9 @@ private:
 	bool ShowFPS{}; // toggled by key 0x907
 	int Ping = -1;  // Patella-Plus: TNetwork::GetPing, asked at PingTime
 	int PingTime = 0;
-	int KeyFlags{}; // Patella-Plus: the modifiers held (KEY_SHIFT, KEY_CONTROL, KEY_ALT), for TMainWindow::WalkHeldKey
+	int PingOfServer = -1;  // Patella-Plus: ServerPing's, at PingTime
+	TServerPing ServerPing; // Patella-Plus: with Patella.ini's ServerPing
+	int KeyFlags{};         // Patella-Plus: the modifiers held (KEY_SHIFT, KEY_CONTROL, KEY_ALT), for TMainWindow::WalkHeldKey
 	// Patella-Plus, for the mods: the key KeyPress gets is a held key's repeat, is a letter's; a mod took the last press.
 	bool KeyRepeats{};
 	bool KeyIsLetter{};

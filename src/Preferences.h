@@ -188,8 +188,10 @@ public:
 	[[nodiscard]] bool GetClassicClient() const;
 	void SetShowFramerate(bool Value);
 	void SetShowPing(bool Value);
+	void SetServerPing(bool Value);
 	[[nodiscard]] bool GetShowFramerate() const;
 	[[nodiscard]] bool GetShowPing() const;
+	[[nodiscard]] bool GetServerPing() const;
 	void SetVSync(bool Value);
 	[[nodiscard]] bool GetVSync() const;
 	void SetWasdWalking(bool Value);
@@ -351,6 +353,7 @@ private:
 	bool ClassicClient{};
 	bool ShowFramerate{};
 	bool ShowPing{};
+	bool ServerPing{};
 	bool VSync{};
 	bool WasdWalking{};  // Patella-Plus, not in the original: W, A, S and D walk, the console's line is off
 	bool Antialiasing{}; // Patella-Plus, not in the original: stretched pictures are smoothed

@@ -354,8 +354,10 @@ bool TPreferences::GetHealthCircle() const { return Addition(patella::buildconfi
 bool TPreferences::GetManaCircle() const { return Addition(patella::buildconfig::OptionManaCircle, ManaCircle); }
 void TPreferences::SetShowFramerate(bool Value) { ShowFramerate = Value; }
 void TPreferences::SetShowPing(bool Value) { ShowPing = Value; }
+void TPreferences::SetServerPing(bool Value) { ServerPing = Value; }
 bool TPreferences::GetShowFramerate() const { return Addition(patella::buildconfig::OptionShowFramerate, ShowFramerate); }
 bool TPreferences::GetShowPing() const { return Addition(patella::buildconfig::OptionShowPing, ShowPing); }
+bool TPreferences::GetServerPing() const { return Addition(patella::buildconfig::OptionServerPing, ServerPing); }
 void TPreferences::SetVSync(bool Value) { VSync = Value; }
 bool TPreferences::GetVSync() const { return Addition(patella::buildconfig::OptionVSync, VSync); }
 
@@ -755,7 +757,7 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	HeldKeyWalking = true;
 	FloatingWindows = true;
 	ActionBar = LeftSidePanel = RightSidePanel = false;
-	ActionBarLocked = HighlightMouse = ManaBar = HealthCircle = ManaCircle = ClassicClient = ShowFramerate = ShowPing = VSync = false;
+	ActionBarLocked = HighlightMouse = ManaBar = HealthCircle = ManaCircle = ClassicClient = ShowFramerate = ShowPing = ServerPing = VSync = false;
 	ActionBarKeys = true;
 	Antialiasing = false;
 	WalkFrameTime = 0;
@@ -1292,6 +1294,7 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.ClassicClient = ClassicClient;
 	Values.ShowFramerate = ShowFramerate;
 	Values.ShowPing = ShowPing;
+	Values.ServerPing = ServerPing;
 	Values.VSync = VSync;
 	Values.Antialiasing = Antialiasing;
 	Values.WalkFrameTime = WalkFrameTime;
@@ -1425,6 +1428,7 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	ClassicClient = Values.ClassicClient;
 	ShowFramerate = Values.ShowFramerate;
 	ShowPing = Values.ShowPing;
+	ServerPing = Values.ServerPing;
 	VSync = Values.VSync;
 	Antialiasing = Values.Antialiasing;
 	// Patella-Plus: a WalkFrameTime outside 0 to MaxWalkFrameTime is taken as the nearer end.
@@ -1510,6 +1514,7 @@ void TPreferences::ApplyFixedOptions()
 	ClassicClient = Enforce(OptionClassicClient, ClassicClient);
 	ShowFramerate = Enforce(OptionShowFramerate, ShowFramerate);
 	ShowPing = Enforce(OptionShowPing, ShowPing);
+	ServerPing = Enforce(OptionServerPing, ServerPing);
 	VSync = Enforce(OptionVSync, VSync);
 	Antialiasing = Enforce(OptionAntialiasing, Antialiasing);
 	WalkFrameTime = Enforce(OptionWalkFrameTime, WalkFrameTime);

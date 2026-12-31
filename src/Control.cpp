@@ -232,11 +232,21 @@ void patella::TGUI::Redraw(bool Force)
 		if (const int Now = GetMilliseconds(); PingTime == 0 || Now - PingTime >= 1000 || Now < PingTime) {
 			PingTime = Now;
 			Ping = Network.GetPing();
+			PingOfServer = -1;
+			// The dead are not answered.
+			if (Preferences().GetServerPing() && Session().GetConnectionState() == CONNECTION_IN_GAME && PlayerState().GetHealth() > 0) {
+				PingOfServer = ServerPing.Get(Now);
+				if (ServerPing.Ask(Now))
+					Communication.SendServerPing();
+			}
 		}
-		const TRGBColor Color = Ping < 0 ? TRGBColor(200, 200, 200) : Ping < 150 ? TRGBColor(0, 192, 0)
-			: Ping < 300                                                         ? TRGBColor(192, 192, 0)
-																				 : TRGBColor(224, 64, 64);
-		const std::string Text = Ping < 0 ? "Ping: ?" : std::format("Ping: {} ms", Ping);
+		const int Shown = PingOfServer >= 0 ? PingOfServer : Ping;
+		const TRGBColor Color = Shown < 0 ? TRGBColor(200, 200, 200) : Shown < 150 ? TRGBColor(0, 192, 0)
+			: Shown < 300                                                          ? TRGBColor(192, 192, 0)
+																				   : TRGBColor(224, 64, 64);
+		std::string Text = Shown < 0 ? "Ping: ?" : std::format("Ping: {} ms", Shown);
+		if (PingOfServer >= 0 && Ping >= 0)
+			Text += std::format(" (network {})", Ping);
 		Graphics().PrintText(1, 4, ShowFPS || Preferences().GetShowFramerate() ? 4 + Graphics().GetFontHeight(FONT_BORDERED) : 4, FONT_BORDERED, Color, Text.c_str(), 0);
 	}
 	if (!Preferences().GetWindowsMousepointer()) {
@@ -290,6 +300,7 @@ void patella::TGUI::EnterGame()
 	if (ModalWindow == nullptr) {
 		Interaction.SetActionState(ACTIONSTATE_NONE);
 	}
+	ServerPing.Reset(); // Patella-Plus
 	Map().Clear();
 	Inventory().Init();
 	Creatures().Reset();
@@ -819,7 +830,10 @@ void patella::TGUI::ReceivePackets()
 			case GAME_RECEIVE_ERROR: Communication.ReceiveGameError(); break;
 			case GAME_RECEIVE_MESSAGE: Communication.ReceiveGameMessage(); break;
 			case GAME_RECEIVE_LOGIN_WAIT: Communication.ReceiveLoginWait(); break;
-			case GAME_RECEIVE_PING: Communication.ReceivePing(); break;
+			case GAME_RECEIVE_PING:
+				ServerPing.Answer(GetMilliseconds()); // Patella-Plus: answered all the same, it may be the server's own
+				Communication.ReceivePing();
+				break;
 			case GAME_RECEIVE_CHALLENGE: {
 				// Patella-Plus: 8.60's challenge (Tibia.exe 8.60 FUN_0045c370's case 0x1f): the game login answers it.
 				if (!patella::HasLoginChallenge(Preferences().GetClientVersion()))
