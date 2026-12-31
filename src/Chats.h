@@ -29,7 +29,7 @@ public:
 		int Opening = 0;       // another number for each one that opens, also with the same key
 		[[nodiscard]] bool IsFlashing() const;
 	};
-	// What a hotkey has sent last: nothing where it had the account's data in it.
+	// What a hotkey has sent last.
 	struct THotkey {
 		int Number = 0; // another one each time
 		std::string Sent;
@@ -41,8 +41,6 @@ public:
 	TChats &operator=(const TChats &) = delete;
 	// Before it goes: keeps the channels for the next session and leaves them all.
 	void End();
-	// The line that the player sends has the account's data in it: it stays here, and they are told.
-	void Hold();
 
 	[[nodiscard]] const std::vector<TChat> &All() const { return Chats; }
 	[[nodiscard]] const TChat &Current() const;
@@ -67,8 +65,8 @@ public:
 	[[nodiscard]] int Volume() const { return NextVolume; }
 	void SetVolume(int Mode) { NextVolume = Mode; }
 	// Return in the console's line: sends it, and goes back to walking where the line was opened out of it. An empty one turns the
-	// walking on. What stands in the line next; nothing: it had the account's data in it, which nobody may keep.
-	std::optional<std::string> Return(std::string_view Key, std::string_view Line);
+	// walking on. What stands in the line next.
+	std::string Return(std::string_view Key, std::string_view Line);
 
 	// The keys that are the console's whoever makes its window: F1 to F36, and Return while the letters walk. False: it is none.
 	bool KeyPress(int Key);
@@ -97,7 +95,7 @@ private:
 	[[nodiscard]] TChat *Get(const TTalkBuffer *Buffer);
 	TChat &Append(TTalkBuffer *Buffer, const char *Title);
 	void BringToFront(TChat &Chat);
-	std::optional<std::string> Send(const TChat &Chat, std::string_view Line);
+	std::string Send(const TChat &Chat, std::string_view Line);
 	void Walk(bool Walking, bool Again);
 	void UseHotkey(int Number);
 };

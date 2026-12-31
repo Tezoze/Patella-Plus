@@ -71,7 +71,7 @@ local function send(text: string)
 		if not string.find(tostring(nextLine), "dialog is open", 1, true) then
 			error(nextLine, 0)
 		end
-	elseif nextLine then -- nil: your account's data was in it, and nobody keeps that
+	else
 		keep(text)
 		if nextLine ~= "" then
 			setLine(nextLine)

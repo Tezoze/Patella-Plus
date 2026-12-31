@@ -1113,7 +1113,7 @@ int ChatsSetVolume(TCallContext &Call)
 
 int ChatsSend(TCallContext &Call)
 {
-	std::optional<std::string> Rest;
+	std::string Rest;
 	Done(Call, Call.Context.Game.SendChat(Call.Text(1), Call.Text(2), Rest));
 	PushValue(Call.L, Rest);
 	return 1;
@@ -1511,8 +1511,8 @@ std::vector<TApiEntry> MakeTable()
 		ForModules(MakeFunction("chats", "setVolume", {{"volume", Text, false, VolumeWords}}, Nothing, "How the next line is said; \"say\" again after it.", ChatsSetVolume)),
 		ForModules(MakeFunction("chats", "menu", {{"key", Text}}, Nothing, "Opens the client's menu of a channel at the mouse. Only in answer to a press, which it doesn't use up.", ChatsMenu, false, PressProblem)),
 		ForModules(MakeFunction("chats", "send", {{"key", Text}, {"text", Text}}, Text,
-			"Sends a written line as the console did, #y and *name* too, and gives the next one; nil: your account's data was in it, keep it nowhere. One per press.",
-			ChatsSend, MayBeNil, ChatProblem)),
+			"Sends a written line as the console did, #y and *name* too, and gives the next one. One per press.",
+			ChatsSend, false, ChatProblem)),
 
 		ForModulesInGame(MakeFunction("trades", "current", {}, Trade, "The trade with another player, or nil.", TradesCurrent, MayBeNil)),
 		ForModules(MakeEvent("trades", "onChange", {}, "Calls handler once for all that has changed in trades.current.")),

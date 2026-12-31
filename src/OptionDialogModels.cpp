@@ -531,7 +531,7 @@ public:
 			const THotkey &Its = Hotkeys[static_cast<std::size_t>(Index)];
 			const char *const Row = Index < 12 ? "" : Index < 24 ? "Shift+"
 																 : "Control+";
-			All.push_back({TTable{{"key", Text(std::format("{}F{}", Row, Index % 12 + 1))}, {"text", Text(IsHidden(Its) ? "" : Its.Letters)}, {"isHidden", Flag(IsHidden(Its))}, {"isSent", Flag(Its.IsSent)}, {"object", Number(Its.Object)}, {"count", Number(Its.Data)},
+			All.push_back({TTable{{"key", Text(std::format("{}F{}", Row, Index % 12 + 1))}, {"text", Text(Its.Letters)}, {"isSent", Flag(Its.IsSent)}, {"object", Number(Its.Object)}, {"count", Number(Its.Data)},
 				{"use", Number(Its.Use)}, {"hasUse", Flag(Its.Object != 0 && ObjectTypes().GetObjectFlag(Its.Object, MULTIUSE))}}});
 		}
 		To.insert_or_assign("most", Number(MostLetters));
@@ -559,7 +559,7 @@ public:
 			if (NumberOf(To, "object", 0) != One.Object) One.Object = One.Data = One.Use = 0;
 			else if (const int Use = NumberOf(To, "use", One.Use); In(Use, HOTKEY_USE_CROSSHAIRS, HOTKEY_USE_YOURSELF)) One.Use = Use;
 			if (One.Object != 0) One.Letters.clear();
-			else if (!IsHidden(One) || !FlagOf(To, "isHidden")) One.Letters = TextOf(To, "text");
+			else One.Letters = TextOf(To, "text");
 			std::erase_if(One.Letters, [](char Letter) { return static_cast<unsigned char>(Letter) < ' '; });
 			One.IsSent = !One.Letters.empty() && FlagOf(To, "isSent");
 			Preferences().SetHotkey(static_cast<int>(Index), One.Letters.c_str(), One.IsSent);
@@ -583,8 +583,6 @@ private:
 		bool IsSent = false;
 		int Object = 0, Data = 0, Use = 0;
 	};
-	// The number or the password of the account: no module gets it, and it stays until the player writes something else.
-	[[nodiscard]] static bool IsHidden(const THotkey &Its) { return !Its.Letters.empty() && Session().HoldsAccountData(Its.Letters.c_str()); }
 
 	bool HasObjects;
 	int Chosen = 0;

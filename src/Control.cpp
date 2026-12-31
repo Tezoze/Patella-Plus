@@ -73,8 +73,7 @@ const char *TextLinkCopyWarning =                                               
 	"Warning!\n"
 	"You are about to copy a link. Keep in mind that unofficial\n"
 	"websites may be used to hack your account! Continue?";
-const char *TextNeverGiveAccount = patella::buildtexts::NeverGiveAccountWarning; // 115
-const char *TextRuleViolations = "Rule Violations";                              // 145
+const char *TextRuleViolations = "Rule Violations"; // 145
 
 } // namespace
 
@@ -1155,9 +1154,6 @@ void patella::TGUI::ProcessEvents()
 			break;
 		case MESSAGE_LINK_COPY_WARNING:
 			ModalWindow = CreateQuestionDialog(reinterpret_cast<const char *>(Param1), TextLinkCopyWarning, MainWindow.get(), EVENT_COPY_LINK, EVENT_CANCEL);
-			break;
-		case MESSAGE_ACCOUNT_DATA_WARNING:
-			ModalWindow = CreateMessageDialog(reinterpret_cast<const char *>(Param1), TextNeverGiveAccount);
 			break;
 		case MESSAGE_MOVE_OBJECTS_DIALOG:
 			ModalWindow = CreateMoveObjectsDialog();

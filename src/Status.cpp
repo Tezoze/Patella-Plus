@@ -302,11 +302,6 @@ int patella::TSession::GetAccountNumber() const
 	return AccountNumber;
 }
 
-const char *patella::TSession::GetAccountNumberString() const
-{
-	return AccountNumberString;
-}
-
 // Patella-Plus: 8.60's account name, empty with an account number (SetAccount).
 const char *patella::TSession::GetAccountName() const
 {
@@ -316,15 +311,6 @@ const char *patella::TSession::GetAccountName() const
 const char *patella::TSession::GetAccountPassword() const
 {
 	return AccountPassword;
-}
-
-// Patella-Plus: the console's check of what the player writes (ChatSending.cpp), for the mods too: the account
-// number or the password, if one is set. 8.60 checks the password alone (Tibia.exe 8.60 FUN_004244a0).
-bool patella::TSession::HoldsAccountData(const char *Text) const
-{
-	PATELLA_ASSERT(Text!=nullptr);
-	return (!patella::HasLinkMasking(Preferences().GetClientVersion()) && strstr(Text, GetAccountNumberString()) != nullptr)
-		|| (strstr(Text, GetAccountPassword()) != nullptr && strlen(GetAccountPassword()) != 0);
 }
 
 // Replaces the character list with Number empty entries.
@@ -586,8 +572,6 @@ void patella::TSession::SetAccount(int Number, const char *Password)
 	PATELLA_ASSERT(Password!=nullptr);
 	PATELLA_ASSERT_VALUES(strlen(Password)<30, strlen(Password));
 	AccountNumber = Number;
-	TStringBuffer(AccountNumberString, sizeof(AccountNumberString)).Format("{}", Number); // at most 11 characters
-	AccountNumberString[11] = 0;
 	AccountName[0] = 0; // Patella-Plus: no 8.60 account name with a number
 	// The original's copy, up to the buffer's 30 bytes (the assertion keeps the password shorter; GCC's
 	// -Wstringop-truncation sees the bound only).
@@ -598,7 +582,7 @@ void patella::TSession::SetAccount(int Number, const char *Password)
 }
 
 // Patella-Plus: 8.60's SetAccount (Tibia.exe 8.60 FUN_0051ff30): the account is a name of up to 30 characters, the
-// password up to 29. The number is 0 and its text empty.
+// password up to 29. The number is 0.
 void patella::TSession::SetAccountName(const char *Name, const char *Password)
 {
 	PATELLA_ASSERT(Name!=nullptr);
@@ -606,7 +590,6 @@ void patella::TSession::SetAccountName(const char *Name, const char *Password)
 	PATELLA_ASSERT_VALUES(strlen(Name)<31, strlen(Name));
 	PATELLA_ASSERT_VALUES(strlen(Password)<30, strlen(Password));
 	AccountNumber = 0;
-	AccountNumberString[0] = 0;
 	AccountName.Assign(Name);
 	AccountPassword.Assign(Password);
 }

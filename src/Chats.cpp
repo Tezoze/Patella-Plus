@@ -91,8 +91,6 @@ void Leave(TTalkBuffer &Buffer)
 // A send may end the game, so the player is asked before.
 class TSending final : public IChatSending {
 public:
-	bool HoldsAccountData(std::string_view Text) override { return ::Session().HoldsAccountData(std::string(Text).c_str()); }
-	void WarnOfAccountData() override { ::Interaction().AddMessage(MESSAGE_ACCOUNT_DATA_WARNING, reinterpret_cast<std::intptr_t>("Account Data Warning"), 0); }
 	std::string MaskLinks(std::string Text) override
 	{
 		if (HasLinkMasking(::Preferences().GetClientVersion())) ::Interaction().MaskLinks(Text.data());
@@ -328,7 +326,7 @@ bool TChats::AddModsLine(const char *Text, bool IsError)
 
 // ---- Writing ----
 
-std::optional<std::string> TChats::Send(const TChat &Chat, std::string_view Line)
+std::string TChats::Send(const TChat &Chat, std::string_view Line)
 {
 	if (::Session().GetConnectionState() != CONNECTION_IN_GAME || Player() == nullptr) return std::string(Line);
 	TTalkBuffer &Buffer = *Chat.Buffer;
@@ -337,12 +335,10 @@ std::optional<std::string> TChats::Send(const TChat &Chat, std::string_view Line
 	if (Where.HasVolume) Where.Channel = -1;
 	const int Volume = Where.HasVolume ? std::exchange(NextVolume, int{TALK_SAY}) : int{TALK_SAY};
 	TSending Client;
-	TSentLine Its = SendChatLine(Client, Where, Line, Volume);
-	if (Its.IsHeld) return std::nullopt;
-	return std::move(Its.Rest);
+	return SendChatLine(Client, Where, Line, Volume);
 }
 
-std::optional<std::string> TChats::Return(std::string_view Key, std::string_view Line)
+std::string TChats::Return(std::string_view Key, std::string_view Line)
 {
 	if (Line.empty()) {
 		Walk(true, false);
@@ -354,12 +350,6 @@ std::optional<std::string> TChats::Return(std::string_view Key, std::string_view
 	const bool Again = WalksAgain;
 	if (Again) Walk(true, false); // first: a send may end the game
 	return Send(*Its, Line);
-}
-
-void TChats::Hold()
-{
-	if (WalksAgain) Walk(true, false);
-	TSending().WarnOfAccountData();
 }
 
 // ---- The keys ----
@@ -417,10 +407,9 @@ void TChats::UseHotkey(int Number)
 		return;
 	}
 	if (WalksAgain) Walk(true, false);
-	const std::optional<std::string> Rest = Send(Current(), Text);
+	const std::string Rest = Send(Current(), Text);
 	if (::GUI().MainWindow == nullptr || ::GUI().MainWindow->Chats.get() != this) return; // the send has ended the game
-	if (!Rest) return;
-	if (!Rest->empty()) WriteLine(*Rest);
+	if (!Rest.empty()) WriteLine(Rest);
 	if (!Text.empty()) LastHotkey = {LastHotkey.Number + 1, Text};
 }
 

@@ -608,10 +608,6 @@ public:
 		if (Line.size() > MaxText) return "the text is longer than 255 characters";
 		if (std::ranges::any_of(Line, IsControl)) return "the text has a line break or another control character";
 		if (Line.find_first_not_of(' ') == std::string::npos) return "the text is empty";
-		if (::Session().HoldsAccountData(Line.c_str())) {
-			::Interaction().AddMessage(MESSAGE_ACCOUNT_DATA_WARNING, reinterpret_cast<std::intptr_t>("Account Data Warning"), 0);
-			return "the text has your account number or password in it";
-		}
 		if (HasLinkMasking(Version())) ::Interaction().MaskLinks(Line.data());
 		Line.erase(0, Line.find_first_not_of(' ')); // as ParseInput sends it
 		if (Kind == "private") return SayTo(text::Utf8ToCp1252(To), Line);
@@ -1033,7 +1029,7 @@ public:
 			return {};
 		});
 	}
-	std::string SendChat(std::string_view Key, std::string_view Text, std::optional<std::string> &Rest) override
+	std::string SendChat(std::string_view Key, std::string_view Text, std::string &Rest) override
 	{
 		return WithChat(Key, [&](TChats &All, const std::string &Its) -> std::string {
 			if (const char *Reason = Obstacle()) return Reason;
@@ -1041,8 +1037,7 @@ public:
 			if (Line.size() > MaxText) return "the text is longer than 255 characters";
 			if (std::ranges::any_of(Line, IsControl)) return "the text has a line break or another control character";
 			if (!Line.empty() && !All.Find(Its)->Buffer->CanWrite()) return "nobody can write in this channel now";
-			Rest = All.Return(Its, Line);
-			if (Rest) Rest = text::Cp1252ToUtf8(*Rest);
+			Rest = text::Cp1252ToUtf8(All.Return(Its, Line));
 			return {};
 		});
 	}
