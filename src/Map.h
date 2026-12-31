@@ -26,6 +26,8 @@
 #include <filesystem>
 #include <iterator> // std::default_sentinel_t, TMapEffects
 #include <map>
+#include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -119,6 +121,12 @@ struct TAutomapBlock {
 	// the vector grows to hold it; the reload clears min to max.
 	TIndexedVector<TMark> Marks;
 	int MarkCount;
+};
+
+// Patella-Plus: what a map of the island shows of a block, until the next call of a TMap function. Color is nullptr where nobody has been.
+struct TAutomapArea {
+	const TAutomapLayer *Color = nullptr;
+	std::span<const TMark> Marks; // 0,0 is a deleted one
 };
 
 // A node of FindPath's search.
@@ -268,6 +276,7 @@ public:
 	[[nodiscard]] unsigned GetAutomapChanges() const { return AutomapChanges; } // Patella-Plus: another one with each change
 	void UpdateAutomap(int rx, int ry);
 	TRGBColor GetAutomapColor(int x, int y, int z);
+	[[nodiscard]] TAutomapArea LookAtAutomap(int bx, int by, int bz); // Patella-Plus: leaves the client's few blocks as they are
 	void GetAutomapMarks(int x, int y, int z, std::vector<TMark> *Marks, int *Count);
 	void AddAutomapMark(TCoordinate &Coordinate, const char *Text, int Type);
 	void DeleteAutomapMark(TMark &Deleted, int z);
@@ -327,7 +336,12 @@ private:
 	std::filesystem::path AutomapFolder;
 	std::filesystem::path OldAutomapFolder; // of the original's files
 	std::string AutomapFileName;            // empty before the first game
-	int AutomapSaveTime{};                  // GetMilliseconds() time
+	struct TAutomapCopy {
+		TAutomapLayer Color;
+		std::vector<TMark> Marks;
+	};
+	std::map<patella::TAutomapKey, std::unique_ptr<TAutomapCopy>> AutomapCopies; // for LookAtAutomap; nullptr: the file has no such block
+	int AutomapSaveTime{};                                                       // GetMilliseconds() time
 	bool AutomapIsRefused{};
 	bool AutomapSaveReported{};
 	TRGBColor AmbienteColor;

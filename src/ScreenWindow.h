@@ -97,7 +97,8 @@ private:
 	bool IsReady = false;
 	std::string KeptLine; // UTF-8: what the player was writing when the screen went, for the next one
 	bool IsMinimapPressed = false;
-	bool HasHighlight = false; // this has marked a creature on the map
+	int PressX = 0, PressY = 0; // of the minimap
+	bool HasHighlight = false;  // this has marked a creature on the map
 
 	[[nodiscard]] bool IsSeen() const { return Screen != nullptr && IsReady; }
 	void PlacePart(TPart &Part);

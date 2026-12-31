@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <iterator>
 #include <utility>
 
@@ -383,12 +384,19 @@ TComponent *TScreenWindow::PartNamed(std::string_view Name)
 	return Part == Parts.end() || !Part->IsShown ? nullptr : Part->Its;
 }
 
+namespace {
+
+constexpr int LeastPan = 3; // pixels: up to so many it is a click
+
+} // namespace
+
 // The page hears of it over a part, too: the window around the part is under the mouse as well.
 bool TScreenWindow::MouseMove(int x, int y)
 {
 	if (Capture != nullptr) return TWindow::MouseMove(x, y);
 	if (!IsSeen()) return false;
 	const bool IsHeld = Page->IsHeld();
+	if (IsHeld && (std::abs(x - PressX) > LeastPan || std::abs(y - PressY) > LeastPan)) IsMinimapPressed = false; // no click any more
 	Page->MouseMove(x, y);
 	if (Screen->Cursor() == "ns-resize") Interaction().SetMouseCursor(CURSOR_SIZENS);
 	if (IsHeld) return true;
@@ -416,8 +424,12 @@ bool HasOtherUse(int State) { return State == ACTIONSTATE_DRAGGING || State == A
 
 bool TScreenWindow::PressOwn(int x, int y)
 {
-	if (Screen->MinimapAt(x, y, false)) IsMinimapPressed = true;
-	else if (const std::optional<TItemSlot> Slot = SlotNamed(Screen->SlotAt(x, y, false))) PressSlot(*Slot);
+	if (const std::optional<ui::TMinimapAt> Its = Screen->MinimapAt(x, y, false)) {
+		IsMinimapPressed = true;
+		PressX = x;
+		PressY = y;
+		if (Its->View.CanPan) return false; // the page's, as long as the button is down
+	} else if (const std::optional<TItemSlot> Slot = SlotNamed(Screen->SlotAt(x, y, false))) PressSlot(*Slot);
 	else return false;
 	TellPress(x, y);
 	return true;
@@ -487,6 +499,7 @@ bool TScreenWindow::LeftButtonUp(int x, int y, int Flags)
 	TComponent *Part = PartAt(x, y);
 	if (Part != nullptr && !IsHeld) return Part->LeftButtonUp(x - Part->OffsetX, y - Part->OffsetY, Flags);
 	if (!IsHeld && ReleaseOnOwn(x, y, Flags)) return true;
+	if (IsHeld && IsMinimapPressed) (void)ReleaseOnOwn(x, y, Flags);
 	const int State = Interaction().GetActionState(); // Flags can't tell both buttons from Shift
 	bool Takes = true;
 	// A crosshair or a trade ends with this release, before a module hears of it.

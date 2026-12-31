@@ -1,30 +1,32 @@
-/* The styles of all modules are of one screen: each rule here begins with .minimap, or it would be for the other windows, too. */
+/* The styles of all modules are of one screen: each rule here begins with .minimap or .map-controls, or it would be for the other windows, too. */
 .minimap { decorator: skin(background); }
 .minimap .frame { position: absolute; left: 8px; top: 4px; width: 108px; height: 108px; decorator: skin(field); }
 .minimap minimap { position: absolute; left: 9px; top: 5px; width: 106px; height: 106px; drag: block; }
 /* A skin can make it round. */
 .minimap .ring { display: none; position: absolute; left: 8px; top: 4px; width: 108px; height: 108px; pointer-events: none; decorator: skin(minimap-ring); }
 
-/* The buttons. As large as their pictures. The mouse doesn't move the row with one. */
-.minimap button { position: absolute; width: 20px; height: 20px; padding: 0; drag: block; }
-.minimap button:active { padding: 0; }
-.minimap .centre { left: 124px; top: 92px; width: 43px; padding: 3px 0; decorator: skin(button); }
-.minimap .centre:active { padding: 3px 0; decorator: skin(button); }
-.minimap .centre:active:hover { padding: 4px 0 2px 2px; decorator: skin(button-down); }
-.minimap .zoom-out { left: 124px; top: 50px; decorator: skin(zoom-out); }
-.minimap .zoom-out:active:hover { decorator: skin(zoom-out-down); }
-.minimap .zoom-in { left: 124px; top: 71px; decorator: skin(zoom-in); }
-.minimap .zoom-in:active:hover { decorator: skin(zoom-in-down); }
-.minimap .floor-up { left: 147px; top: 50px; decorator: skin(floor-up); }
-.minimap .floor-up:active:hover { decorator: skin(floor-up-down); }
-.minimap .floor-down { left: 147px; top: 71px; decorator: skin(floor-down); }
-.minimap .floor-down:active:hover { decorator: skin(floor-down-down); }
+.minimap .map-controls { position: absolute; left: 124px; top: 5px; width: 43px; height: 107px; }
+
+/* The buttons, also those of the full map. As large as their pictures. The mouse doesn't move the row with one. */
+.map-controls button { position: absolute; width: 20px; height: 20px; padding: 0; drag: block; }
+.map-controls button:active { padding: 0; }
+.map-controls .centre { left: 0; top: 87px; width: 43px; padding: 3px 0; decorator: skin(button); }
+.map-controls .centre:active { padding: 3px 0; decorator: skin(button); }
+.map-controls .centre:active:hover { padding: 4px 0 2px 2px; decorator: skin(button-down); }
+.map-controls .zoom-out { left: 0; top: 45px; decorator: skin(zoom-out); }
+.map-controls .zoom-out:active:hover { decorator: skin(zoom-out-down); }
+.map-controls .zoom-in { left: 0; top: 66px; decorator: skin(zoom-in); }
+.map-controls .zoom-in:active:hover { decorator: skin(zoom-in-down); }
+.map-controls .floor-up { left: 23px; top: 45px; decorator: skin(floor-up); }
+.map-controls .floor-up:active:hover { decorator: skin(floor-up-down); }
+.map-controls .floor-down { left: 23px; top: 66px; decorator: skin(floor-down); }
+.map-controls .floor-down:active:hover { decorator: skin(floor-down-down); }
 
 /* Its arms scroll, its middle goes back to you, its corners do nothing. */
-.minimap .compass { position: absolute; left: 124px; top: 5px; width: 43px; height: 43px; drag: block; decorator: skin(compass); }
-.minimap .compass div { position: absolute; }
-.minimap .compass .north { left: 16px; top: 0; width: 11px; height: 16px; }
-.minimap .compass .south { left: 16px; top: 27px; width: 11px; height: 16px; }
-.minimap .compass .west { left: 0; top: 16px; width: 16px; height: 11px; }
-.minimap .compass .east { left: 27px; top: 16px; width: 16px; height: 11px; }
-.minimap .compass .middle { left: 16px; top: 16px; width: 11px; height: 11px; }
+.map-controls .compass { position: absolute; left: 0; top: 0; width: 43px; height: 43px; drag: block; decorator: skin(compass); }
+.map-controls .compass div { position: absolute; }
+.map-controls .compass .north { left: 16px; top: 0; width: 11px; height: 16px; }
+.map-controls .compass .south { left: 16px; top: 27px; width: 11px; height: 16px; }
+.map-controls .compass .west { left: 0; top: 16px; width: 16px; height: 11px; }
+.map-controls .compass .east { left: 27px; top: 16px; width: 16px; height: 11px; }
+.map-controls .compass .middle { left: 16px; top: 16px; width: 11px; height: 11px; }

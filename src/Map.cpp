@@ -961,6 +961,7 @@ namespace {
 
 // Patella-Plus: how often the automap is saved during the game, in milliseconds.
 constexpr unsigned int AutomapSaveInterval = 300000;
+constexpr std::size_t AutomapMostCopies = 1200; // of LookAtAutomap: more than the largest map shows, 64 KiB each where there is one
 constexpr const char *AutomapSaveFailedText = "The automap could not be saved!";
 
 // The numbers are little-endian, as the original's files have them.
@@ -1111,6 +1112,7 @@ void patella::TMap::SaveAutomapBlock(int Position)
 	PATELLA_ASSERT_VALUES(In(Block.by,0,999), Block.by);
 	PATELLA_ASSERT_VALUES(In(Block.bz,0, 99), Block.bz);
 	Block.Changed = false;
+	AutomapCopies.erase({.bx = Block.bx, .by = Block.by, .bz = Block.bz});
 	if (!AutomapFileName.empty() && !AutomapFile.Put({.bx = Block.bx, .by = Block.by, .bz = Block.bz}, BytesOfBlock(Block)))
 		ReportAutomapNotSaved();
 }
@@ -1139,6 +1141,7 @@ std::vector<std::string> patella::TMap::OpenAutomap(const std::string &FileName)
 		Block.Changed = false;
 	}
 	++AutomapChanges;
+	AutomapCopies.clear();
 	AutomapFileName = FileName;
 	AutomapSaveTime = GetMilliseconds();
 	AutomapIsRefused = false;
@@ -1173,6 +1176,7 @@ bool patella::TMap::WriteAutomap()
 	for (int i = 0; i < AUTOMAP_BLOCKS; i++)
 		SaveAutomapBlock(i);
 	const bool IsSaved = AutomapFileName.empty() || AutomapIsRefused || AutomapFile.Save();
+	AutomapCopies.clear(); // the file may have areas of another client now
 	std::erase_if(UnsavedAutomaps, [](auto &Unsaved) { return Unsaved.second.Save(); });
 	return IsSaved && UnsavedAutomaps.empty();
 }
@@ -1246,9 +1250,12 @@ void patella::TMap::UpdateAutomap(int rx, int ry)
 	int z = GetLevel();
 	MapToWorld(&x, &y, &z);
 	TAutomapBlock *Block = GetAutomapBlock(x / 256, y / 256, z);
-	GetFieldAutomapInfo(rx, ry, GetLevel(), &Block->Color.view()[x % 256, y % 256], &Block->Speed.view()[x % 256, y % 256]);
+	uint8 &Color = Block->Color.view()[x % 256, y % 256];
+	const uint8 Before = Color;
+	GetFieldAutomapInfo(rx, ry, GetLevel(), &Color, &Block->Speed.view()[x % 256, y % 256]);
 	Block->Changed = true;
-	++AutomapChanges;
+	if (Color != Before)
+		++AutomapChanges;
 }
 
 // Black for negative coordinates.
@@ -1260,6 +1267,33 @@ TRGBColor patella::TMap::GetAutomapColor(int x, int y, int z)
 		return TRGBColor(Block->Color.view()[x % 256, y % 256]);
 	}
 	return TRGBColor(0, 0, 0);
+}
+
+// Patella-Plus: a large map shows many more blocks than the client keeps, so those are copies of what the file has.
+TAutomapArea patella::TMap::LookAtAutomap(int bx, int by, int bz)
+{
+	const TAutomapKey Key{.bx = bx, .by = by, .bz = bz};
+	for (TAutomapBlock &Block : AutomapBlocks)
+		if (Block.bx == bx && Block.by == by && Block.bz == bz)
+			return {&Block.Color, std::span(&Block.Marks(0), static_cast<std::size_t>(Block.MarkCount))};
+	auto Its = AutomapCopies.find(Key);
+	if (Its == AutomapCopies.end()) {
+		if (AutomapCopies.size() >= AutomapMostCopies)
+			AutomapCopies.clear();
+		std::unique_ptr<TAutomapCopy> Copy;
+		if (const std::optional<std::string> Bytes = AutomapFile.Get(Key)) {
+			const auto Block = std::make_unique<TAutomapBlock>();
+			EmptyBlock(*Block);
+			if (ReadBlock(*Block, *Bytes)) {
+				Copy = std::make_unique<TAutomapCopy>();
+				Copy->Color = Block->Color;
+				for (int i = 0; i < Block->MarkCount; i++)
+					Copy->Marks.push_back(Block->Marks(i));
+			}
+		}
+		Its = AutomapCopies.emplace(Key, std::move(Copy)).first;
+	}
+	return Its->second ? TAutomapArea{&Its->second->Color, Its->second->Marks} : TAutomapArea{};
 }
 
 // Copies the marks of a block; x and y are block coordinates here, despite
