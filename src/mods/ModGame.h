@@ -367,6 +367,8 @@ public:
 	virtual void SetOption(std::string_view Name, bool Value) = 0;
 	virtual int ExperiencePerHour() = 0; // 0: not known yet
 	virtual void ResetExperiencePerHour() = 0;
+	virtual int Ping() { return -1; } // milliseconds to the server and back; -1: not known
+	virtual int Framerate() { return 0; }
 	virtual std::string CreatureMenu(std::uint32_t Id) = 0; // the client's menu of a creature, at the mouse; answers as an action
 	virtual std::string VipMenu(std::uint32_t Id) = 0;      // that of the VIP list, 0: of its free space; as CreatureMenu
 	virtual std::string OpenPrivateChat(std::string_view Name) = 0;

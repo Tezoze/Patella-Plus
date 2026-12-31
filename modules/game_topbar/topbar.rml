@@ -1,0 +1,22 @@
+<rml>
+<head>
+	<title>Top bar</title>
+	<link type="text/rcss" href="topbar.rcss"/>
+</head>
+<body>
+	<div class="topbar">
+		<div class="side">
+			<span class="world">{{world}}</span>
+			<span class="part" data-class-good="quality == 'good'" data-class-fair="quality == 'fair'" data-class-bad="quality == 'bad'"
+				tooltip="How long the way to the server and back takes">{{ping}}</span>
+			<span class="part">{{framerate}}</span>
+		</div>
+		<div class="middle" data-attr-tooltip="experienceText">
+			<span class="level">{{level}}</span>
+			<div class="back"><div class="share" data-style-width="percent + '%'"/></div>
+			<span class="percent">{{percent}}%</span>
+		</div>
+		<div class="side right"><span class="name">{{name}}</span><span class="clock">{{clock}}</span></div>
+	</div>
+</body>
+</rml>

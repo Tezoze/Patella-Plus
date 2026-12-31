@@ -7,6 +7,7 @@
 	<div class="minimap" id="minimap" help="minimap">
 		<div class="frame"/>
 		<minimap data-attr-zoom="zoom" data-attr-at="at"/>
+		<div class="ring"/>
 		<div class="compass" tooltip="Scroll automap (Alt+Cursor)">
 			<div class="north" data-event-click="scroll(0, -1)"/>
 			<div class="south" data-event-click="scroll(0, 1)"/>

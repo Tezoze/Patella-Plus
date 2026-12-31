@@ -218,7 +218,8 @@ void patella::TGUI::Redraw(bool Force)
 		Graphics().PrintFormattedText(1, SkinProperties().TooltipBorder + x, SkinProperties().TooltipBorder + y,
 			SkinProperties().TooltipFont, Tooltip);
 	}
-	if (ShowFPS || Preferences().GetShowFramerate()) {
+	const bool HasTopBar = MainWindow != nullptr && Mods().HasTopBar(); // Patella-Plus: which shows both
+	if (ShowFPS || (Preferences().GetShowFramerate() && !HasTopBar)) {
 		const double FPS = GraphicsEngine().GetSurface()->GetFPS();
 		TFixedString<64> Text;
 		// Stays _snprintf: printf's %f and std::format's differ for NaN ("-nan(ind)"), and a rate with more
@@ -228,19 +229,8 @@ void patella::TGUI::Redraw(bool Force)
 		Graphics().PrintText(1, 4, 4, FONT_BORDERED, Color, Text, 0);
 	}
 	// Patella-Plus: a new number each second, below the framerate where that is shown.
-	if (Preferences().GetShowPing() && MainWindow != nullptr) {
-		if (const int Now = GetMilliseconds(); PingTime == 0 || Now - PingTime >= 1000 || Now < PingTime) {
-			PingTime = Now;
-			Ping = Network.GetPing();
-			PingOfServer = -1;
-			// The dead are not answered.
-			if (Preferences().GetServerPing() && Session().GetConnectionState() == CONNECTION_IN_GAME && PlayerState().GetHealth() > 0) {
-				PingOfServer = ServerPing.Get(Now);
-				if (ServerPing.Ask(Now))
-					Communication.SendServerPing();
-			}
-		}
-		const int Shown = PingOfServer >= 0 ? PingOfServer : Ping;
+	if (Preferences().GetShowPing() && MainWindow != nullptr && !HasTopBar) {
+		const int Shown = GetPing();
 		const TRGBColor Color = Shown < 0 ? TRGBColor(200, 200, 200) : Shown < 150 ? TRGBColor(0, 192, 0)
 			: Shown < 300                                                          ? TRGBColor(192, 192, 0)
 																				   : TRGBColor(224, 64, 64);
@@ -288,6 +278,23 @@ void patella::TGUI::Redraw(bool Force)
 	}
 	GraphicsEngine().GetSurface()->FinishFrame();
 	Frames++;
+}
+
+// Patella-Plus: asked by the mods' top bar and by Redraw.
+int patella::TGUI::GetPing()
+{
+	if (const int Now = GetMilliseconds(); PingTime == 0 || Now - PingTime >= 1000 || Now < PingTime) {
+		PingTime = Now;
+		Ping = Network.GetPing();
+		PingOfServer = -1;
+		// The dead are not answered.
+		if (Preferences().GetShowPing() && Preferences().GetServerPing() && Session().GetConnectionState() == CONNECTION_IN_GAME && PlayerState().GetHealth() > 0) {
+			PingOfServer = ServerPing.Get(Now);
+			if (ServerPing.Ask(Now))
+				Communication.SendServerPing();
+		}
+	}
+	return PingOfServer >= 0 ? PingOfServer : Ping;
 }
 
 // Game packet 0x0a, once the connection state is 8.

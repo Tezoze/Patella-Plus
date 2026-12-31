@@ -1,6 +1,6 @@
 --!strict
 -- The action bars: slots for items and texts, each with a key of its own if the player gives it one. Three bars can stand between the
--- map and the console, three left and three right of the map; an option shows each. A bar has 50 slots, and the arrows at its ends and
+-- map and the console (or at its right, with the layout "modern"), three left and three right of the map; an option shows each. A bar has 50 slots, and the arrows at its ends and
 -- the mouse wheel bring those that have no room. An item is dragged onto a slot, or chosen with the crosshair; all else is in the menu
 -- of the slot's right click. A padlock locks all bars, as an option does, and another option shows the keys. Each character has its
 -- own slots. The keys of a bar work while it is shown, also those of the slots that have no room.

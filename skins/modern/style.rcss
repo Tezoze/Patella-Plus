@@ -1,0 +1,79 @@
+/* The skin "Modern": the colours. The frames, buttons and letters are pictures in images/, which tools/make_modern_skin.py draws. */
+
+body { color: #c3d3da; }
+h1, h2, h3, h4, h5, h6, strong, b, th { color: #ffffff; }
+hr { background-color: #24414e; }
+selection { background-color: #28717a; }
+button, input.button, input.submit, input.reset, tab { color: #d5e4ea; }
+button:hover { color: #ffffff; }
+button:disabled, input:disabled, textarea:disabled, select:disabled { color: #54707d; }
+input.text, textarea, select, secret { color: #e6f1f5; caret-color: #3fd0d8; }
+select selectbox { background-color: #11222c; border-color: #2f5262; }
+select selectbox option:hover, select selectbox option:checked { background-color: #1f4a56; }
+progress { border-color: #24414e; background-color: #081117; }
+progress fill { background-color: #3fd0d8; }
+
+/* ---- The screen ---- */
+
+#screen { background-color: #0a141b; }
+.corelib-gap { background-color: #0a141b; }
+.topbar { color: #8aa3ae; border-bottom: 1px #24414e; box-sizing: border-box; }
+.topbar .level { color: #3fd0d8; }
+.topbar .back { decorator: skin(progress); border-width: 0; background-color: transparent; }
+.topbar .share { decorator: skin(progress-filled); background-color: transparent; }
+
+/* ---- Windows ---- */
+
+.corelib-window > .bar > .title { color: #dcebf0; }
+.corelib-dialog { color: #c3d3da; }
+.corelib-dialog > .title { color: #e4eff3; }
+.corelib-dialog > .title.problem { color: #ef6a6f; }
+.corelib-dialog button.shut, .corelib-dialog button.shut:active:hover { color: #54707d; }
+.corelib-dropdown, .corelib-dropdown-list { color: #e6f1f5; }
+.corelib-dropdown > .arrow { background-color: #3fd0d8; }
+.corelib-dropdown-list > .row:hover { background-color: #1f4a56; }
+.corelib-field.shut, .corelib-field.fixed { color: #8aa3ae; }
+.corelib-check { color: #c3d3da; }
+.corelib-check:hover { color: #ffffff; }
+.corelib-check.shut { color: #54707d; }
+.corelib-list-foot { background-color: #081117; }
+.corelib-list > .rows { color: #c3d3da; }
+.corelib-list > .rows > .bar { background-color: #1f5560; }
+.client-option-found { border-color: #3fd0d8; }
+
+/* ---- The panel ---- */
+
+.minimap .ring { display: block; }
+.minimap .frame { decorator: none; }
+.inventory .caption { color: #8aa3ae; }
+
+/* ---- The chat and the action bars ---- */
+
+.console .tab { padding-top: 3px; font-family: smooth; color: #7f98a4; }
+.console .tab.unread { color: #ff8a7a; }
+.console .tab.flashing { color: #ffffff; }
+.console .tab.active { color: #ffffff; }
+.console #line { color: #a9c4ff; }
+.console #line.loud { color: #e6f1f5; }
+.actionbar .arrow div { background-color: #b4ccd6; }
+.actionbar .end .arrow div { background-color: #35505c; }
+.actionbar .slot .key { background-color: #0a151cc0; }
+.actionbar .slot .text { color: #8aa3ae; }
+.actionbar .slot .text.sent { color: #ffffff; }
+.actionbar .slot .frame { border-color: #3fd0d8; }
+
+/* ---- The windows of the columns ---- */
+
+.battle .row { color: #c3d3da; }
+.skills .separator { background-color: #24414e; }
+.npctrade .list { background-color: #081117; }
+.npctrade .ware.selected { background-color: #1f5560; }
+.npctrade .ware.poor { color: #54707d; }
+
+/* ---- The menus, the dialogs and the options ---- */
+
+.client-menu .entry { color: #d5e4ea; }
+.client-menu .entry:hover { background-color: #1f5560; }
+.client-dialog .frame { color: #c3d3da; }
+.client-option-choice { color: #e6f1f5; }
+.client-skin, .corelib-list > .rows > .bar.client-skin, .client-hotkey, .corelib-list > .rows > .bar.client-hotkey { color: #c3d3da; }

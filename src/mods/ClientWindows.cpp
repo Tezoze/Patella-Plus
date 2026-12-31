@@ -429,6 +429,10 @@ public:
 	bool IsSmooth() override { return ::Preferences().GetAntialiasing(); }
 	bool Letters(ui::TPageFont Font, ui::TLetters &Out) override
 	{
+		if (const auto &Its = Fonts.at(static_cast<std::size_t>(Font))) {
+			Out = *Its;
+			return true;
+		}
 		return Try([&] {
 			constexpr std::array Numbers{FONT_SMOOTH, FONT_SHARP, FONT_BORDERED, FONT_SMALL}; // in TPageFont's order
 			static_assert(Numbers.size() == ui::PageFonts);
@@ -466,6 +470,7 @@ public:
 		++Changes;
 		Images.Clear();
 		ForClient.clear();
+		Fonts = {};
 		StartPicture.Pixels = {};
 		++StartPicture.Version;
 		for (const TImageFile &File : Files) {
@@ -474,13 +479,28 @@ public:
 			std::string Problem;
 			if (!ReadPng(File.Png, Its, IsStart ? MaxStartSize : MaxImageSize)) Problem = std::format("it can't be read, or is larger than {} pixels", IsStart ? MaxStartSize : MaxImageSize);
 			else if (IsStart) StartPicture.Pixels = std::move(Its);
-			else if (const auto Entry = std::ranges::find(SkinImages(), File.Name, &TSkinImage::File); Entry != SkinImages().end()) Problem = Add(*Entry, File, std::move(Its));
+			else if (const auto Font = std::ranges::find(FontImages, File.Name); Font != FontImages.end()) {
+				if (auto Letters = LettersOf(File, std::move(Its))) Fonts.at(static_cast<std::size_t>(Font - FontImages.begin())) = std::move(*Letters);
+				else Problem = std::move(Letters.error());
+			} else if (const auto Entry = std::ranges::find(SkinImages(), File.Name, &TSkinImage::File); Entry != SkinImages().end()) Problem = Add(*Entry, File, std::move(Its));
 			if (!Problem.empty()) Problems.push_back(std::format("images/{}.png: {}", File.Name, Problem));
 		}
 		return Problems;
 	}
-	// Over the client's picture 4, whose size Out has.
-	void PaintForClient(ui::TPixels &Out) const
+	// Over the client's picture 4, whose size Out has; first what the pages see of that.
+	// The client's own drawing gets the frames and buttons, too, where a skin's are as large: it still draws a few, as the frame of the
+	// map. The pages have them by name: some share their places in the client's picture, and a skin may change only one of those.
+	void PaintForClient(ui::TPixels &Out)
+	{
+		OverOwn = Out;
+		PaintSingle(OverOwn);
+		Images.PaintOver(Out, [&](std::string_view Name) -> std::optional<ui::TSkinParts> {
+			ui::TSkinParts Own;
+			return ClientSkin(Name, Own) ? std::optional(Own) : std::nullopt; }, TGraphics::SkinHole);
+		PaintSingle(Out);
+	}
+	void SeeOnly(const ui::TPixels &Out) { OverOwn = Out; }
+	void PaintSingle(ui::TPixels &Out) const
 	{
 		for (const auto &[Name, Its] : ForClient) {
 			const ui::TArea Area = ClientArea(Name);
@@ -492,7 +512,7 @@ public:
 				}
 		}
 	}
-	[[nodiscard]] bool PaintsForClient() const { return !ForClient.empty(); }
+	[[nodiscard]] bool PaintsForClient() const { return !ForClient.empty() || !Images.IsEmpty(); }
 	std::vector<std::pair<std::string, std::string>> OwnImages()
 	{
 		std::vector<std::pair<std::string, std::string>> Result;
@@ -578,7 +598,10 @@ private:
 	bool ClientSkins(ui::TPixels &Out, bool IsWithoutSkin)
 	{
 		return Try([&] {
-			if (!(IsWithoutSkin ? ::Graphics().ReadOwnPicture(PictureOfSkins, Out.Colors, Out.Width, Out.Height) : ::Graphics().ReadPicture(PictureOfSkins, Out.Colors, Out.Width, Out.Height))) return false;
+			if (!::Graphics().ReadOwnPicture(PictureOfSkins, Out.Colors, Out.Width, Out.Height)) return false;
+			if (!IsWithoutSkin && OverOwn.Width == Out.Width && OverOwn.Height == Out.Height)
+				std::ranges::transform(Out.Colors, OverOwn.Colors, Out.Colors.begin(), [](std::uint32_t Its, std::uint32_t Over) { return Over == TGraphics::SkinHole ? 0U : Over >> 24 == 255 ? Over
+																																															   : Its; });
 			if (HasEventHelp(::Preferences().GetClientVersion())) return true;
 			ui::TPixels Hints; // 8.60's tutorial hints: below the skins
 			if (!::Graphics().ReadPicture(PictureOfHints, Hints.Colors, Hints.Width, Hints.Height)) return true;
@@ -711,6 +734,8 @@ private:
 	int HintsTop = 0; // in what ClientSkins gave
 	TImageSet Images;
 	std::vector<std::pair<std::string_view, ui::TPixels>> ForClient; // each as large as its place
+	ui::TPixels OverOwn;                                             // the skin's over the client's picture, as the pages see it
+	std::array<std::optional<ui::TLetters>, ui::PageFonts> Fonts;    // of a skin
 	unsigned Changes = 0;
 };
 
@@ -874,6 +899,7 @@ private:
 	void Repaint()
 	{
 		ui::TPixels Its = SkinPicture;
+		Pictures.SeeOnly(Its);
 		if (Pictures.PaintsForClient()) {
 			if (Its.Colors.empty() && ::Graphics().ReadOwnPicture(PictureOfSkins, Its.Colors, Its.Width, Its.Height)) std::ranges::fill(Its.Colors, 0U);
 			Pictures.PaintForClient(Its);

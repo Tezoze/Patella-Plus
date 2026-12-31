@@ -34,6 +34,7 @@ constexpr TSkinImage Table[] = {
 	{"ui/slot-highlight", {"slot-highlight"}},
 	{"ui/resizer", {"resizer"}},
 	{"ui/compass", {"compass"}},
+	{"ui/minimap-ring", {"minimap-ring"}},
 	{"ui/check-frame", {"check-frame"}},
 	{"ui/progress", {"progress"}},
 	{"ui/progress-filled", {"progress-filled"}},
@@ -321,6 +322,37 @@ ui::TPixels ComposeImage(const ui::TPixels &From, std::span<const TParts> States
 	return Result;
 }
 
+std::expected<ui::TLetters, std::string> LettersOf(const TImageFile &File, ui::TPixels Pixels)
+{
+	constexpr int PerLine = 32, Rows = 7, Most = 64;
+	ui::TLetters Its;
+	const int Width = Pixels.Width / PerLine, Height = Pixels.Height / Rows;
+	if (Width <= 0 || Height <= 0 || Pixels.Width % PerLine != 0 || Pixels.Height % Rows != 0 || Width > Most || Height > Most)
+		return std::unexpected(std::format("it has {}x{} pixels, and must have {} letters in each of {} rows", Pixels.Width, Pixels.Height, PerLine, Rows));
+	if (!File.Widths.empty() && (File.Widths.size() != Its.Widths.size() || std::ranges::any_of(File.Widths, [Width](int One) { return One < 0 || One > Width; })))
+		return std::unexpected(std::format("\"widths\" are {} numbers, each at most {}", Its.Widths.size(), Width));
+	Its.PerLine = PerLine;
+	Its.CellWidth = Width;
+	Its.CellHeight = Height;
+	for (std::size_t Letter = 0; Letter < Its.Widths.size(); ++Letter) {
+		const int AtX = static_cast<int>(Letter) % PerLine * Width, AtY = static_cast<int>(Letter) / PerLine * Height;
+		int Right = 0, Bottom = 0;
+		for (int y = 0; y < Height; ++y)
+			for (int x = 0; x < Width; ++x)
+				if (Pixels.Colors[static_cast<std::size_t>(AtY + y) * static_cast<std::size_t>(Pixels.Width) + static_cast<std::size_t>(AtX + x)] >> 24 != 0) {
+					Right = (std::max)(Right, x + 1);
+					Bottom = y + 1;
+				}
+		Its.Widths[Letter] = File.Widths.empty() ? (std::min)(Right + 1, Width) : File.Widths[Letter];
+		Its.Heights[Letter] = (std::max)(Bottom, 1);
+		Its.Height = (std::max)(Its.Height, Bottom);
+	}
+	if (Its.Height == 0) return std::unexpected("there is no letter in it");
+	Its.LineHeight = File.Line > 0 ? File.Line : Its.Height;
+	Its.Image = std::move(Pixels);
+	return Its;
+}
+
 std::string TImageSet::Add(const TSkinImage &Its, const TImageFile &File, ui::TPixels Pixels, const TBorder &Own)
 {
 	const int Rows = static_cast<int>(Its.Count()) + (File.HasHover ? 1 : 0);
@@ -342,6 +374,31 @@ std::string TImageSet::Add(const TSkinImage &Its, const TImageFile &File, ui::TP
 	Width = (std::max)(Width, x);
 	Images.push_back(std::move(New));
 	return {};
+}
+
+void TImageSet::Paint(ui::TPixels &Out, const TPlaced &Its, std::size_t State, const TParts &Parts, std::uint32_t Hole)
+{
+	const int Height = Its.Pixels.Height / (static_cast<int>(Its.Skins.size()) + (Its.HasHover ? 1 : 0));
+	const auto Own = Cut(0, static_cast<int>(State) * Height, Its.Pixels.Width, Height, Its.Border);
+	const TBorder Inner = BorderOf(Parts);
+	for (std::size_t Part = 0; Part < TParts::Count; ++Part) {
+		const ui::TArea &From = Own[Part], &To = Parts.Areas[Part];
+		// An edge and the middle are repeated: they may be longer there.
+		const bool IsColumn = Part % 3 == 1, IsRow = Part / 3 == 1;
+		if (From.Width <= 0 || From.Height <= 0 || (!IsColumn && From.Width != To.Width) || (!IsRow && From.Height != To.Height)) continue;
+		// Where it begins in the image: beside a corner that is less wide than the border it begins before the middle.
+		const bool IsMiddle = Part == TParts::Middle;
+		const int Left = IsColumn ? (IsMiddle ? Inner.Left : Parts.Areas[Part - 1].Width) - Its.Border.Left : 0, Top = IsRow ? (IsMiddle ? Inner.Top : Parts.Areas[Part - 3].Height) - Its.Border.Top : 0;
+		const auto In = [](int At, int Size) { return At < 0 ? At : At % Size; };
+		for (int Row = 0; Row < To.Height; ++Row)
+			for (int Column = 0; Column < To.Width; ++Column) {
+				const int AtX = To.x + Column, AtY = To.y + Row;
+				if (AtX < 0 || AtY < 0 || AtX >= Out.Width || AtY >= Out.Height) continue;
+				const std::uint32_t Color = Its.Pixels.Colors[static_cast<std::size_t>(From.y + In(Row + Top, From.Height)) * static_cast<std::size_t>(Its.Pixels.Width) + static_cast<std::size_t>(From.x + In(Column + Left, From.Width))], Alpha = Color >> 24;
+				const auto Whole = [&](int Shift) { return (std::min)((Color >> Shift & 255U) * 255U / Alpha, 255U) << Shift; };
+				Out.Colors[static_cast<std::size_t>(AtY) * static_cast<std::size_t>(Out.Width) + static_cast<std::size_t>(AtX)] = Alpha < 128 ? Hole : 0xFF000000U | Whole(16) | Whole(8) | Whole(0);
+			}
+	}
 }
 
 void TImageSet::Clear() { *this = {}; }

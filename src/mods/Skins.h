@@ -5,11 +5,14 @@
 
 #pragma once
 
+#include "mods/Files.h"
 #include "mods/Package.h"
 #include "mods/SkinImages.h"
 
 #include <expected>
 #include <filesystem>
+#include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,9 +23,20 @@ namespace patella::mods {
 struct TSkinFiles {
 	std::string Style, Picture;
 	std::vector<TImageFile> Images;
+	std::string Layout;                // skin.json's: how the modules place all; empty: as Classic
 	std::vector<std::string> Problems; // images that are left out, each a text for the player
 	bool operator==(const TSkinFiles &) const = default;
 };
+
+inline constexpr std::string_view ModernLayout = "modern"; // the only other one
+
+// One of the client's own or a folder in skins/, which comes instead of an own one with its id.
+struct TSkinPackage {
+	TPackage Package;
+	std::shared_ptr<IPackageFiles> Files; // of an own one; else none
+};
+[[nodiscard]] std::vector<TSkinPackage> AllSkins(const std::filesystem::path &SkinsFolder, std::span<const TOwnFile> Own);
+[[nodiscard]] std::expected<TSkinFiles, std::string> ReadSkin(const TSkinPackage &Its, int Version);
 
 // Package is one of FindSkins without a Problem. A picture for another version alone is no mistake: then both are empty. The error is
 // a text for the player.

@@ -2,6 +2,8 @@
 .minimap { decorator: skin(background); }
 .minimap .frame { position: absolute; left: 8px; top: 4px; width: 108px; height: 108px; decorator: skin(field); }
 .minimap minimap { position: absolute; left: 9px; top: 5px; width: 106px; height: 106px; drag: block; }
+/* A skin can make it round. */
+.minimap .ring { display: none; position: absolute; left: 8px; top: 4px; width: 108px; height: 108px; pointer-events: none; decorator: skin(minimap-ring); }
 
 /* The buttons. As large as their pictures. The mouse doesn't move the row with one. */
 .minimap button { position: absolute; width: 20px; height: 20px; padding: 0; drag: block; }

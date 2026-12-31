@@ -7,6 +7,7 @@
 #include "mods/Package.h"
 #include "mods/ScreenApi.h"
 #include "mods/UiApi.h"
+#include "types/Cp1252.h"
 
 #include <lua.h>
 #include <lualib.h>
@@ -1284,6 +1285,33 @@ int GameIsInside(TCallContext &Call)
 	return 1;
 }
 
+int GameWorld(TCallContext &Call)
+{
+	PushValue(Call.L, text::Cp1252ToUtf8(Call.Context.Game.World()));
+	return 1;
+}
+
+int GamePing(TCallContext &Call)
+{
+	const int Ping = Call.Context.Game.Ping();
+	if (Ping < 0) lua_pushnil(Call.L);
+	else PushValue(Call.L, Ping);
+	return 1;
+}
+
+int GameFramerate(TCallContext &Call)
+{
+	PushValue(Call.L, Call.Context.Game.Framerate());
+	return 1;
+}
+
+int ClientLayout(TCallContext &Call)
+{
+	const std::string_view Its = Call.Context.Layout();
+	PushValue(Call.L, std::string(Its.empty() ? "classic" : Its));
+	return 1;
+}
+
 int GameVersion(TCallContext &Call)
 {
 	PushValue(Call.L, Call.Context.Game.Version());
@@ -1589,6 +1617,9 @@ std::vector<TApiEntry> MakeTable()
 		AtAnyTime(MakeValue("game", "version", Integer, "The game's version, such as 772. To find out what it can do, use game.has.", GameVersion)),
 		AtAnyTime(MakeFunction("game", "has", {{"feature", Text, false, FeatureWords, true}}, Boolean, "Whether this version of the game has a feature; false for one that this client doesn't know.", GameHas)),
 		AtAnyTime(MakeValue("game", "isInside", Boolean, "Whether you are in the game. Always true for a mod, which runs only there.", GameIsInside)),
+		ForModulesInGame(MakeValue("game", "world", Text, "The name of the world you are in.", GameWorld)),
+		ForModulesInGame(MakeValue("game", "ping", Integer, "The milliseconds to the server and back, or nil while they aren't known. A new number each second.", GamePing, nullptr, MayBeNil)),
+		ForModules(MakeValue("game", "framerate", Integer, "How many pictures the client draws in a second.", GameFramerate)),
 		MakeEvent("game", "onEnter", {}, "Calls handler when you have entered the game and its values are there. Never in a mod: it starts only then."),
 		MakeEvent("game", "onLeave", {}, "Calls handler when you leave the game, just before a mod ends."),
 
@@ -1597,6 +1628,7 @@ std::vector<TApiEntry> MakeTable()
 		ForModules(MakeEvent("client", "onClose", {{"name", Text}}, "Calls handler when a window is gone. All go with the client's game window: after game.onLeave, or later where the server ended the game.")),
 		ForModules(MakeEvent("client", "onBlink", {{"isOn", Boolean}}, "Calls handler when the client's blinking marks change between shown and hidden; isOn: they are shown.")),
 		ForModules(MakeEvent("client", "onOpenChange", {{"name", Text, false, ToggleWords}, {"isOpen", Boolean}}, "Calls handler when client.isOpen of a window has changed, whoever changed it.")),
+		ForModules(MakeValue("client", "layout", Text, "How the chosen skin wants the screen: \"classic\" or \"modern\". Another one starts the modules anew.", ClientLayout)),
 		ForModulesInGame(MakeFunction("client", "run", {{"command", Text, false, CommandWords}}, Nothing,
 			"Runs one of the client's commands. An action: one per key press or click. An error while a dialog is open, or in a version without it.", ClientRun, false, CommandProblem)),
 		ForModules(MakeFunction("client", "start", {{"button", Text, false, StartWords}}, Nothing,

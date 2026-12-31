@@ -539,6 +539,7 @@ public:
 	TMod &Running() override { return Set != nullptr && Set->Running != nullptr ? static_cast<TMod &>(*Set->Running) : *this; }
 	bool IsModule() const override { return Set != nullptr; }
 	bool IsInside() const override { return Set == nullptr || Set->IsInside; }
+	std::string_view Layout() const override { return Host.UsedSkin.Layout; }
 	// A module's keys work as long as the game's window is there, as the client's did: also before the server has told the
 	// player's values, and after an error of the server.
 	[[nodiscard]] bool HasKeys() const { return !IsOver && !IsStopped && (IsInside() || Game.HasWindow()); }
@@ -1915,10 +1916,11 @@ TSkinList THost::Skins()
 		Result.Chosen = Skin.value_or("");
 		const std::u8string Path = Folders.Skins.u8string();
 		Result.Folder = text::Utf8ToCp1252({reinterpret_cast<const char *>(Path.data()), Path.size()});
-		for (const TPackage &Its : FindSkins(Folders.Skins)) {
+		for (const TSkinPackage &One : AllSkins(Folders.Skins, Parts.OwnSkins)) {
+			const TPackage &Its = One.Package;
 			std::string Problem = Its.Problem;
 			if (Problem.empty()) {
-				if (const auto Files = ReadSkin(Its, Game.Version()); !Files) Problem = Files.error();
+				if (const auto Files = ReadSkin(One, Game.Version()); !Files) Problem = Files.error();
 				else if (!Files->Problems.empty()) Problem = Files->Problems.front();
 			}
 			if (Problem.empty() && Its.Id == Result.Chosen) Problem = SkinProblem;
@@ -1988,12 +1990,12 @@ void THost::FollowSkin()
 		std::string Name = "Skins";
 		TSkinFiles Files;
 		if (!Skin->empty()) {
-			const std::vector<TPackage> All = FindSkins(Folders.Skins);
-			const auto Its = std::ranges::find_if(All, [this](const TPackage &One) { return One.Problem.empty() && One.Id == *Skin; });
+			const std::vector<TSkinPackage> All = AllSkins(Folders.Skins, Parts.OwnSkins);
+			const auto Its = std::ranges::find_if(All, [this](const TSkinPackage &One) { return One.Package.Problem.empty() && One.Package.Id == *Skin; });
 			if (Its == All.end()) {
 				SkinProblem = std::format("there is no skin \"{}\"", *Skin);
 			} else {
-				Name = Its->Name;
+				Name = Its->Package.Name;
 				if (auto Read = ReadSkin(*Its, SkinVersion))
 					Files = std::move(*Read);
 				else
@@ -2034,6 +2036,11 @@ std::string THost::UseSkin(const TSkinFiles &Its)
 		UsedSkin.Problems = Its.Problems;
 		std::ranges::move(Parts.SetSkinImages(Its.Images), std::back_inserter(UsedSkin.Problems));
 		UsedSkin.Images = Its.Images;
+	}
+	if (Its.Layout != UsedSkin.Layout) { // the modules place all when they start
+		UsedSkin.Layout = Its.Layout;
+		if (Shelf != nullptr) Wish = TModuleShelf::TWhy::Asked;
+		NextStart = 0;
 	}
 	return {};
 }

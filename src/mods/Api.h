@@ -212,8 +212,9 @@ public:
 
 	// Of the client's own modules; a mod can't call what needs these.
 	virtual bool IsModule() const { return false; }
-	virtual std::string PlainId() const { return {}; } // "game_skills"
-	virtual bool IsInside() const { return true; }     // the game; a mod always is
+	virtual std::string PlainId() const { return {}; }     // "game_skills"
+	virtual bool IsInside() const { return true; }         // the game; a mod always is
+	virtual std::string_view Layout() const { return {}; } // the skin's; empty: as Classic
 	virtual ui::IScreen *Screen() { return nullptr; }
 	virtual TSetParts *Parts() { return nullptr; }
 	// Of a kind of dialog; with a problem Handler is the caller's.

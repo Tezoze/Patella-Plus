@@ -44,6 +44,7 @@ struct TModuleParts {
 	IClientParts *Client = nullptr;                                                              // outlives the host; nullptr: no part is open, and nobody hears of the modules' wishes
 	std::function<std::vector<std::string>(const std::vector<TImageFile> &)> SetSkinImages = {}; // instead of the ones before; the answer names each that isn't used
 	std::function<std::vector<std::pair<std::string, std::string>>()> OwnImages = {};            // the client's own, each a name and a PNG
+	std::span<const TOwnFile> OwnSkins = {};                                                     // OwnSkins(); outlives the host
 };
 
 // The ids in the order in which the modules start: what one needs comes before it, else they go by name. The error is a text for

@@ -3,6 +3,8 @@ not cover:
 
 - src/Extern, which keeps the licenses stated in its files (regexp: Henry
   Spencer's, University of Toronto; glh: its own terms);
+- the letters of the skin "Modern" (skins/modern/images/fonts), which are drawn
+  from Noto Sans: SIL Open Font License 1.1, packaging/licenses/NotoSans.txt;
 - Tibia, its client and its data files (Tibia.exe, Tibia.dat, Tibia.spr,
   Tibia.pic, Tibia.cfg), which belong to CipSoft GmbH, are not part of this
   repository and are not licensed by it. Nothing here grants any right to them.

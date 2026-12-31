@@ -28,6 +28,9 @@ struct TSkinImage {
 };
 [[nodiscard]] std::span<const TSkinImage> SkinImages();
 
+// The letters of a font: 224, 32 in a row, from the blank on in Windows-1252's order, white on nothing.
+inline constexpr std::array<std::string_view, ui::PageFonts> FontImages{"fonts/smooth", "fonts/sharp", "fonts/bordered", "fonts/small"}; // as ui::TPageFont
+
 // The picture of the start screen, which has any size.
 inline constexpr std::string_view StartImage = "background";
 
@@ -40,15 +43,20 @@ struct TBorder {
 
 // A file of a skin, and what its skin.json says about it.
 struct TImageFile {
-	std::string Name; // a TSkinImage's File, or StartImage
+	std::string Name; // a TSkinImage's File, one of FontImages, or StartImage
 	std::string Png;
 	std::optional<TBorder> Border; // none: the client's
 	bool HasHover = false;         // one more state, the last: under the mouse
+	std::vector<int> Widths = {};  // of a font: of each letter; empty: as far as it goes
+	int Line = 0;                  // of a font: the height of a line; 0: that of a letter
 	bool operator==(const TImageFile &) const = default;
 };
 
 // The client's own parts as one image. States that the client's files don't have are left out; without any the image is empty.
 [[nodiscard]] ui::TPixels ComposeImage(const ui::TPixels &From, std::span<const ui::TSkinParts> States);
+
+// A font of a skin. The error is a text for the player.
+[[nodiscard]] std::expected<ui::TLetters, std::string> LettersOf(const TImageFile &File, ui::TPixels Pixels);
 
 // What the skins of the images are, in one picture below Under. The error of an image is a text for the player.
 class TImageSet {
@@ -56,9 +64,17 @@ public:
 	// Own: the client's border of the first state.
 	std::string Add(const TSkinImage &Its, const TImageFile &File, ui::TPixels Pixels, const TBorder &Own);
 	void Clear();
+	[[nodiscard]] bool IsEmpty() const { return Images.empty(); }
 	// Under gets all images below what it has, and the places in it are known from then on.
 	void AppendTo(ui::TPixels &Under);
 	[[nodiscard]] const ui::TSkinParts *Find(std::string_view Skin) const;
+	// Paints them over Out where Parts, the client's own, are: each part that is as large there. Hole: what is nearly nothing.
+	template <typename TPartsOf> void PaintOver(ui::TPixels &Out, TPartsOf &&PartsOf, std::uint32_t Hole) const
+	{
+		for (const TPlaced &Its : Images)
+			for (std::size_t State = 0; State < Its.Skins.size(); ++State)
+				if (const std::optional<ui::TSkinParts> Parts = PartsOf(Its.Skins[State])) Paint(Out, Its, State, *Parts, Hole);
+	}
 
 private:
 	struct TPlaced {
@@ -68,6 +84,7 @@ private:
 		bool HasHover = false;
 		int x = 0, y = 0; // among the images
 	};
+	static void Paint(ui::TPixels &Out, const TPlaced &Its, std::size_t State, const ui::TSkinParts &Parts, std::uint32_t Hole);
 	std::vector<TPlaced> Images;
 	std::map<std::string_view, ui::TSkinParts> Places;
 	int x = 0, y = 0, RowHeight = 0, Width = 0;

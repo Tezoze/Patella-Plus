@@ -22,6 +22,7 @@
 #include "Objects.h"
 #include "Preferences.h"
 #include "Status.h"
+#include "Surface.h"
 #include "Talk.h"
 #include "Utils.h"
 #include "common.h"
@@ -44,6 +45,7 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -59,6 +61,8 @@
 namespace patella::mods {
 
 namespace {
+
+std::optional<int> FramerateAsked; // when a module last did
 
 // Host.h's words are for numbers, since it can't include Talk.h.
 static_assert(TalkWord(TALK_SAY) == "say" && TalkWord(TALK_WHISPER) == "whisper" && TalkWord(TALK_YELL) == "yell");
@@ -878,6 +882,12 @@ public:
 		Its->Set(Value);
 	}
 
+	int Ping() override { return IsInGame() ? ::GUI().GetPing() : -1; }
+	int Framerate() override
+	{
+		FramerateAsked = GetMilliseconds();
+		return static_cast<int>(std::lround(::GraphicsEngine().GetSurface()->GetFPS()));
+	}
 	int ExperiencePerHour() override { return IsInGame() ? ::PlayerState().GetExperiencePerHour() : 0; }
 	void ResetExperiencePerHour() override
 	{
@@ -1305,6 +1315,12 @@ public:
 	{
 		if (THost *Used = MakeHost()) Used->SelectSkin(Id);
 	}
+	// The row asks each second: without it, or after an error in it, the client shows both itself.
+	bool HasTopBar() const override
+	{
+		const int Ago = FramerateAsked ? GetMilliseconds() - *FramerateAsked : -1;
+		return Host != nullptr && Host->HasTopBar() && Ago >= 0 && Ago < 3000;
+	}
 	void MakeSkin() override
 	{
 		if (THost *Used = MakeHost()) Used->MakeSkin();
@@ -1330,6 +1346,7 @@ private:
 				Parts.SetSkinPicture = [this](std::string_view Png) { return Windows->SetSkinPicture(Png); };
 				Parts.SetSkinImages = [this](const std::vector<TImageFile> &Files) { return Windows->SetSkinImages(Files); };
 				Parts.OwnImages = [this] { return Windows->OwnImages(); };
+				Parts.OwnSkins = OwnSkins();
 			}
 			Host = std::make_unique<THost>(Game, *Windows, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data", Folder / "modules", Folder / "skins"}, Settings, std::move(Parts));
 		} catch (...) {

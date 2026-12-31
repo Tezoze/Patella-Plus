@@ -4,5 +4,6 @@
 *.dat binary
 *.spr binary
 *.pic binary
+*.png binary
 # The seeds of fuzz targets, which this repository does not have: their bytes as written, line ends included.
 tests/fuzz/seeds/** binary

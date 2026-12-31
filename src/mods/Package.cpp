@@ -572,17 +572,19 @@ std::vector<TPackage> FindIn(const fs::path &All, TWhat What)
 std::vector<TPackage> FindPackages(const fs::path &ModsFolder) { return FindIn(ModsFolder, TWhat::Mod); }
 std::vector<TPackage> FindSkins(const fs::path &SkinsFolder) { return FindIn(SkinsFolder, TWhat::Skin); }
 
-TPackage ReadModule(IPackageFiles &Files, const std::string &FolderName)
+namespace {
+
+TPackage ReadFrom(IPackageFiles &Files, const std::string &FolderName, TWhat What)
 {
 	TPackage Package;
 	try {
 		Package.Name = FolderName;
-		const auto Text = Files.Read("module.json", MaxModJsonBytes >> 20);
+		const auto Text = Files.Read(JsonFile(What), MaxModJsonBytes >> 20);
 		if (!Text) {
 			// Whatever Files answers, a package with no Problem is a good one.
-			Package.Problem = Text.error().empty() ? "module.json cannot be read" : Text.error();
+			Package.Problem = Text.error().empty() ? JsonFile(What) + std::string(" cannot be read") : Text.error();
 		} else {
-			ReadPackage(*Text, FolderName, Package, TWhat::Module);
+			ReadPackage(*Text, FolderName, Package, What);
 		}
 		return Package;
 	} catch (...) {
@@ -593,6 +595,11 @@ TPackage ReadModule(IPackageFiles &Files, const std::string &FolderName)
 	Package.Problem = "cannot be used";
 	return Package;
 }
+
+} // namespace
+
+TPackage ReadModule(IPackageFiles &Files, const std::string &FolderName) { return ReadFrom(Files, FolderName, TWhat::Module); }
+TPackage ReadOwnSkin(IPackageFiles &Files, const std::string &FolderName) { return ReadFrom(Files, FolderName, TWhat::Skin); }
 
 std::expected<fs::path, std::string> PathInside(const TPackage &Package, std::string_view Name)
 {

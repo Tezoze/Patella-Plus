@@ -343,6 +343,7 @@ public:
 	void KeyPress(int Key);
 	void KeyRelease(int Key); // Patella-Plus
 	void ReleaseKeys();       // Patella-Plus
+	int GetPing();            // Patella-Plus: a new number each second, -1: not known; the server's own where the player wants that shown
 	// Patella-Plus, for the mods (Control.cpp): SdlFrame.cpp calls NoteKey for every key down, before KeyPress gets the key
 	// and its character. PressDigit is for Ctrl with a digit, which the client has never known.
 	void NoteKey(bool Repeat, bool IsModifier, bool IsLetter);

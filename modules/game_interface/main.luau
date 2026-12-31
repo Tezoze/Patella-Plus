@@ -1,6 +1,7 @@
 --!strict
 -- The screen of the game: the map and the console in the middle, at the right the panel and below it a column of windows.
 -- Two more columns come with the player's options. Other modules can add some, too, and put something of their own over the map.
+-- With the layout "modern" of a skin the bar that is else between the map and the console is at the right of the console.
 
 local corelib = modules.require("corelib")
 local panel = require("panel")
@@ -12,15 +13,21 @@ local MAP_FRAME = 5 -- around what is seen of the world, which is 15 tiles wide 
 local PANEL_FRAME = 2
 local LEAST_MIDDLE = 240 -- the client draws no map that is less wide
 
+local isModern = client.layout == "modern" -- another skin starts the modules anew
+local DIVIDER = 5 -- between the console and the bar beside it
+local LEAST_CHAT, MOST_CHAT = 220, 480 -- its width, until the player gives it another one
+local GOOD_BAR, LEAST_BAR = 205, 100 -- of the bar beside it: it leaves the console less before it gets less than the first; below the second there is none
+local FIRST_CHAT = 126 -- its height
+
 local function idIn(root: Element, id: string): Element
 	return root:find(id) :: Element
 end
 
 local page = ui.load("screen.rml")
-local screen, layer = idIn(page, "screen"), idIn(page, "layer")
+local screen, layer, topElement = idIn(page, "screen"), idIn(page, "layer"), idIn(page, "top-row")
 local left, middle, right = idIn(screen, "left"), idIn(screen, "middle"), idIn(screen, "right")
 local mapElement, splitter, consoleElement = idIn(middle, "map"), idIn(middle, "splitter"), idIn(middle, "console")
-local barElement = idIn(middle, "under-map")
+local barElement, divider = idIn(middle, "under-map"), idIn(middle, "divider")
 local besideElements = { left = idIn(middle, "beside-left"), right = idIn(middle, "beside-right") }
 local gap, background = idIn(middle, "gap"), idIn(middle, "background")
 local panelElement, rows = idIn(right, "panel"), idIn(right, "rows")
@@ -28,14 +35,17 @@ local panelElement, rows = idIn(right, "panel"), idIn(right, "rows")
 export type Rectangle = { x: number, y: number, width: number, height: number }
 export type Boxes = { map: Rectangle, console: Rectangle, panel: Rectangle }
 
-local width, height = 0, 0 -- of the screen; 0: not known yet
+local width, height = 0, 0 -- of the screen without the row at the top; 0: not known yet
+local topHeight = 0 -- of that row
 type Console = { minHeight: number, height: number, place: Place? }
 local map: Part? = nil -- while there is a game
 local console: Console? = nil -- while a module makes it; else the map has its room
 local isStarting = true -- what is open already is told before any timer runs
 local isSaved = false -- this set of modules came while the game was open: the player has saved a file
 local mapHeight = 0
-local barHeight = 0 -- between the splitter and the console, or below the map; 0: there is none
+local barHeight = 0 -- between the splitter and the console, or below the map, or beside the console; 0: there is none
+local chatWidth: number? = nil -- that the player wants beside the bar
+local WIDER_MAP = if isModern then "wider-map-modern" else "wider-map" -- each layout has its own
 type Beside = { width: number, step: number }
 local beside: { [string]: Beside } = {} -- the bars at the map's sides
 local slack = 0 -- what the map had besides: its picture is made for both
@@ -52,13 +62,37 @@ local told: Boxes? = nil -- as they heard it last, in this game
 
 -- ---- The layout ----
 
+-- What the bar takes of the map's height.
+local function barTakes(): number
+	return if isModern then 0 else barHeight
+end
+
 -- Between the map and the console: the splitter and the bar.
 local function between(): number
-	return SPLITTER + barHeight
+	return SPLITTER + barTakes()
+end
+
+-- The console is not lower than the bar beside it.
+local function leastOfConsole(itsConsole: Console): number
+	return if isModern then math.max(itsConsole.minHeight, barHeight) else itsConsole.minHeight
 end
 
 local function mostOfMap(itsMap: Part, itsConsole: Console): number
-	return math.max(height - itsConsole.minHeight - between(), itsMap.minHeight)
+	return math.max(height - leastOfConsole(itsConsole) - between(), itsMap.minHeight)
+end
+
+-- How wide the console is, and the bar at its right.
+local function shareBelow(middleWidth: number): (number, number)
+	if not isModern or barHeight == 0 then
+		return middleWidth, 0
+	end
+	local room = middleWidth - DIVIDER
+	local wanted = chatWidth or math.min(room * 2 // 5, MOST_CHAT)
+	local chat = math.max(math.min(wanted, room - GOOD_BAR), LEAST_CHAT)
+	if room - chat < LEAST_BAR then
+		return middleWidth, 0
+	end
+	return chat, room - chat
 end
 
 -- The map is only as high as what is seen of the world, whose sides are always 15 to 11.
@@ -85,10 +119,16 @@ end
 
 -- The console is as high as it was when the last game ended, if that leaves enough for the map.
 local function firstHeights(itsMap: Part, itsConsole: Console, itsWidth: number)
-	keptHeight = if itsConsole.place then itsConsole.place.height else nil
-	local wanted = math.max(keptHeight or itsConsole.height, itsConsole.minHeight)
+	if isModern then -- the client's is that of the other layout
+		local own = storage.getShared("chat-height")
+		keptHeight = if type(own) == "number" and own % 1 == 0 then own else FIRST_CHAT
+	else
+		keptHeight = if itsConsole.place then itsConsole.place.height else nil
+	end
+	local least = leastOfConsole(itsConsole)
+	local wanted = math.max(keptHeight or itsConsole.height, least)
 	if height - wanted - between() < itsMap.minHeight then
-		wanted = itsConsole.minHeight
+		wanted = least
 	end
 	mapHeight = math.max(height - wanted - between(), itsMap.minHeight)
 	local kept = if isSaved then storage.getShared("slack") else nil
@@ -161,10 +201,14 @@ local function layOut(isAnew: boolean)
 	local below = if itsConsole then mapHeight + between() else height
 	local now = math.max(height - below, 0)
 	if itsConsole then
-		local kept = math.max(now, itsConsole.minHeight - 1) -- one less by the rounding of the map's height
+		local kept = math.max(now, leastOfConsole(itsConsole) - 1) -- one less by the rounding of the map's height
 		if kept ~= keptHeight then
 			keptHeight = kept
-			client.remember("console", { height = kept })
+			if isModern then
+				pcall(storage.setShared, "chat-height", kept) -- there may be no room for it
+			else
+				client.remember("console", { height = kept })
+			end
 		end
 	end
 	corelib.put(middle, leftWidth, 0, middleWidth, height)
@@ -174,8 +218,16 @@ local function layOut(isAnew: boolean)
 	corelib.put(gap, atLeft, mapHeight + slack, mapWidth, math.max(-slack, 0))
 	corelib.put(background, 0, -mapHeight - slack, mapWidth, mapHeight) -- its tiles begin at the top of the screen
 	corelib.put(splitter, 0, mapHeight, middleWidth, if itsConsole then SPLITTER else 0)
-	corelib.put(barElement, 0, below - barHeight, middleWidth, barHeight)
-	corelib.put(consoleElement, 0, below, middleWidth, now)
+	local consoleWidth, barWidth = middleWidth, 0
+	if isModern and itsConsole then
+		consoleWidth, barWidth = shareBelow(middleWidth)
+		corelib.put(barElement, middleWidth - barWidth, below, barWidth, if barWidth > 0 then now else 0)
+		corelib.put(divider, consoleWidth, below, middleWidth - consoleWidth - barWidth, if barWidth > 0 then now else 0)
+	else
+		corelib.put(barElement, 0, below - barHeight, middleWidth, barHeight)
+		corelib.put(divider, 0, 0, 0, 0)
+	end
+	corelib.put(consoleElement, 0, below, consoleWidth, now)
 
 	corelib.put(left, 0, 0, leftWidth, height)
 	for index, side in leftSide do
@@ -190,9 +242,9 @@ local function layOut(isAnew: boolean)
 		corelib.put(side.element, math.max(rightWidth - index * WIDTH, 0), top, WIDTH, height - top)
 	end
 	tellLayout({
-		map = { x = leftWidth + atLeft, y = 0, width = mapWidth, height = mapHeight },
-		console = { x = leftWidth, y = below, width = middleWidth, height = now },
-		panel = { x = width - WIDTH, y = 0, width = WIDTH, height = framed },
+		map = { x = leftWidth + atLeft, y = topHeight, width = mapWidth, height = mapHeight },
+		console = { x = leftWidth, y = topHeight + below, width = consoleWidth, height = now },
+		panel = { x = width - WIDTH, y = topHeight, width = WIDTH, height = framed },
 	})
 end
 
@@ -214,8 +266,8 @@ end
 -- A map that gets narrower gets lower, too, and each new height is rounded. It is as high as before when the columns and bars go, if
 -- nobody has changed it since: also at another start. The heights are with the bar's: it comes later than the map.
 local function wantedMap(): number
-	local now = mapHeight + barHeight
-	local kept: any = storage.getShared("wider-map")
+	local now = mapHeight + barTakes()
+	local kept: any = storage.getShared(WIDER_MAP)
 	return if type(kept) == "table" and type(kept.height) == "number" and kept.now == now then kept.height else now
 end
 
@@ -227,13 +279,32 @@ local function layOutAnew(itsBarHeight: number)
 	end
 	local wanted = wantedMap()
 	barHeight = itsBarHeight
-	mapHeight = wanted - barHeight
+	mapHeight = wanted - barTakes()
 	layOut(true)
-	local now = mapHeight + barHeight
-	pcall(storage.setShared, "wider-map", if wanted ~= now then { height = wanted, now = now } else nil) -- there may be no room for it
+	local now = mapHeight + barTakes()
+	pcall(storage.setShared, WIDER_MAP, if wanted ~= now then { height = wanted, now = now } else nil) -- there may be no room for it
 end
 
 -- ---- The bars ----
+
+-- The mouse gives the console another width.
+do
+	local kept = storage.getShared("chat-width")
+	chatWidth = if type(kept) == "number" and kept == kept then kept else nil
+	local grip = 0
+	divider:on("mousedown", function(event)
+		local box = consoleElement:box()
+		grip = if box then event.x - box.width else 0
+	end)
+	divider:on("drag", function(event)
+		chatWidth = math.floor(math.max(event.x - grip, LEAST_CHAT))
+		layOut(false)
+	end)
+	divider:on("dragend", function()
+		chatWidth = if told then told.console.width else chatWidth -- its box may be the one before the last move
+		pcall(storage.setShared, "chat-width", chatWidth) -- there may be no room for it
+	end)
+end
 
 type BarSide = "below" | "left" | "right"
 
@@ -792,7 +863,7 @@ return {
 	end,
 
 	-- A bar of your own beside the map. side: "below", the default: as wide as the middle, between the map and the console, and it
-	-- stays there when the player moves the console's edge; "left" or "right": as high as the map. size: its height, or its width at a
+	-- stays there when the player moves the console's edge; with the layout "modern" it is at the console's right, as wide as that leaves; "left" or "right": as high as the map. size: its height, or its width at a
 	-- side. step: where the map has no room for all of a bar at its side, that gets as many steps less as it takes, down to nothing.
 	-- Gives the element for it, which is empty. resizeBar gives it another size. hideBar takes out what you have put into it.
 	showBar = function(size: number, side: BarSide?, step: number?): Element
@@ -821,6 +892,19 @@ return {
 		local at = checkSide(side)
 		elementOfBar(at).text = ""
 		modules.call(changeBar, { side = at, size = 0, step = 1 })
+	end,
+
+	-- A row over the whole width, above all else, as high as that; 0: there is none. Gives the element for it.
+	showTop = function(size: number): Element
+		if size ~= 0 and not isHeight(size) then
+			error("size must be a number from 0 to 100000", 2)
+		end
+		modules.call(function()
+			topHeight = size // 1
+			topElement:setStyle("height", `{topHeight}px`)
+			screen:setStyle("top", `{topHeight}px`) -- it hears of its new height
+		end)
+		return topElement
 	end,
 
 	-- Over the map and the columns' background, below the windows. See screen.rcss.
