@@ -49,6 +49,7 @@ endif()
 # The client's own modules (modules/), built in.
 include("${PROJECT_SOURCE_DIR}/cmake/OwnModules.cmake")
 patella_embed_modules("${PROJECT_BINARY_DIR}/EmbeddedModules.cpp")
+patella_embed_skins("${PROJECT_BINARY_DIR}/EmbeddedSkins.cpp")
 
 include("${PROJECT_SOURCE_DIR}/cmake/Warnings.cmake")
 include("${PROJECT_SOURCE_DIR}/cmake/Hardening.cmake")
@@ -89,7 +90,8 @@ set(patella_linux_client_sources
 	"${PROJECT_SOURCE_DIR}/src/platform/SystemInformation.cpp"
 	"${PROJECT_SOURCE_DIR}/src/platform/SystemInformationLinux.cpp"
 	"${PROJECT_BINARY_DIR}/EmbeddedCursors.cpp"
-	"${PROJECT_BINARY_DIR}/EmbeddedModules.cpp")
+	"${PROJECT_BINARY_DIR}/EmbeddedModules.cpp"
+	"${PROJECT_BINARY_DIR}/EmbeddedSkins.cpp")
 
 # The compile settings of the client's target.
 function(patella_client_compile_settings target)

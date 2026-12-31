@@ -5,16 +5,23 @@
 </head>
 <body>
 	<!-- What the client draws itself stands here as <map/> and <part name="..."/>. main.luau gives all of it its place. -->
+	<!-- a row of another module, over the whole width -->
+	<div id="top-row"/>
 	<div id="screen">
 		<!-- columns that other modules add -->
 		<div id="left"/>
 		<div id="middle">
 			<map id="map"/>
+			<!-- rows of another module at its sides -->
+			<div id="beside-left"/>
+			<div id="beside-right"/>
 			<!-- what the map leaves free above the splitter -->
 			<div id="gap"><div id="background"/></div>
 			<div id="splitter"/>
 			<!-- a row of another module -->
 			<div id="under-map"/>
+			<!-- between the console and that row, where they are beside each other -->
+			<div id="divider"/>
 			<!-- the console, of the module that makes it -->
 			<div id="console"/>
 		</div>

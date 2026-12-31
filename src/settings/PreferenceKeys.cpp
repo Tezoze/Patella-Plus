@@ -490,6 +490,8 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	Put(File, "HeldKeyWalking", YesNo(Values.HeldKeyWalking));
 	Put(File, "FloatingWindows", YesNo(Values.FloatingWindows));
 	Put(File, "ActionBar", YesNo(Values.ActionBar));
+	for (size_t i = 0; i < Values.MoreActionBars.size(); i++)
+		Put(File, "ActionBar" + std::to_string(i + 2), YesNo(Values.MoreActionBars[i]));
 	Put(File, "LeftSidePanel", YesNo(Values.LeftSidePanel));
 	Put(File, "RightSidePanel", YesNo(Values.RightSidePanel));
 	Put(File, "ActionBarLocked", YesNo(Values.ActionBarLocked));
@@ -692,6 +694,8 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 	Read.Flag("HeldKeyWalking", Values.HeldKeyWalking);
 	Read.Flag("FloatingWindows", Values.FloatingWindows);
 	Read.Flag("ActionBar", Values.ActionBar);
+	for (size_t i = 0; i < Values.MoreActionBars.size(); i++)
+		Read.Flag("ActionBar" + std::to_string(i + 2), Values.MoreActionBars[i]);
 	Read.Flag("LeftSidePanel", Values.LeftSidePanel);
 	Read.Flag("RightSidePanel", Values.RightSidePanel);
 	Read.Flag("ActionBarLocked", Values.ActionBarLocked);

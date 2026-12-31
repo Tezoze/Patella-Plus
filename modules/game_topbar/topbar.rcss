@@ -1,0 +1,15 @@
+/* The styles of all modules are of one screen: each rule here begins with .topbar, or it would be for the other windows, too. */
+.topbar { position: relative; width: 100%; height: 24px; line-height: 14px; white-space: nowrap; decorator: skin(background); }
+.topbar .side { position: absolute; left: 10px; top: 5px; width: 34%; height: 14px; overflow: hidden; clip: always; }
+.topbar .side.right { left: auto; right: 10px; text-align: right; }
+.topbar .world, .topbar .level, .topbar .clock { color: #ffffff; }
+.topbar .part, .topbar .clock { margin-left: 14px; }
+.topbar .good { color: #60d060; }
+.topbar .fair { color: #e0c040; }
+.topbar .bad { color: #f06060; }
+
+.topbar .middle { position: absolute; left: 35%; top: 5px; width: 30%; height: 14px; }
+.topbar .level { position: absolute; left: 0; top: 0; width: 64px; text-align: right; }
+.topbar .back { position: absolute; left: 72px; right: 40px; top: 2px; height: 10px; box-sizing: border-box; border: 1px #000000; background-color: #282828; }
+.topbar .share { height: 100%; background-color: #c0c0c0; }
+.topbar .percent { position: absolute; right: 0; top: 0; width: 34px; text-align: left; }

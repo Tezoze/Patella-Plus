@@ -5,9 +5,10 @@ local interface: any = modules.require("game_interface")
 
 local NAME = "status" -- the client's for this row
 local HEIGHT = 32
-local BAR = 90 -- the width of a full bar
+local isWide = client.layout == "modern" -- status.rcss
+local BAR = if isWide then 158 else 90 -- the width of a full bar
 
-local data = ui.data({ health = 0, mana = 0, healthWidth = 0, manaWidth = 0 })
+local data = ui.data({ isWide = isWide, health = 0, mana = 0, healthWidth = 0, manaWidth = 0 })
 
 local function widthOf(value: number, most: number): number
 	return if value >= most then BAR else math.max(BAR * value // most, 0)

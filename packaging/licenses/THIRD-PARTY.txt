@@ -12,6 +12,7 @@ Built into the client:
   robin_hood, itlib in RmlUi (MIT)                  licenses/RmlUi-Containers.txt
   miniz 3.1.2 (MIT)                                 licenses/miniz.txt
   Henry Spencer's regexp (altered)                  licenses/regexp.txt
+  Letters of the skin "Modern", from Noto Sans (OFL-1.1)  licenses/NotoSans.txt
 
 Windows package only, next to the client:
   Mesa's lavapipe, the CPU Vulkan driver (MIT)      licenses/Mesa.txt

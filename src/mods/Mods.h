@@ -107,8 +107,10 @@ public:
 	virtual std::optional<TJson> SettingsOf(const std::string &Id) = 0;                 // UTF-8, as the dialog "mod-settings" shows them; nothing: it doesn't run
 	virtual std::string ChangeSettings(const std::string &Id, const TJson &Values) = 0; // what is wrong, UTF-8, and nothing has changed; or nothing
 
-	virtual TSkinList Skins() = 0;                      // reads the folder again
-	virtual void SelectSkin(const std::string &Id) = 0; // empty: the client's own look
+	virtual TSkinList Skins() = 0;                                 // reads the folder again
+	virtual void SelectSkin(const std::string &Id) = 0;            // empty: the client's own look
+	[[nodiscard]] virtual bool HasTopBar() const { return false; } // the modules show the ping and the framerate
+	virtual void MakeSkin() = 0;                                   // writes a skin of the client's own pictures and selects it, or tells what is wrong; takes a while
 };
 
 } // namespace patella::mods

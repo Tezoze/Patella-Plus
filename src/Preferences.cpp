@@ -329,6 +329,8 @@ bool TPreferences::GetFloatingWindows() const
 // Patella-Plus, not in the original: the slots below the map, and the other columns. The modules make them.
 void TPreferences::SetActionBar(bool Value) { ActionBar = Value; }
 bool TPreferences::GetActionBar() const { return Addition(patella::buildconfig::OptionActionBar, ActionBar); }
+void TPreferences::SetMoreActionBar(size_t Index, bool Value) { MoreActionBars.at(Index) = Value; }
+bool TPreferences::GetMoreActionBar(size_t Index) const { return Addition(patella::buildconfig::OptionMoreActionBars.at(Index), MoreActionBars.at(Index)); }
 void TPreferences::SetLeftSidePanel(bool Value) { LeftSidePanel = Value; }
 bool TPreferences::GetLeftSidePanel() const { return Addition(patella::buildconfig::OptionLeftSidePanel, LeftSidePanel); }
 void TPreferences::SetRightSidePanel(bool Value) { RightSidePanel = Value; }
@@ -757,6 +759,7 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	HeldKeyWalking = true;
 	FloatingWindows = true;
 	ActionBar = LeftSidePanel = RightSidePanel = false;
+	MoreActionBars.fill(false);
 	ActionBarLocked = HighlightMouse = ManaBar = HealthCircle = ManaCircle = ClassicClient = ShowFramerate = ShowPing = ServerPing = VSync = false;
 	ActionBarKeys = true;
 	Antialiasing = false;
@@ -1283,6 +1286,7 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.HeldKeyWalking = HeldKeyWalking;
 	Values.FloatingWindows = FloatingWindows;
 	Values.ActionBar = ActionBar;
+	Values.MoreActionBars = MoreActionBars;
 	Values.LeftSidePanel = LeftSidePanel;
 	Values.RightSidePanel = RightSidePanel;
 	Values.ActionBarLocked = ActionBarLocked;
@@ -1417,6 +1421,7 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	HeldKeyWalking = Values.HeldKeyWalking;
 	FloatingWindows = Values.FloatingWindows;
 	ActionBar = Values.ActionBar;
+	MoreActionBars = Values.MoreActionBars;
 	LeftSidePanel = Values.LeftSidePanel;
 	RightSidePanel = Values.RightSidePanel;
 	ActionBarLocked = Values.ActionBarLocked;
@@ -1503,6 +1508,8 @@ void TPreferences::ApplyFixedOptions()
 	HeldKeyWalking = Enforce(OptionHeldKeyWalking, HeldKeyWalking);
 	FloatingWindows = Enforce(OptionFloatingWindows, FloatingWindows);
 	ActionBar = Enforce(OptionActionBar, ActionBar);
+	for (size_t i = 0; i < MoreActionBars.size(); i++)
+		MoreActionBars[i] = Enforce(OptionMoreActionBars[i], MoreActionBars[i]);
 	LeftSidePanel = Enforce(OptionLeftSidePanel, LeftSidePanel);
 	RightSidePanel = Enforce(OptionRightSidePanel, RightSidePanel);
 	ActionBarLocked = Enforce(OptionActionBarLocked, ActionBarLocked);

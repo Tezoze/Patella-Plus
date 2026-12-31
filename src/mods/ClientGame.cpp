@@ -22,6 +22,7 @@
 #include "Objects.h"
 #include "Preferences.h"
 #include "Status.h"
+#include "Surface.h"
 #include "Talk.h"
 #include "Utils.h"
 #include "common.h"
@@ -44,6 +45,7 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -59,6 +61,8 @@
 namespace patella::mods {
 
 namespace {
+
+std::optional<int> FramerateAsked; // when a module last did
 
 // Host.h's words are for numbers, since it can't include Talk.h.
 static_assert(TalkWord(TALK_SAY) == "say" && TalkWord(TALK_WHISPER) == "whisper" && TalkWord(TALK_YELL) == "yell");
@@ -310,6 +314,13 @@ constexpr TOption SkillOption(std::string_view Name)
 	return {Name, buildconfig::IsForced(buildconfig::OptionSkillBars), [] { return ::Preferences().GetSkillBar(Skill); }, [](bool Value) { ::Preferences().SetSkillBar(Skill, Value); }};
 }
 
+// Index: from 0, for the second bar.
+template <std::size_t Index>
+constexpr TOption BarOption(std::string_view Name)
+{
+	return {Name, buildconfig::IsForced(buildconfig::OptionMoreActionBars[Index]), [] { return ::Preferences().GetMoreActionBar(Index); }, [](bool Value) { ::Preferences().SetMoreActionBar(Index, Value); }, true};
+}
+
 // In the game it is the console's (Chats.h), which keeps it at the end.
 TChats *OpenChats() { return HasGameWindow() ? ::GUI().MainWindow->Chats.get() : nullptr; }
 
@@ -334,6 +345,14 @@ constexpr TOption Options[] = {
 	{"classicClient", buildconfig::IsForced(buildconfig::OptionClassicClient), [] { return ::Preferences().GetClassicClient(); }, [](bool Value) { OpenChats() != nullptr ? OpenChats()->SetClassicClient(Value) : ::Preferences().SetClassicClient(Value); }},
 	{"actionBarLocked", buildconfig::IsForced(buildconfig::OptionActionBarLocked), [] { return ::Preferences().GetActionBarLocked(); }, [](bool Value) { ::Preferences().SetActionBarLocked(Value); }, true},
 	{"actionBarKeys", buildconfig::IsForced(buildconfig::OptionActionBarKeys), [] { return ::Preferences().GetActionBarKeys(); }, [](bool Value) { ::Preferences().SetActionBarKeys(Value); }},
+	BarOption<0>("actionBar2"),
+	BarOption<1>("actionBar3"),
+	BarOption<2>("actionBar4"),
+	BarOption<3>("actionBar5"),
+	BarOption<4>("actionBar6"),
+	BarOption<5>("actionBar7"),
+	BarOption<6>("actionBar8"),
+	BarOption<7>("actionBar9"),
 };
 static_assert(std::size(Options) == WordCount(OptionWords));
 static_assert(std::ranges::all_of(Options, [](const TOption &Its) { return WordIndex(OptionWords, Its.Name) == static_cast<std::size_t>(&Its - Options); }));
@@ -863,6 +882,12 @@ public:
 		Its->Set(Value);
 	}
 
+	int Ping() override { return IsInGame() ? ::GUI().GetPing() : -1; }
+	int Framerate() override
+	{
+		FramerateAsked = GetMilliseconds();
+		return static_cast<int>(std::lround(::GraphicsEngine().GetSurface()->GetFPS()));
+	}
 	int ExperiencePerHour() override { return IsInGame() ? ::PlayerState().GetExperiencePerHour() : 0; }
 	void ResetExperiencePerHour() override
 	{
@@ -1290,6 +1315,17 @@ public:
 	{
 		if (THost *Used = MakeHost()) Used->SelectSkin(Id);
 	}
+	// The row asks each second: without it, or after an error in it, the client shows both itself.
+	bool HasTopBar() const override
+	{
+		const int Ago = FramerateAsked ? GetMilliseconds() - *FramerateAsked : -1;
+		return Host != nullptr && Host->HasTopBar() && Ago >= 0 && Ago < 3000;
+	}
+	void MakeSkin() override
+	{
+		if (THost *Used = MakeHost()) Used->MakeSkin();
+	}
+
 
 private:
 	TClientGame Game;
@@ -1308,6 +1344,9 @@ private:
 			if (buildconfig::Enforce(buildconfig::OptionSkins, true)) { // the classic client may end at any time
 				Parts.SetSkinStyle = [this](std::string_view Text) { return Windows->SetSkinStyle(Text); };
 				Parts.SetSkinPicture = [this](std::string_view Png) { return Windows->SetSkinPicture(Png); };
+				Parts.SetSkinImages = [this](const std::vector<TImageFile> &Files) { return Windows->SetSkinImages(Files); };
+				Parts.OwnImages = [this] { return Windows->OwnImages(); };
+				Parts.OwnSkins = OwnSkins();
 			}
 			Host = std::make_unique<THost>(Game, *Windows, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data", Folder / "modules", Folder / "skins"}, Settings, std::move(Parts));
 		} catch (...) {

@@ -1,14 +1,19 @@
 --!strict
--- The action bar, between the map and the console: slots for items and texts, each with a key of its own if the player gives it one. An
--- item is dragged onto a slot, or chosen with the crosshair; all else is in the menu of the slot's right click. The option "Action Bar"
--- shows it, another locks it, and one shows the keys. Each character has its own slots.
+-- The action bars: slots for items and texts, each with a key of its own if the player gives it one. Three bars can stand between the
+-- map and the console (or at its right, with the layout "modern"), three left and three right of the map; an option shows each. A bar has 50 slots, and the arrows at its ends and
+-- the mouse wheel bring those that have no room. An item is dragged onto a slot, or chosen with the crosshair; all else is in the menu
+-- of the slot's right click. A padlock locks all bars, as an option does, and another option shows the keys. Each character has its
+-- own slots. The keys of a bar work while it is shown, also those of the slots that have no room.
 
 local interface: any = modules.require("game_interface")
 local console: any = modules.require("game_console")
 
 local NAME = "slots" -- in storage
-local HEIGHT, PITCH = 38, 36 -- as in bar.rcss
-local MOST = 50
+local PITCH = 36 -- of the slots and of the bars, as in bar.rcss
+local EDGE = 2 -- before the first slot, and beside the first bar
+local BEFORE, AFTER = 18, 35 -- the arrows, and at the end the padlock
+local EACH = 50 -- slots of a bar
+local BARS = 9
 
 type How = "crosshair" | "self" | "target"
 type Slot = { item: number?, how: How?, text: string?, isSent: boolean?, key: string? }
@@ -24,14 +29,48 @@ local hasItemKeys = game.has("itemHotkeys")
 
 local slots: { [number]: Slot } = {}
 local connections: { [number]: Connection } = {} -- of the keys
-local bar: Element? = nil -- while it is shown
-local count = 0 -- of the slots that have room
+local first: { number } = table.create(BARS, 0) -- slots of each bar that are before those seen
 local dragged: number? = nil
 local isLocked, hasKeys = options.get("actionBarLocked"), options.get("actionBarKeys")
-local data = ui.data({ slots = {} })
 local typed = ui.data({ text = "", isSent = true })
-local chosen = ui.data({ number = 0, key = "", note = "", isFree = true }) -- of the hotkey's window
+local chosen = ui.data({ name = "", key = "", note = "", isFree = true }) -- of the hotkey's window
 local dialog: Window? = nil
+
+type Side = {
+	name: string, -- game_interface's
+	from: number, -- its first bar
+	root: Element?, -- while a bar is shown
+	bars: { number }, -- that are shown
+	count: number, -- of the slots of a bar that have room
+	data: any,
+}
+local function newSide(name: string, from: number): Side
+	return { name = name, from = from, root = nil, bars = {}, count = 0, data = ui.data({ bars = {}, isLocked = false, mayLock = false }) }
+end
+local sides: { Side } = { newSide("below", 1), newSide("left", 4), newSide("right", 7) }
+
+-- The slots of all bars are counted on: 1 to 50 are the first bar's, then come the second's.
+local function numberOf(bar: number, index: number): number
+	return (bar - 1) * EACH + index
+end
+
+local function barOf(number: number): number
+	return (number - 1) // EACH + 1
+end
+
+local function nameOf(number: number): string
+	local bar, index = barOf(number), (number - 1) % EACH + 1
+	if bar == 1 then
+		return `Slot {index}`
+	elseif bar <= 3 then
+		return `Bar {bar}, slot {index}`
+	end
+	return `{if bar <= 6 then "Left" else "Right"} bar {(bar - 1) % 3 + 1}, slot {index}`
+end
+
+local function isShown(bar: number): boolean
+	return options.get((if bar == 1 then "actionBar" else `actionBar{bar}`) :: any)
+end
 
 -- ---- What is shown ----
 
@@ -54,19 +93,33 @@ local function tooltipOf(its: Slot): string
 	return if its.key then `{text} ({its.key})` else text
 end
 
-local function show()
+local function slotsOf(bar: number, count: number): { any }
 	local all = {}
-	if bar and game.isInside then
-		for number = 1, count do
-			local its: Slot = slots[number] or {}
-			all[number] = {
-				number = number, item = its.item or 0, text = its.text or "", isSent = its.isSent == true,
-				key = if its.key and hasKeys then shortKey(its.key) else "", tooltip = tooltipOf(its),
-				isMarked = number == dragged,
+	for index = 1, count do
+		local number = numberOf(bar, first[bar] + index)
+		local its: Slot = slots[number] or {}
+		all[index] = {
+			number = number, item = its.item or 0, text = its.text or "", isSent = its.isSent == true,
+			key = if its.key and hasKeys then shortKey(its.key) else "", tooltip = tooltipOf(its),
+			isMarked = number == dragged,
+		}
+	end
+	return all
+end
+
+local function show(only: Side?)
+	for _, side in if only then { only } else sides do
+		local all = {}
+		for place, bar in side.bars do
+			first[bar] = math.clamp(first[bar], 0, EACH - side.count)
+			all[place] = {
+				number = bar, slots = if game.isInside then slotsOf(bar, side.count) else {},
+				hasBefore = first[bar] > 0, hasAfter = first[bar] + side.count < EACH,
 			}
 		end
+		side.data.bars = all
+		side.data.isLocked, side.data.mayLock = isLocked, not options.isForced("actionBarLocked")
 	end
-	data.slots = all
 end
 
 local function save()
@@ -88,7 +141,7 @@ local function read()
 	local kept: any = storage.get(NAME)
 	for name, its in if type(kept) == "table" then kept else {} do
 		local number = tonumber(name)
-		if number and number % 1 == 0 and number >= 1 and number <= MOST and type(its) == "table" then
+		if number and number % 1 == 0 and number >= 1 and number <= BARS * EACH and type(its) == "table" then
 			local isItem = type(its.item) == "number" and its.item % 1 == 0 and its.item > 0 and its.item < 65536
 			local isText = not isItem and type(its.text) == "string" and its.text ~= ""
 			slots[number] = {
@@ -170,10 +223,10 @@ end
 local function bind(number: number): string?
 	unbind(number)
 	local key = if slots[number] then slots[number].key else nil
-	if key == nil then
+	if key == nil or not isShown(barOf(number)) then
 		return nil
 	end
-	local isBound, its = pcall(keys.bind, key, `Action bar, slot {number}`, function()
+	local isBound, its = pcall(keys.bind, key, `Action bar: {nameOf(number)}`, function()
 		use(number, true)
 	end)
 	if not isBound then
@@ -212,7 +265,7 @@ end
 -- A window shows the key that is pressed until "Ok".
 local function askKey(number: number)
 	local now = if slots[number] then slots[number].key else nil
-	chosen.number, chosen.key, chosen.note, chosen.isFree = number, now or "", "", true
+	chosen.name, chosen.key, chosen.note, chosen.isFree = nameOf(number), now or "", "", true
 	local own: Window
 	local wait: Connection? = nil
 	local function finish(key: string?)
@@ -237,7 +290,7 @@ local function askKey(number: number)
 		chosen.key, chosen.note, chosen.isFree = key, "", true
 		for index, its in slots do
 			if its.key == key then
-				chosen.note = if index == number then "" else `Slot {index} has this hotkey now. It will be moved here.`
+				chosen.note = if index == number then "" else `{nameOf(index)} has this hotkey now. It will be moved here.`
 				return
 			end
 		end
@@ -376,23 +429,39 @@ local function menu(number: number)
 	ui.menu(entries)
 end
 
--- ---- The bar ----
+-- ---- The bars ----
 
-local function slotAt(x: number, y: number): number?
-	local box = if bar then bar:box() else nil
-	if box == nil or y < box.y or y >= box.y + box.height then
-		return nil
-	end
-	local number = (x - box.x - 2) // PITCH + 1
-	return if number >= 1 and number <= count then number else nil
+local function sideOf(bar: number): Side
+	return sides[(bar - 1) // 3 + 1]
 end
 
-local function measure()
-	local box = if bar then bar:box() else nil
-	local now = if box then math.clamp((box.width - 2) // PITCH, 0, MOST) else 0
-	if now ~= count then
-		count = now
-		show()
+local function move(bar: number, by: number)
+	first[bar] = math.clamp(first[bar] + by, 0, EACH - sideOf(bar).count)
+	show(sideOf(bar))
+end
+
+local function slotAt(x: number, y: number): number?
+	for _, side in sides do
+		local box = if side.root then side.root:box() else nil
+		if box and x >= box.x and x < box.x + box.width and y >= box.y and y < box.y + box.height then
+			local along, across = x - box.x, y - box.y
+			if side.name ~= "below" then
+				along, across = across, along
+			end
+			local index, bar = (along - BEFORE - EDGE) // PITCH + 1, side.bars[(across - EDGE) // PITCH + 1]
+			return if bar and index >= 1 and index <= side.count then numberOf(bar, first[bar] + index) else nil
+		end
+	end
+	return nil
+end
+
+local function measure(side: Side)
+	local box = if side.root then side.root:box() else nil
+	local length = if box == nil then 0 elseif side.name == "below" then box.width else box.height
+	local now = math.clamp((length - BEFORE - EDGE - AFTER) // PITCH, 0, EACH)
+	if now ~= side.count then
+		side.count = now
+		show(side)
 	end
 end
 
@@ -417,9 +486,9 @@ local function finish()
 	show()
 end
 
-local function open()
+local function load(side: Side, parent: Element)
 	local root = ui.load("bar.rml", {
-		parent = interface.showBar(HEIGHT), data = data,
+		parent = parent, data = side.data,
 		actions = {
 			use = function(number: number)
 				use(number, false)
@@ -430,10 +499,20 @@ local function open()
 					putItem(number, item, true)
 				end
 			end,
+			move = move,
+			page = function(bar: number, way: number)
+				move(bar, way * side.count)
+			end,
+			lock = function()
+				options.set("actionBarLocked", not isLocked)
+			end,
 		},
 	})
-	bar = root
-	root:on("resize", measure)
+	side.root = root
+	root:setClass("down", side.name ~= "below")
+	root:on("resize", function()
+		measure(side)
+	end)
 	root:on("dragstart", function(event)
 		local number = slotAt(event.x, event.y)
 		local its = if number then slots[number] else nil
@@ -449,48 +528,68 @@ local function open()
 			show()
 		end
 	end)
-	measure()
-	begin()
+	measure(side)
 end
 
-local function close()
-	finish()
-	if dialog and dialog.isOpen then
-		dialog:close()
+-- The bars that the options want at this side.
+local function changeSide(side: Side)
+	local bars = {}
+	for bar = side.from, side.from + 2 do
+		if isShown(bar) then
+			table.insert(bars, bar)
+		end
 	end
-	bar, count = nil, 0
-	interface.hideBar()
+	if table.concat(bars, " ") == table.concat(side.bars, " ") then
+		return
+	end
+	side.bars = bars
+	local size = #bars * PITCH + EDGE
+	if #bars == 0 then
+		side.root, side.count = nil, 0
+		interface.hideBar(side.name)
+	elseif side.root then
+		interface.resizeBar(size, side.name)
+	else
+		load(side, interface.showBar(size, side.name, PITCH))
+	end
+	show(side)
 end
 
--- Another screen may have no place for it.
+-- Another screen may have no place for them.
 if interface.showBar then
-	if options.get("actionBar") then
-		open()
+	for _, side in sides do
+		changeSide(side)
 	end
+	begin()
 	options.onChange(function(name, now)
-		if name == "actionBar" and now ~= (bar ~= nil) then
-			if now then
-				open()
-			else
-				close()
-			end
-		elseif name == "actionBarLocked" then
+		if name == "actionBarLocked" then
 			isLocked, dragged = now, nil
 			show()
 		elseif name == "actionBarKeys" then
 			hasKeys = now
 			show()
+		elseif string.match(name, "^actionBar%d?$") then
+			local bar = tonumber(string.match(name, "%d")) or 1
+			changeSide(sideOf(bar))
+			for index = 1, EACH do
+				local number = numberOf(bar, index)
+				local problem = bind(number) -- or not any more
+				if problem then
+					tell(problem)
+				end
+			end
+			if not now and dialog and dialog.isOpen then
+				dialog:close()
+			end
 		end
 	end)
 	game.onEnter(function()
-		if bar then
-			finish()
-			begin()
-		end
+		finish()
+		begin()
 	end)
 	game.onLeave(finish)
 else
-	print("this screen has no place for the action bar: it gives no showBar")
+	print("this screen has no place for the action bars: it gives no showBar")
 end
 
 return {}

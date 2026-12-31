@@ -120,15 +120,17 @@ inline constexpr std::optional<bool> OptionHeldKeyWalking = optional; // (true)
 inline constexpr std::optional<bool> OptionFloatingWindows = optional; // (true)
 // Patella-Plus: a row of slots for items and texts between the map and the console, and one more column for windows at the left, and
 // at the right beside the first one.
-inline constexpr std::optional<bool> OptionActionBar = optional;       // (false)
-inline constexpr std::optional<bool> OptionLeftSidePanel = optional;   // (false)
-inline constexpr std::optional<bool> OptionRightSidePanel = optional;  // (false)
-inline constexpr std::optional<bool> OptionActionBarLocked = optional; // (false) nothing can be put on it, moved or taken away
-inline constexpr std::optional<bool> OptionActionBarKeys = optional;   // (true) its slots show their keys
-inline constexpr std::optional<bool> OptionHighlightMouse = optional;  // (false) Patella-Plus: a frame round what is under the mouse
-inline constexpr std::optional<bool> OptionManaBar = optional;         // (false) Patella-Plus: the mana bar below the player's own health bar on the map
-inline constexpr std::optional<bool> OptionHealthCircle = optional;    // (false) Patella-Plus: the health as an arc left of the player on the map
-inline constexpr std::optional<bool> OptionManaCircle = optional;      // (false) Patella-Plus: the mana as an arc right of the player on the map
+inline constexpr std::optional<bool> OptionActionBar = optional;      // (false)
+inline constexpr std::optional<bool> OptionLeftSidePanel = optional;  // (false)
+inline constexpr std::optional<bool> OptionRightSidePanel = optional; // (false)
+// Patella-Plus: the other eight action bars: the second and third below the map, then three left of it and three right of it.
+inline constexpr std::array<std::optional<bool>, 8> OptionMoreActionBars{}; // (all false)
+inline constexpr std::optional<bool> OptionActionBarLocked = optional;      // (false) nothing can be put on it, moved or taken away
+inline constexpr std::optional<bool> OptionActionBarKeys = optional;        // (true) its slots show their keys
+inline constexpr std::optional<bool> OptionHighlightMouse = optional;       // (false) Patella-Plus: a frame round what is under the mouse
+inline constexpr std::optional<bool> OptionManaBar = optional;              // (false) Patella-Plus: the mana bar below the player's own health bar on the map
+inline constexpr std::optional<bool> OptionHealthCircle = optional;         // (false) Patella-Plus: the health as an arc left of the player on the map
+inline constexpr std::optional<bool> OptionManaCircle = optional;           // (false) Patella-Plus: the mana as an arc right of the player on the map
 // Patella-Plus: the original's options windows, and none of what Patella-Plus has added to the game: no action bar, side panels, floating
 // windows, full stacks, held or WASD walking, anti-aliasing, mods or skins, nor the options that came with the new window. The player's
 // values for them stay. What you force elsewhere in this file holds here too. Forced, there is no switch and no way back.

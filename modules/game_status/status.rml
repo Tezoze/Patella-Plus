@@ -4,7 +4,7 @@
 	<link type="text/rcss" href="status.rcss"/>
 </head>
 <body>
-	<div class="status" id="status" help="status">
+	<div class="status" id="status" data-class-wide="isWide" help="status">
 		<div class="icon health"/>
 		<div class="icon mana"/>
 		<div class="back health"><div class="share" data-style-width="healthWidth + 'px'"><div class="bar"/></div></div>

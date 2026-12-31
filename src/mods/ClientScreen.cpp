@@ -15,19 +15,23 @@
 #include "NpcTradeWindow.h"
 #include "Preferences.h"
 #include "ScreenWindow.h"
+#include "ModFrames.h"
 #include "Skins.h"
 #include "Talk.h"
 #include "graphics.h"
+#include "mods/ClientWindows.h"
 #include "mods/ModGame.h"
 #include "mods/Mods.h"
 #include "types/Cp1252.h"
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <cstddef>
 #include <exception>
 #include <format>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -377,14 +381,49 @@ private:
 	}
 };
 
-// Picture 1 goes to the 640x480 surface 2 and is stretched over the start screen's part.
+// Picture 1 goes to the 640x480 surface 2 and is stretched over the start screen's part. A skin's picture fills it and keeps its
+// proportions, but one of that size is drawn as the client's.
 class TStartPicture final : public TWindow {
 public:
+	TStartPicture() = default;
+	~TStartPicture() override { Free(); }
+	TStartPicture(const TStartPicture &) = delete;
+	TStartPicture &operator=(const TStartPicture &) = delete;
 	void Draw(int Surface, int x, int y) override
 	{
+		if (const mods::TStartImage &Its = mods::SkinStart(); !Its.Pixels.Colors.empty() && DrawImage(Its, x, y)) return;
 		Graphics().DrawPicture(2, 0, 0, 1);
 		GraphicsEngine().GetSurface()->StretchBlitRect(Surface, TRect(x, y, Width, Height), 2, TRect(0, 0, 640, 480));
 	}
+
+private:
+	bool DrawImage(const mods::TStartImage &Its, int x, int y)
+	{
+		ui::IPainter &Painter = PagePainter();
+		if (Version != Its.Version || Generation != Painter.PageImageGeneration()) {
+			Free();
+			Version = Its.Version;
+			Generation = Painter.PageImageGeneration();
+			Image = Painter.CreatePageImage(Its.Pixels.Width, Its.Pixels.Height, Its.Pixels.Colors.data(), true);
+		}
+		if (Image == 0 || Width <= 0 || Height <= 0) return false;
+		const auto Wide = static_cast<float>(Width), High = static_cast<float>(Height), ImageWidth = static_cast<float>(Its.Pixels.Width), ImageHeight = static_cast<float>(Its.Pixels.Height);
+		const float Scale = (std::max)(Wide / ImageWidth, High / ImageHeight);
+		const bool IsStretched = Its.Pixels.Width == 640 && Its.Pixels.Height == 480;
+		const float u = IsStretched ? 0 : (1 - Wide / (ImageWidth * Scale)) / 2, v = IsStretched ? 0 : (1 - High / (ImageHeight * Scale)) / 2;
+		const std::array Corners{TPageVertex{0, 0, 255, 255, 255, 255, u, v, 0}, TPageVertex{Wide, 0, 255, 255, 255, 255, 1 - u, v, 0}, TPageVertex{Wide, High, 255, 255, 255, 255, 1 - u, 1 - v, 0}, TPageVertex{0, High, 255, 255, 255, 255, u, 1 - v, 0}};
+		constexpr std::array Indices{0, 1, 2, 0, 2, 3};
+		Painter.DrawPage(Corners, Indices, static_cast<float>(x), static_cast<float>(y), Image, {x, y, x + Width, y + Height});
+		return true;
+	}
+	void Free()
+	{
+		if (Image != 0 && Generation == PagePainter().PageImageGeneration()) PagePainter().FreePageImage(Image);
+		Image = 0;
+	}
+
+	int Image = 0;
+	unsigned Version = 0, Generation = 0;
 };
 
 TClientScreen &Screen()

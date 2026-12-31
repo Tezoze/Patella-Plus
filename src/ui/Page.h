@@ -100,9 +100,10 @@ struct TSkinParts {
 		BottomLeft,
 		Bottom,
 		BottomRight,
-		Count };                    // NOLINT(cppcoreguidelines-use-enum-class): indices
-	std::array<TArea, Count> Areas; // 0 wide: none
-	std::uint32_t Fill = 0;         // under the middle
+		Count };                                   // NOLINT(cppcoreguidelines-use-enum-class): indices
+	std::array<TArea, Count> Areas;                // 0 wide: none
+	std::uint32_t Fill = 0;                        // under the middle
+	std::optional<std::array<TArea, Count>> Hover; // instead of Areas under the mouse
 };
 
 // An item or an outfit as the client would draw it now.
@@ -126,9 +127,10 @@ struct TOutfit {
 struct TMinimapView {
 	std::optional<std::array<int, 3>> At; // the middle's place in the world; none: the player's
 	int Zoom = 2;                         // 1, 2, 4 or 8: so many pixels are two fields
+	bool CanPan = false;                  // the page moves it with the left button; a click still walks
 	bool operator==(const TMinimapView &) const = default;
 };
-inline constexpr int MaxMinimapSize = 512; // in pixels, each side
+inline constexpr int MaxMinimapSize = 4096; // in pixels, each side
 
 // All else that such a picture was made of, to see whether it is still right.
 struct TMinimapState {

@@ -111,6 +111,7 @@ std::optional<TMinimapView> MinimapOf(const Rml::Element &Its)
 	if (Its.GetTagName() != "minimap") return std::nullopt;
 	TMinimapView Result;
 	if (const int Zoom = Its.GetAttribute<int>("zoom", 0); Zoom == 1 || Zoom == 2 || Zoom == 4 || Zoom == 8) Result.Zoom = Zoom;
+	Result.CanPan = Its.HasAttribute("pan");
 	Result.At = PlaceIn(Its.GetAttribute<Rml::String>("at", ""));
 	return Result;
 }

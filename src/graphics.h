@@ -140,6 +140,9 @@ public:
 	// Patella-Plus: a skin's own pixels (D3DCOLORs) over one of the pictures: those that are opaque, until the next ReloadFiles.
 	// Empty Pixels: none. False: that picture has another size, and nothing has changed.
 	bool SetSkinPicture(int PictureNumber, std::vector<std::uint32_t> Pixels, int Width, int Height);
+	static constexpr std::uint32_t SkinHole = 0x00FFFFFF; // a pixel of it where nothing is drawn, not even the picture's own
+	// Without a skin's pixels.
+	bool ReadOwnPicture(int PictureNumber, std::vector<std::uint32_t> &Pixels, int &Width, int &Height);
 	void Exit();
 
 	// The files and the fonts.

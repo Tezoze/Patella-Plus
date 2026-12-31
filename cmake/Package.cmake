@@ -53,6 +53,7 @@ set(patella_package_licenses
 	"NOTICE=${PROJECT_SOURCE_DIR}/NOTICE"
 	"licenses/THIRD-PARTY.txt=${PROJECT_SOURCE_DIR}/packaging/licenses/THIRD-PARTY.txt"
 	"licenses/regexp.txt=${PROJECT_SOURCE_DIR}/packaging/licenses/regexp.txt"
+	"licenses/NotoSans.txt=${PROJECT_SOURCE_DIR}/packaging/licenses/NotoSans.txt"
 	"licenses/SDL3.txt=${patella_sdl3_SOURCE_DIR}/LICENSE.txt"
 	"licenses/volk.txt=${patella_volk_SOURCE_DIR}/LICENSE.md"
 	"licenses/VulkanMemoryAllocator.txt=${patella_vma_SOURCE_DIR}/LICENSE.txt"

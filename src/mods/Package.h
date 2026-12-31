@@ -60,5 +60,7 @@ class IPackageFiles;
 // differences that the id may have '_', "version" is optional, "needs" and "replaces" are read and "permissions" refused.
 // Never throws.
 [[nodiscard]] TPackage ReadModule(IPackageFiles &Files, const std::string &FolderName);
+// The same for one of the client's own skins and its skin.json.
+[[nodiscard]] TPackage ReadOwnSkin(IPackageFiles &Files, const std::string &FolderName);
 
 } // namespace patella::mods

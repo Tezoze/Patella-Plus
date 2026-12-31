@@ -471,9 +471,17 @@ TSwitch ClassicSwitch()
 std::vector<TSwitch> ActionBarSwitches()
 {
 	using namespace buildconfig;
-	return {{"actionBar", "Show Action Bar", IsForced(OptionActionBar), &TPreferences::GetActionBar, &TPreferences::SetActionBar, true, "Slots for items and texts between the map and the console", Fresh().ActionBar},
-		{"actionBarLocked", "Lock Action Bar", IsForced(OptionActionBarLocked), &TPreferences::GetActionBarLocked, &TPreferences::SetActionBarLocked, true, "Its slots can be used, but not changed", Fresh().ActionBarLocked},
-		{"actionBarKeys", "Show Keys", IsForced(OptionActionBarKeys), &TPreferences::GetActionBarKeys, &TPreferences::SetActionBarKeys, true, "Each slot shows its hotkey", Fresh().ActionBarKeys}};
+	std::vector<TSwitch> All{{"actionBar", "Below the Map, Bar 1", IsForced(OptionActionBar), &TPreferences::GetActionBar, &TPreferences::SetActionBar, true, "50 slots for items and texts. The arrows at its ends show those that have no room, and so does the mouse wheel", Fresh().ActionBar}};
+	static constexpr struct {
+		const char *Id, *Label;
+	} More[] = {{"actionBar2", "Below the Map, Bar 2"}, {"actionBar3", "Below the Map, Bar 3"}, {"actionBar4", "Left of the Map, Bar 1"}, {"actionBar5", "Left of the Map, Bar 2"}, {"actionBar6", "Left of the Map, Bar 3"},
+		{"actionBar7", "Right of the Map, Bar 1"}, {"actionBar8", "Right of the Map, Bar 2"}, {"actionBar9", "Right of the Map, Bar 3"}};
+	static_assert(std::size(More) == std::tuple_size_v<decltype(settings::TPreferenceValues::MoreActionBars)>);
+	for (size_t i = 0; i < std::size(More); i++)
+		All.push_back({More[i].Id, More[i].Label, IsForced(OptionMoreActionBars[i]), [i](const TPreferences &Its) { return Its.GetMoreActionBar(i); }, [i](TPreferences &Its, bool Is) { Its.SetMoreActionBar(i, Is); }, true, "50 more slots, with keys of their own", Fresh().MoreActionBars[i]});
+	All.push_back({"actionBarLocked", "Lock Action Bars", IsForced(OptionActionBarLocked), &TPreferences::GetActionBarLocked, &TPreferences::SetActionBarLocked, true, "Their slots can be used, but not changed. The padlock on them does the same", Fresh().ActionBarLocked});
+	All.push_back({"actionBarKeys", "Show Keys", IsForced(OptionActionBarKeys), &TPreferences::GetActionBarKeys, &TPreferences::SetActionBarKeys, true, "Each slot shows its hotkey", Fresh().ActionBarKeys});
+	return All;
 }
 
 std::vector<TSwitch> ConsoleSwitches()
@@ -662,12 +670,12 @@ public:
 		const mods::TSkinInfo *const One = Wanted(Its);
 		return One != nullptr && One->Id.empty() ? "This skin can't be used." : "";
 	}
-	// One without a problem. The same again does nothing, but one that had a mistake is read again.
+	// The same again is read again: the player may have changed its files.
 	void Set(const TJson &Its)
 	{
 		const int Line = NumberOf(Its, "skin", 0);
 		const mods::TSkinInfo *const One = Wanted(Its);
-		if ((One == nullptr && Line != 1) || (Line == Chosen() && (One == nullptr || One->Problem.empty()))) return;
+		if ((One == nullptr && Line != 1) || (One == nullptr && Line == Chosen())) return;
 		Mods().SelectSkin(One == nullptr ? std::string() : One->Id);
 		Skins.Chosen = One == nullptr ? std::string() : One->Id;
 	}
@@ -758,11 +766,12 @@ public:
 			Cancel();
 			return {};
 		}
-		const bool Picks = Button == "pick", IsOut = Button == "mods" || Button == "motd";
+		const bool Picks = Button == "pick", IsOut = Button == "mods" || Button == "motd" || Button == "make-skin";
 		if (!Picks && !IsOut && Button != "ok" && Button != "apply") return {};
 		if (Picks && !Hotkeys.CanPick(Its)) return {};
 		if (std::string Problem = Hotkeys.Problem(Its); !Problem.empty()) return Problem;
 		if (std::string Problem = Skins ? Skins->Problem(Its) : std::string(); !Problem.empty()) return Problem;
+		if (Button == "make-skin" && !Skins) return {};
 		// Another look, or another screen, below an open window: it is opened again.
 		const bool IsOther = Set(Its);
 		Preferences().SavePreferences(Talk());
@@ -771,9 +780,13 @@ public:
 			return {};
 		}
 		if (IsOut) {
-			if (Button == "motd") Interaction().AddMessage(MESSAGE_MESSAGE_OF_THE_DAY, 0, 0);
+			if (Button == "make-skin") Later([] { // the page still waits for its answer, and may not for long
+				Mods().MakeSkin();
+				Interaction().AddMessageFirst(MESSAGE_OPTIONS_DIALOG, 0, 0);
+			});
+			else if (Button == "motd") Interaction().AddMessage(MESSAGE_MESSAGE_OF_THE_DAY, 0, 0);
 			else if (Preferences().GetModsAllowed()) Interaction().AddMessage(MESSAGE_MODS_DIALOG, 0, 0); // the classic client has none
-			Interaction().AddMessage(MESSAGE_OPTIONS_DIALOG, 0, 0);
+			if (Button != "make-skin") Interaction().AddMessage(MESSAGE_OPTIONS_DIALOG, 0, 0);
 		} else if (Button == "apply" && !IsOther) {
 			++Applied;
 			++Version;

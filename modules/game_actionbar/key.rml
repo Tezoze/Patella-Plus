@@ -11,7 +11,7 @@
 </head>
 <body>
 	<div class="key" data-class-none="key == ''">{{key == '' ? 'Press the new hotkey' : key}}</div>
-	<div class="text">Slot {{number}}: F1 to F12, also with Shift or Ctrl, or Ctrl with a letter or digit. "Clear" removes the hotkey.</div>
+	<div class="text">{{name}}: F1 to F12, also with Shift or Ctrl, or Ctrl with a letter or digit. "Clear" removes the hotkey.</div>
 	<div class="note">{{note}}</div>
 	<button data-event-click="accept()">Ok</button><button data-event-click="clear()">Clear</button>
 </body>
