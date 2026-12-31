@@ -17,6 +17,7 @@
 #include <deque>
 #include <iterator>
 #include <map>
+#include <ranges>
 #include <tuple>
 #include <utility>
 
