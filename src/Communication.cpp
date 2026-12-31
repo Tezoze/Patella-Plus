@@ -26,8 +26,11 @@
 #include "platform/Platform.h"
 #include "compat/span.h"
 #include "platform/SystemInformation.h"
+#include "sysinc.h"
 #include "types/FixedString.h"
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -90,6 +93,18 @@ int SentTalkMode(int Mode)
 	case TALK_CHANNEL_MESSAGE: return 8;
 	default: return Mode < TALK_PRIVATE_MESSAGE ? Mode : Mode + 3;
 	}
+}
+
+// Patella-Plus: the words that an NPC answers to, for the NPCs tab, and how long its answer may take, in ms.
+constexpr std::array NpcGreetings{"hi", "hello", "ashari", "djanni'hah", "hail emperor"};
+constexpr int NpcGreetingAnswer = 5000;
+
+bool IsNpcGreeting(const char *Text)
+{
+	return std::ranges::any_of(NpcGreetings, [Text](const char *Word) {
+		const std::size_t Length = std::strlen(Word);
+		return CompareStrings(Text, Word, static_cast<int>(Length)) == 0 && std::isalpha(static_cast<unsigned char>(Text[Length])) == 0;
+	});
 }
 
 } // namespace
@@ -505,6 +520,7 @@ void patella::TCommunication::SendTalk(int Mode, const char *Text)
 {
 	PATELLA_ASSERT_VALUES(Mode==TALK_SAY || Mode==TALK_WHISPER || Mode==TALK_YELL || Mode==TALK_GAMEMASTER_REQUEST || Mode==TALK_PLAYER_ANSWER || Mode==TALK_GAMEMASTER_BROADCAST || Mode==TALK_ANONYMOUS_BROADCAST || Mode==TALK_NPC_TO, Mode);
 	PATELLA_ASSERT(Text!=nullptr);
+	if (Mode == TALK_SAY && IsNpcGreeting(Text)) GreetingTime = GetMilliseconds(); // Patella-Plus
 	Network.BeginCommand(GAME_SEND_TALK);
 	Network.SendByte(SentTalkMode(Mode));
 	Network.SendString(Text);
@@ -2075,7 +2091,10 @@ void patella::TCommunication::ReceiveTalk()
 			if (Talk().GetTextBuffer(TALK_NPC_FROM, nullptr, TALK_NPC_CHANNEL) == nullptr) {
 				Talk().CreateTextBuffer(TALK_NPC_FROM, TALK_NPC_TO, nullptr, TALK_NPC_CHANNEL);
 				Interaction().AddMessage(MESSAGE_OPEN_NPC_CHANNEL, 0, 0);
+			} else if (GreetingTime && GetMilliseconds() - *GreetingTime < NpcGreetingAnswer) {
+				Interaction().AddMessage(MESSAGE_OPEN_NPC_CHANNEL, 1, 0); // only from the default tab
 			}
+			GreetingTime.reset();
 			TargetChannel = TALK_NPC_CHANNEL;
 		}
 		break;
