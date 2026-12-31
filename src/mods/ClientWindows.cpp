@@ -67,6 +67,8 @@ using TSurfacePointer = std::unique_ptr<SDL_Surface, TSurfaceEnd>;
 
 ui::TArea AreaOf(int Skin)
 {
+	const int Version = ::Preferences().GetClientVersion();
+	if ((Skin == SKIN_STATE_DROWNING && !HasStateWord(Version)) || (Skin > SKIN_STATE_DROWNING && !HasSkins860(Version))) return {}; // its picture has something else there
 	const TSkin &Its = ::Skins()[Skin];
 	return {Its.x, Its.y, Its.width, Its.height};
 }
@@ -276,16 +278,16 @@ bool ReadOutfit(const ui::TOutfit &Outfit, ui::TThing &Out)
 }
 
 // Its sides stand in the 8 bytes after the first 16: what is too large isn't unpacked.
-bool ReadPng(std::string_view Bytes, ui::TPixels &Out)
+bool ReadPng(std::string_view Bytes, ui::TPixels &Out, int MaxSide = ui::MaxPictureSize)
 {
 	if (Bytes.size() < 24) return false;
 	for (const std::size_t At : {16, 20}) {
 		std::uint32_t Side = 0;
 		for (const char Byte : Bytes.substr(At, 4)) Side = Side << 8 | static_cast<unsigned char>(Byte);
-		if (Side == 0 || Side > static_cast<std::uint32_t>(ui::MaxPictureSize)) return false;
+		if (Side == 0 || std::cmp_greater(Side, MaxSide)) return false;
 	}
 	const TSurfacePointer File(SDL_LoadPNG_IO(SDL_IOFromConstMem(Bytes.data(), Bytes.size()), true));
-	if (File == nullptr || File->w <= 0 || File->h <= 0 || File->w > ui::MaxPictureSize || File->h > ui::MaxPictureSize) return false;
+	if (File == nullptr || File->w <= 0 || File->h <= 0 || File->w > MaxSide || File->h > MaxSide) return false;
 	const TSurfacePointer Its(SDL_ConvertSurface(File.get(), SDL_PIXELFORMAT_ARGB8888));
 	if (Its == nullptr || !SDL_PremultiplySurfaceAlpha(Its.get(), false)) return false;
 	Out.Width = Its->w;
@@ -295,6 +297,63 @@ bool ReadPng(std::string_view Bytes, ui::TPixels &Out)
 	for (std::size_t Row = 0; Row < static_cast<std::size_t>(Its->h); ++Row)
 		std::memcpy(&Out.Colors[Row * Width], static_cast<const std::byte *>(Its->pixels) + Row * static_cast<std::size_t>(Its->pitch), Width * sizeof(std::uint32_t));
 	return true;
+}
+
+// Empty: there is no memory for it. Only for colours that are opaque or nothing.
+std::string WritePng(ui::TPixels &Its)
+{
+	const TSurfacePointer Surface(SDL_CreateSurfaceFrom(Its.Width, Its.Height, SDL_PIXELFORMAT_ARGB8888, Its.Colors.data(), Its.Width * static_cast<int>(sizeof(std::uint32_t))));
+	SDL_IOStream *const To = SDL_IOFromDynamicMem();
+	if (Surface == nullptr || To == nullptr) {
+		if (To != nullptr) SDL_CloseIO(To);
+		return {};
+	}
+	std::string Bytes;
+	if (SDL_SavePNG_IO(Surface.get(), To, false)) {
+		const auto *const From = static_cast<const char *>(SDL_GetPointerProperty(SDL_GetIOProperties(To), SDL_PROP_IOSTREAM_DYNAMIC_MEMORY_POINTER, nullptr));
+		if (const Sint64 Size = SDL_TellIO(To); From != nullptr && Size > 0) Bytes.assign(From, static_cast<std::size_t>(Size));
+	}
+	SDL_CloseIO(To);
+	return Bytes;
+}
+
+TStartImage StartPicture;
+
+// The skins of the images that the client draws itself.
+constexpr TSingleSkin ClientSkins[] = {
+	{"map-skull-1", SKIN_MAP_SKULL_1},
+	{"map-skull-2", SKIN_MAP_SKULL_2},
+	{"map-skull-3", SKIN_MAP_SKULL_3},
+	{"map-skull-4", SKIN_MAP_SKULL_4},
+	{"map-skull-5", SKIN_MAP_SKULL_5},
+	{"map-shield-1", SKIN_MAP_SHIELD_1},
+	{"map-shield-2", SKIN_MAP_SHIELD_2},
+	{"map-shield-3", SKIN_MAP_SHIELD_3},
+	{"map-shield-4", SKIN_MAP_SHIELD_4},
+	{"map-shield-5", SKIN_MAP_SHIELD_5},
+	{"map-shield-6", SKIN_MAP_SHIELD_6},
+	{"map-shield-7", SKIN_MAP_SHIELD_7},
+	{"map-shield-8", SKIN_MAP_SHIELD_8},
+	{"map-emblem-1", SKIN_MAP_WAR_EMBLEM_1},
+	{"map-emblem-2", SKIN_MAP_WAR_EMBLEM_2},
+	{"map-emblem-3", SKIN_MAP_WAR_EMBLEM_3},
+	{"map-mark-highlight", SKIN_MARK_HIGHLIGHT},
+	{"cursor-arrow", SKIN_CURSOR_DEFAULT},
+	{"cursor-resize", SKIN_CURSOR_RESIZE},
+	{"cursor-use", SKIN_CURSOR_USE_WITH}, // and SKIN_CURSOR_DRAGGING, which has the same place
+	{"cursor-help", SKIN_CURSOR_HELP},
+};
+
+// Its place in the client's picture; empty in a version whose picture doesn't have it.
+ui::TArea ClientArea(std::string_view Name)
+{
+	if (Name.starts_with("mark-")) {
+		int Type = 0;
+		for (const char Digit : Name.substr(5)) Type = Type * 10 + (Digit - '0');
+		return AreaOf(MarkSkin(Type, true));
+	}
+	const auto *const Its = std::ranges::find(ClientSkins, Name, &TSingleSkin::Name);
+	return Its == std::end(ClientSkins) ? ui::TArea() : AreaOf(Its->Skin);
 }
 
 // The client's functions throw for what is not in its files.
@@ -365,7 +424,7 @@ bool ReadChatLines(std::string_view Channel, ui::TChatState &State, std::vector<
 
 class TClientPictures final : public ui::IPictures {
 public:
-	unsigned Generation() override { return ::Graphics().GetFileGeneration(); }
+	unsigned Generation() override { return ::Graphics().GetFileGeneration() + Changes; } // both only grow
 	std::uint64_t Frame() override { return ::GUI().Frames; }
 	bool IsSmooth() override { return ::Preferences().GetAntialiasing(); }
 	bool Letters(ui::TPageFont Font, ui::TLetters &Out) override
@@ -387,8 +446,139 @@ public:
 	}
 	bool Skins(ui::TPixels &Out) override
 	{
+		if (!ClientSkins(Out, false)) return false;
 		return Try([&] {
-			if (!::Graphics().ReadPicture(PictureOfSkins, Out.Colors, Out.Width, Out.Height)) return false;
+			Images.AppendTo(Out);
+			return true;
+		});
+	}
+	bool Skin(std::string_view Name, ui::TSkinParts &Out) override
+	{
+		const ui::TSkinParts *const Its = Images.Find(Name);
+		if (Its == nullptr) return ClientSkin(Name, Out);
+		Out = *Its;
+		return true;
+	}
+	// The images of a skin; the answer names each that isn't used.
+	std::vector<std::string> SetImages(const std::vector<TImageFile> &Files)
+	{
+		std::vector<std::string> Problems;
+		++Changes;
+		Images.Clear();
+		ForClient.clear();
+		StartPicture.Pixels = {};
+		++StartPicture.Version;
+		for (const TImageFile &File : Files) {
+			ui::TPixels Its;
+			const bool IsStart = File.Name == StartImage;
+			std::string Problem;
+			if (!ReadPng(File.Png, Its, IsStart ? MaxStartSize : MaxImageSize)) Problem = std::format("it can't be read, or is larger than {} pixels", IsStart ? MaxStartSize : MaxImageSize);
+			else if (IsStart) StartPicture.Pixels = std::move(Its);
+			else if (const auto Entry = std::ranges::find(SkinImages(), File.Name, &TSkinImage::File); Entry != SkinImages().end()) Problem = Add(*Entry, File, std::move(Its));
+			if (!Problem.empty()) Problems.push_back(std::format("images/{}.png: {}", File.Name, Problem));
+		}
+		return Problems;
+	}
+	// Over the client's picture 4, whose size Out has.
+	void PaintForClient(ui::TPixels &Out) const
+	{
+		for (const auto &[Name, Its] : ForClient) {
+			const ui::TArea Area = ClientArea(Name);
+			for (int y = 0; y < Area.Height; ++y)
+				for (int x = 0; x < Area.Width; ++x) {
+					const std::uint32_t Color = Its.Colors[static_cast<std::size_t>(y * Its.Width + x)], Alpha = Color >> 24;
+					const auto Whole = [&](int Shift) { return (std::min)((Color >> Shift & 255U) * 255U / Alpha, 255U) << Shift; };
+					Out.Colors[static_cast<std::size_t>((Area.y + y) * Out.Width + Area.x + x)] = Alpha < 128 ? TGraphics::SkinHole : 0xFF000000U | Whole(16) | Whole(8) | Whole(0);
+				}
+		}
+	}
+	[[nodiscard]] bool PaintsForClient() const { return !ForClient.empty(); }
+	std::vector<std::pair<std::string, std::string>> OwnImages()
+	{
+		std::vector<std::pair<std::string, std::string>> Result;
+		const auto Write = [&Result](std::string_view Name, ui::TPixels &Its) {
+			if (std::string Bytes = Its.Colors.empty() ? std::string() : WritePng(Its); !Bytes.empty()) Result.emplace_back(Name, std::move(Bytes));
+		};
+		ui::TPixels All;
+		if (Try([&] { return ::Graphics().ReadPicture(1, All.Colors, All.Width, All.Height); })) Write(StartImage, All);
+		if (!ClientSkins(All, true)) return {};
+		for (const TSkinImage &Its : SkinImages()) {
+			std::vector<ui::TSkinParts> States(Its.Count());
+			for (std::size_t State = 0; State < States.size(); ++State) {
+				if (Its.IsClients) States[State].Areas[ui::TSkinParts::Middle] = ClientArea(Its.States.at(State));
+				else (void)ClientSkin(Its.States.at(State), States[State]);
+			}
+			ui::TPixels Image = ComposeImage(All, States);
+			Write(Its.File, Image);
+		}
+		return Result;
+	}
+
+	bool Sprite(int Number, std::span<std::uint32_t, 1024> Out) override
+	{
+		return Try([&] { return ::Graphics().ReadSprite(Number, Out); });
+	}
+	bool Item(int Id, int Count, ui::TThing &Out) override
+	{
+		return Try([&] { return ReadItem(Id, Count, Out); });
+	}
+	bool Outfit(const ui::TOutfit &Outfit, ui::TThing &Out) override
+	{
+		return Try([&] { return ReadOutfit(Outfit, Out); });
+	}
+	bool Creature(std::uint32_t Id, ui::TThing &Out) override
+	{
+		return Try([&] {
+			const TCreature *const Its = ::Creatures().SeenCreature(Id);
+			if (Its == nullptr) return false;
+			const auto &Colors = Its->Colors;
+			return Its->OutfitType == 0 ? ReadItem(Colors[0], 1, Out) : ReadOutfit({Its->OutfitType, Colors[0], Colors[1], Colors[2], Colors[3], Its->Addons}, Out);
+		});
+	}
+	bool Minimap(const ui::TMinimapView &View, int Width, int Height, ui::TMinimapState &State, ui::TPixels &Out) override
+	{
+		return Try([&] { return DrawMinimap(View, Width, Height, State, Out); });
+	}
+	bool ChatLines(std::string_view Channel, ui::TChatState &State, std::vector<ui::TChatLine> &Out) override
+	{
+		return Try([&] { return ReadChatLines(Channel, State, Out); });
+	}
+	bool Png(std::string_view Bytes, ui::TPixels &Out) override
+	{
+		return Try([&] { return ReadPng(Bytes, Out); });
+	}
+	std::string ClipboardText() override
+	{
+		if (IsClipboardEmpty()) return {};
+		char *const Text = GetClipboardText();
+		if (Text == nullptr) return {};
+		std::string Its = text::Cp1252ToUtf8(Text);
+		for (volatile char *Letter = Text; *Letter != 0; ++Letter) *Letter = 0; // it may be a password, and the client's copy stays until the next one
+		return Its;
+	}
+	void SetClipboardText(std::string_view Text) override { ::Interaction().CheckClipboardText(text::Utf8ToCp1252(Text)); }
+
+private:
+	static constexpr int MaxImageSize = 2048, MaxStartSize = 2560;
+
+	std::string Add(const TSkinImage &Its, const TImageFile &File, ui::TPixels Pixels)
+	{
+		if (Its.IsClients) {
+			const ui::TArea Area = ClientArea(Its.States.front());
+			if (Area.Width == 0) return {}; // this version doesn't have it
+			if (Pixels.Width != Area.Width || Pixels.Height != Area.Height) return std::format("it has {}x{} pixels, and must have {}x{}", Pixels.Width, Pixels.Height, Area.Width, Area.Height);
+			ForClient.emplace_back(Its.States.front(), Pixels);
+			if (!Its.States.front().starts_with("mark-")) return {}; // else it is in the windows, too
+		}
+		ui::TSkinParts Own;
+		(void)ClientSkin(Its.States.front(), Own);
+		return Images.Add(Its, File, std::move(Pixels), BorderOf(Own));
+	}
+	// Its own picture of frames and buttons, and what is below it.
+	bool ClientSkins(ui::TPixels &Out, bool IsWithoutSkin)
+	{
+		return Try([&] {
+			if (!(IsWithoutSkin ? ::Graphics().ReadOwnPicture(PictureOfSkins, Out.Colors, Out.Width, Out.Height) : ::Graphics().ReadPicture(PictureOfSkins, Out.Colors, Out.Width, Out.Height))) return false;
 			if (HasEventHelp(::Preferences().GetClientVersion())) return true;
 			ui::TPixels Hints; // 8.60's tutorial hints: below the skins
 			if (!::Graphics().ReadPicture(PictureOfHints, Hints.Colors, Hints.Width, Hints.Height)) return true;
@@ -408,7 +598,7 @@ public:
 			return true;
 		});
 	}
-	bool Skin(std::string_view Name, ui::TSkinParts &Out) override
+	bool ClientSkin(std::string_view Name, ui::TSkinParts &Out)
 	{
 		return Try([&] {
 			using TParts = ui::TSkinParts;
@@ -517,52 +707,11 @@ public:
 			return true;
 		});
 	}
-	bool Sprite(int Number, std::span<std::uint32_t, 1024> Out) override
-	{
-		return Try([&] { return ::Graphics().ReadSprite(Number, Out); });
-	}
-	bool Item(int Id, int Count, ui::TThing &Out) override
-	{
-		return Try([&] { return ReadItem(Id, Count, Out); });
-	}
-	bool Outfit(const ui::TOutfit &Outfit, ui::TThing &Out) override
-	{
-		return Try([&] { return ReadOutfit(Outfit, Out); });
-	}
-	bool Creature(std::uint32_t Id, ui::TThing &Out) override
-	{
-		return Try([&] {
-			const TCreature *const Its = ::Creatures().SeenCreature(Id);
-			if (Its == nullptr) return false;
-			const auto &Colors = Its->Colors;
-			return Its->OutfitType == 0 ? ReadItem(Colors[0], 1, Out) : ReadOutfit({Its->OutfitType, Colors[0], Colors[1], Colors[2], Colors[3], Its->Addons}, Out);
-		});
-	}
-	bool Minimap(const ui::TMinimapView &View, int Width, int Height, ui::TMinimapState &State, ui::TPixels &Out) override
-	{
-		return Try([&] { return DrawMinimap(View, Width, Height, State, Out); });
-	}
-	bool ChatLines(std::string_view Channel, ui::TChatState &State, std::vector<ui::TChatLine> &Out) override
-	{
-		return Try([&] { return ReadChatLines(Channel, State, Out); });
-	}
-	bool Png(std::string_view Bytes, ui::TPixels &Out) override
-	{
-		return Try([&] { return ReadPng(Bytes, Out); });
-	}
-	std::string ClipboardText() override
-	{
-		if (IsClipboardEmpty()) return {};
-		char *const Text = GetClipboardText();
-		if (Text == nullptr) return {};
-		std::string Its = text::Cp1252ToUtf8(Text);
-		for (volatile char *Letter = Text; *Letter != 0; ++Letter) *Letter = 0; // it may be a password, and the client's copy stays until the next one
-		return Its;
-	}
-	void SetClipboardText(std::string_view Text) override { ::Interaction().CheckClipboardText(text::Utf8ToCp1252(Text)); }
 
-private:
-	int HintsTop = 0; // in what Skins gave
+	int HintsTop = 0; // in what ClientSkins gave
+	TImageSet Images;
+	std::vector<std::pair<std::string_view, ui::TPixels>> ForClient; // each as large as its place
+	unsigned Changes = 0;
 };
 
 std::string PageText(char Letter) { return text::Cp1252ToUtf8({&Letter, 1}); }
@@ -690,13 +839,22 @@ public:
 	std::string SetSkinPicture(std::string_view Png) override
 	{
 		if (IsOver) return {};
-		ui::TPixels Its;
+		ui::TPixels Its, Own;
 		if (!Png.empty() && !ReadPng(Png, Its)) return "it can't be read";
-		if (::Graphics().SetSkinPicture(PictureOfSkins, std::move(Its.Colors), Its.Width, Its.Height)) return {};
-		ui::TPixels Own;
-		(void)::Graphics().ReadPicture(PictureOfSkins, Own.Colors, Own.Width, Own.Height);
-		return std::format("it has {}x{} pixels, and the client's picture {}x{}", Its.Width, Its.Height, Own.Width, Own.Height);
+		(void)::Graphics().ReadOwnPicture(PictureOfSkins, Own.Colors, Own.Width, Own.Height);
+		if (!Png.empty() && (Its.Width != Own.Width || Its.Height != Own.Height)) return std::format("it has {}x{} pixels, and the client's picture {}x{}", Its.Width, Its.Height, Own.Width, Own.Height);
+		SkinPicture = std::move(Its);
+		Repaint();
+		return {};
 	}
+	std::vector<std::string> SetSkinImages(const std::vector<TImageFile> &Files) override
+	{
+		if (IsOver) return {};
+		std::vector<std::string> Problems = Pictures.SetImages(Files);
+		Repaint();
+		return Problems;
+	}
+	std::vector<std::pair<std::string, std::string>> OwnImages() override { return IsOver ? std::vector<std::pair<std::string, std::string>>() : Pictures.OwnImages(); }
 
 	void End() noexcept override
 	{
@@ -712,6 +870,17 @@ public:
 	}
 
 private:
+	// What the skin has for the client's picture 4: a whole picture, and over it the images that the client draws itself.
+	void Repaint()
+	{
+		ui::TPixels Its = SkinPicture;
+		if (Pictures.PaintsForClient()) {
+			if (Its.Colors.empty() && ::Graphics().ReadOwnPicture(PictureOfSkins, Its.Colors, Its.Width, Its.Height)) std::ranges::fill(Its.Colors, 0U);
+			Pictures.PaintForClient(Its);
+		}
+		(void)::Graphics().SetSkinPicture(PictureOfSkins, std::move(Its.Colors), Its.Width, Its.Height);
+	}
+
 	struct TWindow {
 		int Number = 0;
 		std::string ModId, ModName, Name;
@@ -736,6 +905,7 @@ private:
 	IModGame &Game;
 	std::filesystem::path Data;
 	TClientPictures Pictures;
+	ui::TPixels SkinPicture;
 	std::unique_ptr<TWindows> Left = std::make_unique<TWindows>();
 	TWindows &Windows = *Left;
 	std::map<std::string, TMod, std::less<>> Mods;
@@ -973,6 +1143,8 @@ private:
 };
 
 } // namespace
+
+const TStartImage &SkinStart() { return StartPicture; }
 
 std::unique_ptr<IClientWindows> MakeClientWindows(IModGame &Game, std::filesystem::path Data)
 {

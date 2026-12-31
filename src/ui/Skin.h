@@ -27,7 +27,7 @@ public:
 
 	void Refresh();
 	// Skin is an index of SkinNames. x, y: the place in the page. Start: where the middle's pattern begins, from the box's upper edge.
-	void Draw(std::size_t Skin, float Start, float x, float y, float Width, float Height, float Opacity);
+	void Draw(std::size_t Skin, float Start, float x, float y, float Width, float Height, float Opacity, bool IsUnderMouse);
 
 	[[nodiscard]] TDrawing &Target() { return Drawing; }
 

@@ -670,12 +670,12 @@ public:
 		const mods::TSkinInfo *const One = Wanted(Its);
 		return One != nullptr && One->Id.empty() ? "This skin can't be used." : "";
 	}
-	// One without a problem. The same again does nothing, but one that had a mistake is read again.
+	// The same again is read again: the player may have changed its files.
 	void Set(const TJson &Its)
 	{
 		const int Line = NumberOf(Its, "skin", 0);
 		const mods::TSkinInfo *const One = Wanted(Its);
-		if ((One == nullptr && Line != 1) || (Line == Chosen() && (One == nullptr || One->Problem.empty()))) return;
+		if ((One == nullptr && Line != 1) || (One == nullptr && Line == Chosen())) return;
 		Mods().SelectSkin(One == nullptr ? std::string() : One->Id);
 		Skins.Chosen = One == nullptr ? std::string() : One->Id;
 	}
@@ -766,11 +766,12 @@ public:
 			Cancel();
 			return {};
 		}
-		const bool Picks = Button == "pick", IsOut = Button == "mods" || Button == "motd";
+		const bool Picks = Button == "pick", IsOut = Button == "mods" || Button == "motd" || Button == "make-skin";
 		if (!Picks && !IsOut && Button != "ok" && Button != "apply") return {};
 		if (Picks && !Hotkeys.CanPick(Its)) return {};
 		if (std::string Problem = Hotkeys.Problem(Its); !Problem.empty()) return Problem;
 		if (std::string Problem = Skins ? Skins->Problem(Its) : std::string(); !Problem.empty()) return Problem;
+		if (Button == "make-skin" && !Skins) return {};
 		// Another look, or another screen, below an open window: it is opened again.
 		const bool IsOther = Set(Its);
 		Preferences().SavePreferences(Talk());
@@ -779,9 +780,13 @@ public:
 			return {};
 		}
 		if (IsOut) {
-			if (Button == "motd") Interaction().AddMessage(MESSAGE_MESSAGE_OF_THE_DAY, 0, 0);
+			if (Button == "make-skin") Later([] { // the page still waits for its answer, and may not for long
+				Mods().MakeSkin();
+				Interaction().AddMessageFirst(MESSAGE_OPTIONS_DIALOG, 0, 0);
+			});
+			else if (Button == "motd") Interaction().AddMessage(MESSAGE_MESSAGE_OF_THE_DAY, 0, 0);
 			else if (Preferences().GetModsAllowed()) Interaction().AddMessage(MESSAGE_MODS_DIALOG, 0, 0); // the classic client has none
-			Interaction().AddMessage(MESSAGE_OPTIONS_DIALOG, 0, 0);
+			if (Button != "make-skin") Interaction().AddMessage(MESSAGE_OPTIONS_DIALOG, 0, 0);
 		} else if (Button == "apply" && !IsOther) {
 			++Applied;
 			++Version;

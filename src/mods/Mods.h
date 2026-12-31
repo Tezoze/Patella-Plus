@@ -109,6 +109,7 @@ public:
 
 	virtual TSkinList Skins() = 0;                      // reads the folder again
 	virtual void SelectSkin(const std::string &Id) = 0; // empty: the client's own look
+	virtual void MakeSkin() = 0;                        // writes a skin of the client's own pictures and selects it, or tells what is wrong; takes a while
 };
 
 } // namespace patella::mods

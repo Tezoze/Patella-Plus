@@ -1917,8 +1917,10 @@ TSkinList THost::Skins()
 		Result.Folder = text::Utf8ToCp1252({reinterpret_cast<const char *>(Path.data()), Path.size()});
 		for (const TPackage &Its : FindSkins(Folders.Skins)) {
 			std::string Problem = Its.Problem;
-			if (Problem.empty())
+			if (Problem.empty()) {
 				if (const auto Files = ReadSkin(Its, Game.Version()); !Files) Problem = Files.error();
+				else if (!Files->Problems.empty()) Problem = Files->Problems.front();
+			}
 			if (Problem.empty() && Its.Id == Result.Chosen) Problem = SkinProblem;
 			Result.All.push_back({Its.Problem.empty() ? Its.Id : std::string(), text::Utf8ToCp1252(Its.Name), text::Utf8ToCp1252(Its.Author), text::Utf8ToCp1252(Its.Version), text::Utf8ToCp1252(Problem)});
 		}
@@ -1938,6 +1940,19 @@ void THost::SelectSkin(const std::string &Id)
 		Settings.SetSkin(Id);
 	} catch (...) {
 		// It holds until the client ends.
+	}
+}
+
+void THost::MakeSkin()
+{
+	if (Abandoned || !Parts.SetSkinStyle || !Parts.OwnImages) return;
+	try {
+		const auto Images = Parts.OwnImages();
+		const auto Id = Images.empty() ? std::unexpected(std::string("the client's pictures can't be read")) : WriteSkin(Folders.Skins, Images);
+		if (Id) SelectSkin(*Id);
+		else Print("Skins", Id.error(), true);
+	} catch (...) {
+		// No memory: there is no new one in the list.
 	}
 }
 
@@ -1964,7 +1979,11 @@ void THost::FollowSkin()
 		const bool IsSame = !WantsSkin; // and only the version is another
 		WantsSkin = false;
 		SkinVersion = Game.Version();
-		if (IsSame) UsedSkin.Picture.clear(); // it went with the other version's files
+		if (IsSame) { // they went with the other version's files
+			UsedSkin.Picture.clear();
+			UsedSkin.Images.clear();
+			if (Parts.SetSkinImages) (void)Parts.SetSkinImages({});
+		}
 		SkinProblem.clear();
 		std::string Name = "Skins";
 		TSkinFiles Files;
@@ -1982,9 +2001,17 @@ void THost::FollowSkin()
 			}
 		}
 		if (SkinProblem.empty()) SkinProblem = UseSkin(Files);
-		if (SkinProblem.empty()) return;
-		(void)UseSkin({}); // half a skin is none
-		Print(Name, SkinProblem, true);
+		if (!SkinProblem.empty()) {
+			(void)UseSkin({}); // half a skin is none
+			Print(Name, SkinProblem, true);
+			return;
+		}
+		// But an image that can't be used is only left out.
+		std::vector<std::string> &Problems = UsedSkin.Problems;
+		constexpr std::size_t MostTold = 5;
+		for (std::size_t Index = 0; Index < (std::min)(Problems.size(), MostTold); ++Index) Print(Name, Problems[Index], true);
+		if (Problems.size() > MostTold) Print(Name, std::format("and {} more", Problems.size() - MostTold), true);
+		if (!Problems.empty()) SkinProblem = Problems.front();
 	} catch (...) {
 		// No memory: what is seen stays until something changes.
 	}
@@ -2002,6 +2029,11 @@ std::string THost::UseSkin(const TSkinFiles &Its)
 	if (Its.Picture != UsedSkin.Picture && Parts.SetSkinPicture) {
 		if (const std::string Problem = Parts.SetSkinPicture(Its.Picture); !Problem.empty()) return std::format("pictures-{}.png: {}", SkinVersion, Problem);
 		UsedSkin.Picture = Its.Picture;
+	}
+	if (Parts.SetSkinImages && (Its.Images != UsedSkin.Images || Its.Problems != UsedSkin.Problems)) {
+		UsedSkin.Problems = Its.Problems;
+		std::ranges::move(Parts.SetSkinImages(Its.Images), std::back_inserter(UsedSkin.Problems));
+		UsedSkin.Images = Its.Images;
 	}
 	return {};
 }

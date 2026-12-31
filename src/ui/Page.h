@@ -100,9 +100,10 @@ struct TSkinParts {
 		BottomLeft,
 		Bottom,
 		BottomRight,
-		Count };                    // NOLINT(cppcoreguidelines-use-enum-class): indices
-	std::array<TArea, Count> Areas; // 0 wide: none
-	std::uint32_t Fill = 0;         // under the middle
+		Count };                                   // NOLINT(cppcoreguidelines-use-enum-class): indices
+	std::array<TArea, Count> Areas;                // 0 wide: none
+	std::uint32_t Fill = 0;                        // under the middle
+	std::optional<std::array<TArea, Count>> Hover; // instead of Areas under the mouse
 };
 
 // An item or an outfit as the client would draw it now.

@@ -12,6 +12,7 @@
 #include "mods/ModuleFolder.h"
 #include "mods/OwnModules.h"
 #include "mods/Package.h"
+#include "mods/SkinImages.h"
 #include "ui/Screen.h"
 
 #include <expected>
@@ -37,10 +38,12 @@ inline constexpr std::string_view StartModule = "client_start"; // what is seen 
 struct TModuleParts {
 	std::span<const TOwnFile> Own; // OwnFiles(); outlives the host
 	std::function<std::expected<std::unique_ptr<ui::IScreen>, std::string>()> MakeScreen = {};
-	std::function<std::string(std::string_view)> SetBaseStyle = {};   // ui::SetBaseStyle; none: all pages do without
-	std::function<std::string(std::string_view)> SetSkinStyle = {};   // ui::SetSkinStyle; none: there are no skins
-	std::function<std::string(std::string_view)> SetSkinPicture = {}; // the bytes of a PNG, or empty for none; the answer is what is wrong
-	IClientParts *Client = nullptr;                                   // outlives the host; nullptr: no part is open, and nobody hears of the modules' wishes
+	std::function<std::string(std::string_view)> SetBaseStyle = {};                              // ui::SetBaseStyle; none: all pages do without
+	std::function<std::string(std::string_view)> SetSkinStyle = {};                              // ui::SetSkinStyle; none: there are no skins
+	std::function<std::string(std::string_view)> SetSkinPicture = {};                            // the bytes of a PNG, or empty for none; the answer is what is wrong
+	IClientParts *Client = nullptr;                                                              // outlives the host; nullptr: no part is open, and nobody hears of the modules' wishes
+	std::function<std::vector<std::string>(const std::vector<TImageFile> &)> SetSkinImages = {}; // instead of the ones before; the answer names each that isn't used
+	std::function<std::vector<std::pair<std::string, std::string>>()> OwnImages = {};            // the client's own, each a name and a PNG
 };
 
 // The ids in the order in which the modules start: what one needs comes before it, else they go by name. The error is a text for

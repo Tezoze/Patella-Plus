@@ -130,6 +130,7 @@ public:
 	std::string ChangeSettings(const std::string &Id, const TJson &Values) override;
 	TSkinList Skins() override;
 	void SelectSkin(const std::string &Id) override;
+	void MakeSkin() override;
 
 	[[nodiscard]] std::size_t Machines() const; // one for each mod, and one for all modules
 	// Of the modules that run, until the next Update or Close; or nullptr.

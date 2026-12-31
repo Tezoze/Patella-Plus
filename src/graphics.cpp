@@ -17,6 +17,7 @@
 #include "Skins.h"
 #include <array>
 #include <cstring>
+#include <utility>
 
 // cppcoreguidelines-owning-memory off for the file: the original's raw owners: the window tree owns its children, the
 // message queue its blocks, the lists their entries
@@ -227,8 +228,9 @@ void patella::TGraphics::LoadPictureTile(int PictureNumber, int TileX, int TileY
 	for (std::size_t y = 0; y < 32; ++y)
 		for (std::size_t x = 0; x < 32; ++x) {
 			const std::uint32_t Color = SkinPixels[(static_cast<std::size_t>(TileY) * 32 + y) * Width + static_cast<std::size_t>(TileX) * 32 + x];
-			if (Color >> 24 != 255) continue;
-			for (std::size_t c = 0; c < 3; ++c) Buffer[(y * 32 + x) * 3 + c] = static_cast<uint8>(Color >> (16 - 8 * c));
+			const std::array Key{Picture.ColorKey.R, Picture.ColorKey.G, Picture.ColorKey.B};
+			if (Color >> 24 != 255 && Color != SkinHole) continue;
+			for (std::size_t c = 0; c < 3; ++c) Buffer[(y * 32 + x) * 3 + c] = static_cast<uint8>(Color == SkinHole ? static_cast<std::uint32_t>(Key.at(c)) : Color >> (16 - 8 * c));
 		}
 }
 
@@ -1257,6 +1259,16 @@ bool patella::TGraphics::SetSkinPicture(int PictureNumber, std::vector<std::uint
 	EmptyMemoryCache();
 	ResetVideoCache();
 	return true;
+}
+
+bool patella::TGraphics::ReadOwnPicture(int PictureNumber, std::vector<std::uint32_t> &Pixels, int &Width, int &Height)
+{
+	const int Skinned = std::exchange(SkinPictureNumber, 0);
+	if (Skinned != 0) EmptyMemoryCache();
+	const bool Result = ReadPicture(PictureNumber, Pixels, Width, Height);
+	SkinPictureNumber = Skinned;
+	if (Skinned != 0) EmptyMemoryCache();
+	return Result;
 }
 
 // Called by InitControl with 10 MB. The video cache comes later

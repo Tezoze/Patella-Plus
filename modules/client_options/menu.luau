@@ -364,7 +364,9 @@ return function(question: Question): any
 			end)
 			its = { its = page, root = root, values = part.values, fill = part.fill, onKey = part.onKey, focus = part.focus }
 		elseif page.kind == "skins" then
-			local part = skins(root, page, INSIDE, question.note)
+			local part = skins(root, page, INSIDE, question.note, function()
+				question.answer("make-skin")
+			end)
 			its = { its = page, root = root, values = part.values, fill = part.fill, onKey = part.onKey }
 		elseif page.kind == "mods" then
 			its = modsPage(page, root, function()

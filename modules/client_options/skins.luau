@@ -6,7 +6,7 @@ local corelib = modules.require("corelib")
 type Skin = { name: string, about: string, problem: string }
 export type Part = { onKey: (key: string) -> (), values: () -> any, fill: (kept: any) -> () }
 
-return function(parent: Element, values: any, width: number, note: () -> ()): Part
+return function(parent: Element, values: any, width: number, note: () -> (), make: () -> ()): Part
 	local skins: { Skin } = values.skins
 	local list: any
 	local about: Element
@@ -28,6 +28,7 @@ return function(parent: Element, values: any, width: number, note: () -> ()): Pa
 	end
 	list = form:list({ name = "skin", x = 0, y = 0, width = width, height = 104, rows = rows, selected = values.chosen })
 	about = form:text({ x = 0, y = 112, width = width, height = 42, text = "\n", class = "client-skin-about" })
+	form:button({ x = 0, y = 196, class = "large", id = "make-skin", text = "Make a Skin", tooltip = "Writes the client's pictures into a new skin, a file for each. Change them there, then press Apply.", onClick = make })
 	form:text({ x = 0, y = 160, width = width, text = "Skins are folders in:" })
 	local folder = form:text({ x = 0, y = 174, width = width, text = values.folder, class = "client-option-name" })
 	folder:setAttribute("tooltip", values.folder)

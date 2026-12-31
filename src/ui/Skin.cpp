@@ -28,7 +28,7 @@ public:
 		try {
 			const Rml::RenderBox Box = Element->GetRenderBox(static_cast<Rml::BoxArea>(Data - 1));
 			const Rml::Vector2f Place = (Element->GetAbsoluteOffset(Rml::BoxArea::Border) + Box.GetFillOffset()).Round(), Size = Box.GetFillSize().Round();
-			Owner.Draw(Skin, Start, Place.x, Place.y, Size.x, Size.y, Element->GetComputedValues().opacity());
+			Owner.Draw(Skin, Start, Place.x, Place.y, Size.x, Size.y, Element->GetComputedValues().opacity(), Element->IsPseudoClassSet("hover"));
 		} catch (...) {
 			Owner.Target().Miss();
 		}
@@ -96,7 +96,7 @@ void TSkinInstancer::Refresh()
 	Skins = {};
 }
 
-void TSkinInstancer::Draw(std::size_t Skin, float Start, float x, float y, float Width, float Height, float Opacity)
+void TSkinInstancer::Draw(std::size_t Skin, float Start, float x, float y, float Width, float Height, float Opacity, bool IsUnderMouse)
 {
 	const TView View = Drawing.Visible();
 	if (!View.Shows(x, y, Width, Height)) return;
@@ -111,7 +111,7 @@ void TSkinInstancer::Draw(std::size_t Skin, float Start, float x, float y, float
 	}
 	const auto Alpha = static_cast<Rml::byte>(std::lround(std::clamp(Opacity, 0.F, 1.F) * 255));
 	const Rml::ColourbPremultiplied Color(Alpha, Alpha);
-	const auto &Areas = Its->Areas;
+	const auto &Areas = IsUnderMouse && Its->Hover ? *Its->Hover : Its->Areas;
 	const auto WidthOf = [&](std::size_t Part) { return static_cast<float>(Areas[Part].Width); };
 	// Of a box that is lower than its frame the upper edge is cut to it, and the lower one to what is left below.
 	const auto HeightOf = [&](std::size_t Part) {

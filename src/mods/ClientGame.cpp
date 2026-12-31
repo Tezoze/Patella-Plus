@@ -1305,6 +1305,11 @@ public:
 	{
 		if (THost *Used = MakeHost()) Used->SelectSkin(Id);
 	}
+	void MakeSkin() override
+	{
+		if (THost *Used = MakeHost()) Used->MakeSkin();
+	}
+
 
 private:
 	TClientGame Game;
@@ -1323,6 +1328,8 @@ private:
 			if (buildconfig::Enforce(buildconfig::OptionSkins, true)) { // the classic client may end at any time
 				Parts.SetSkinStyle = [this](std::string_view Text) { return Windows->SetSkinStyle(Text); };
 				Parts.SetSkinPicture = [this](std::string_view Png) { return Windows->SetSkinPicture(Png); };
+				Parts.SetSkinImages = [this](const std::vector<TImageFile> &Files) { return Windows->SetSkinImages(Files); };
+				Parts.OwnImages = [this] { return Windows->OwnImages(); };
 			}
 			Host = std::make_unique<THost>(Game, *Windows, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data", Folder / "modules", Folder / "skins"}, Settings, std::move(Parts));
 		} catch (...) {
