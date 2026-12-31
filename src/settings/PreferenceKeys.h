@@ -23,6 +23,7 @@
 //	HeldKeyWalking                        Patella-Plus, not in Tibia.cfg: a held walking key walks on at once (yes)
 //	FloatingWindows                       Patella-Plus, not in Tibia.cfg: the client's own windows can leave their column (yes)
 //	ActionBar                             Patella-Plus, not in Tibia.cfg: the slots between the map and the console (no)
+//	ActionBar2 to ActionBar9              Patella-Plus: more of them: 2 and 3 are there too, 4 to 6 left and 7 to 9 right of the map (no)
 //	LeftSidePanel, RightSidePanel         Patella-Plus, not in Tibia.cfg: one more column of windows at that side (no)
 //	ActionBarLocked, ActionBarKeys        Patella-Plus: nothing on it can be changed (no); its slots show their keys (yes)
 //	HighlightMouse                        Patella-Plus: a frame round what is under the mouse (no)
@@ -175,6 +176,7 @@ struct TPreferenceValues {
 	bool HeldKeyWalking = true;
 	bool FloatingWindows = true;
 	bool ActionBar = false;
+	std::array<bool, 8> MoreActionBars{}; // ActionBar2 to ActionBar9
 	bool LeftSidePanel = false;
 	bool RightSidePanel = false;
 	bool ActionBarLocked = false;

@@ -168,6 +168,9 @@ public:
 	[[nodiscard]] bool GetFloatingWindows() const;
 	void SetActionBar(bool Value);
 	[[nodiscard]] bool GetActionBar() const;
+	// Patella-Plus: those after the first, from 0 on.
+	void SetMoreActionBar(size_t Index, bool Value);
+	[[nodiscard]] bool GetMoreActionBar(size_t Index) const;
 	void SetLeftSidePanel(bool Value);
 	[[nodiscard]] bool GetLeftSidePanel() const;
 	void SetRightSidePanel(bool Value);
@@ -338,13 +341,14 @@ private:
 	int AttackMode{};
 	bool AutoChaseOff{};
 	bool ClassicControl{};
-	bool DragFullStacks{};      // Patella-Plus, not in the original
-	bool HeldKeyWalking{true};  // Patella-Plus, not in the original
-	bool FloatingWindows{true}; // Patella-Plus, not in the original
-	bool ActionBar{};           // Patella-Plus, not in the original
-	bool LeftSidePanel{};       // Patella-Plus, not in the original
-	bool RightSidePanel{};      // Patella-Plus, not in the original
-	bool ActionBarLocked{};     // Patella-Plus, not in the original, as the next five
+	bool DragFullStacks{};                // Patella-Plus, not in the original
+	bool HeldKeyWalking{true};            // Patella-Plus, not in the original
+	bool FloatingWindows{true};           // Patella-Plus, not in the original
+	bool ActionBar{};                     // Patella-Plus, not in the original
+	std::array<bool, 8> MoreActionBars{}; // Patella-Plus, not in the original
+	bool LeftSidePanel{};                 // Patella-Plus, not in the original
+	bool RightSidePanel{};                // Patella-Plus, not in the original
+	bool ActionBarLocked{};               // Patella-Plus, not in the original, as the next five
 	bool ActionBarKeys{true};
 	bool HighlightMouse{};
 	bool ManaBar{};

@@ -471,9 +471,17 @@ TSwitch ClassicSwitch()
 std::vector<TSwitch> ActionBarSwitches()
 {
 	using namespace buildconfig;
-	return {{"actionBar", "Show Action Bar", IsForced(OptionActionBar), &TPreferences::GetActionBar, &TPreferences::SetActionBar, true, "Slots for items and texts between the map and the console", Fresh().ActionBar},
-		{"actionBarLocked", "Lock Action Bar", IsForced(OptionActionBarLocked), &TPreferences::GetActionBarLocked, &TPreferences::SetActionBarLocked, true, "Its slots can be used, but not changed", Fresh().ActionBarLocked},
-		{"actionBarKeys", "Show Keys", IsForced(OptionActionBarKeys), &TPreferences::GetActionBarKeys, &TPreferences::SetActionBarKeys, true, "Each slot shows its hotkey", Fresh().ActionBarKeys}};
+	std::vector<TSwitch> All{{"actionBar", "Below the Map, Bar 1", IsForced(OptionActionBar), &TPreferences::GetActionBar, &TPreferences::SetActionBar, true, "50 slots for items and texts. The arrows at its ends show those that have no room, and so does the mouse wheel", Fresh().ActionBar}};
+	static constexpr struct {
+		const char *Id, *Label;
+	} More[] = {{"actionBar2", "Below the Map, Bar 2"}, {"actionBar3", "Below the Map, Bar 3"}, {"actionBar4", "Left of the Map, Bar 1"}, {"actionBar5", "Left of the Map, Bar 2"}, {"actionBar6", "Left of the Map, Bar 3"},
+		{"actionBar7", "Right of the Map, Bar 1"}, {"actionBar8", "Right of the Map, Bar 2"}, {"actionBar9", "Right of the Map, Bar 3"}};
+	static_assert(std::size(More) == std::tuple_size_v<decltype(settings::TPreferenceValues::MoreActionBars)>);
+	for (size_t i = 0; i < std::size(More); i++)
+		All.push_back({More[i].Id, More[i].Label, IsForced(OptionMoreActionBars[i]), [i](const TPreferences &Its) { return Its.GetMoreActionBar(i); }, [i](TPreferences &Its, bool Is) { Its.SetMoreActionBar(i, Is); }, true, "50 more slots, with keys of their own", Fresh().MoreActionBars[i]});
+	All.push_back({"actionBarLocked", "Lock Action Bars", IsForced(OptionActionBarLocked), &TPreferences::GetActionBarLocked, &TPreferences::SetActionBarLocked, true, "Their slots can be used, but not changed. The padlock on them does the same", Fresh().ActionBarLocked});
+	All.push_back({"actionBarKeys", "Show Keys", IsForced(OptionActionBarKeys), &TPreferences::GetActionBarKeys, &TPreferences::SetActionBarKeys, true, "Each slot shows its hotkey", Fresh().ActionBarKeys});
+	return All;
 }
 
 std::vector<TSwitch> ConsoleSwitches()

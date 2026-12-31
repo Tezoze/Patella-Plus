@@ -310,6 +310,13 @@ constexpr TOption SkillOption(std::string_view Name)
 	return {Name, buildconfig::IsForced(buildconfig::OptionSkillBars), [] { return ::Preferences().GetSkillBar(Skill); }, [](bool Value) { ::Preferences().SetSkillBar(Skill, Value); }};
 }
 
+// Index: from 0, for the second bar.
+template <std::size_t Index>
+constexpr TOption BarOption(std::string_view Name)
+{
+	return {Name, buildconfig::IsForced(buildconfig::OptionMoreActionBars[Index]), [] { return ::Preferences().GetMoreActionBar(Index); }, [](bool Value) { ::Preferences().SetMoreActionBar(Index, Value); }, true};
+}
+
 // In the game it is the console's (Chats.h), which keeps it at the end.
 TChats *OpenChats() { return HasGameWindow() ? ::GUI().MainWindow->Chats.get() : nullptr; }
 
@@ -334,6 +341,14 @@ constexpr TOption Options[] = {
 	{"classicClient", buildconfig::IsForced(buildconfig::OptionClassicClient), [] { return ::Preferences().GetClassicClient(); }, [](bool Value) { OpenChats() != nullptr ? OpenChats()->SetClassicClient(Value) : ::Preferences().SetClassicClient(Value); }},
 	{"actionBarLocked", buildconfig::IsForced(buildconfig::OptionActionBarLocked), [] { return ::Preferences().GetActionBarLocked(); }, [](bool Value) { ::Preferences().SetActionBarLocked(Value); }, true},
 	{"actionBarKeys", buildconfig::IsForced(buildconfig::OptionActionBarKeys), [] { return ::Preferences().GetActionBarKeys(); }, [](bool Value) { ::Preferences().SetActionBarKeys(Value); }},
+	BarOption<0>("actionBar2"),
+	BarOption<1>("actionBar3"),
+	BarOption<2>("actionBar4"),
+	BarOption<3>("actionBar5"),
+	BarOption<4>("actionBar6"),
+	BarOption<5>("actionBar7"),
+	BarOption<6>("actionBar8"),
+	BarOption<7>("actionBar9"),
 };
 static_assert(std::size(Options) == WordCount(OptionWords));
 static_assert(std::ranges::all_of(Options, [](const TOption &Its) { return WordIndex(OptionWords, Its.Name) == static_cast<std::size_t>(&Its - Options); }));

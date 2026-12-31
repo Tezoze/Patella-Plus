@@ -1,6 +1,59 @@
 /* The styles of all modules are of one screen: each rule here begins with .actionbar, or it would be for the other windows, too. */
 .actionbar { position: relative; width: 100%; height: 100%; overflow: hidden; clip: always; decorator: skin(background); drag: drag; }
-.actionbar .slot { position: relative; float: left; margin: 2px 0 0 2px; width: 34px; height: 34px; decorator: skin(slot); }
+.actionbar .bar { position: relative; width: 100%; height: 36px; }
+.actionbar .slots { position: absolute; left: 18px; top: 0; right: 0; height: 36px; pointer-events: none; }
+.actionbar.down .bar { float: left; width: 36px; height: 100%; }
+.actionbar.down .slots { left: 0; top: 18px; width: 36px; height: auto; bottom: 0; }
+
+/* The two arrows at each end: one slot, and all that is seen. */
+.actionbar .ends { position: absolute; width: 16px; height: 34px; top: 2px; }
+.actionbar .back { left: 1px; }
+.actionbar .forth { right: 18px; }
+.actionbar.down .ends { left: 2px; width: 34px; height: 16px; }
+.actionbar.down .back { top: 1px; }
+.actionbar.down .forth { top: auto; right: auto; bottom: 18px; }
+.actionbar .step { position: absolute; left: 0; top: 0; width: 16px; height: 16px; decorator: skin(icon-button); drag: block; }
+.actionbar .step.page { top: 18px; }
+.actionbar.down .step.page { left: 18px; top: 0; }
+.actionbar .step:active:hover { decorator: skin(icon-button-down); }
+.actionbar .step.end { decorator: skin(icon-button); }
+/* A triangle of four lines, the point first. */
+.actionbar .arrow { position: absolute; left: 6px; top: 4px; width: 4px; height: 7px; pointer-events: none; }
+.actionbar .page .arrow { left: 3px; }
+.actionbar .page .arrow.second { left: 8px; }
+.actionbar .arrow div { position: absolute; width: 1px; background-color: #e0e0e0; }
+.actionbar .end .arrow div { background-color: #6a6a6a; }
+.actionbar .arrow div:nth-child(1) { left: 0; top: 3px; height: 1px; }
+.actionbar .arrow div:nth-child(2) { left: 1px; top: 2px; height: 3px; }
+.actionbar .arrow div:nth-child(3) { left: 2px; top: 1px; height: 5px; }
+.actionbar .arrow div:nth-child(4) { left: 3px; top: 0; height: 7px; }
+.actionbar .forth .arrow div:nth-child(1) { left: 3px; }
+.actionbar .forth .arrow div:nth-child(2) { left: 2px; }
+.actionbar .forth .arrow div:nth-child(3) { left: 1px; }
+.actionbar .forth .arrow div:nth-child(4) { left: 0; }
+.actionbar.down .arrow { left: 4px; top: 6px; width: 7px; height: 4px; }
+.actionbar.down .page .arrow { left: 4px; top: 3px; }
+.actionbar.down .page .arrow.second { left: 4px; top: 8px; }
+.actionbar.down .arrow div { height: 1px; }
+.actionbar.down .arrow div:nth-child(1) { left: 3px; top: 0; width: 1px; }
+.actionbar.down .arrow div:nth-child(2) { left: 2px; top: 1px; width: 3px; }
+.actionbar.down .arrow div:nth-child(3) { left: 1px; top: 2px; width: 5px; }
+.actionbar.down .arrow div:nth-child(4) { left: 0; top: 3px; width: 7px; }
+.actionbar.down .forth .arrow div:nth-child(1) { left: 3px; top: 3px; }
+.actionbar.down .forth .arrow div:nth-child(2) { left: 2px; top: 2px; }
+.actionbar.down .forth .arrow div:nth-child(3) { left: 1px; top: 1px; }
+.actionbar.down .forth .arrow div:nth-child(4) { left: 0; top: 0; }
+
+.actionbar .lock { position: absolute; right: 1px; top: 11px; width: 16px; height: 16px; decorator: skin(icon-button); drag: block; }
+.actionbar.down .lock { right: auto; top: auto; left: 11px; bottom: 1px; }
+.actionbar .lock:active:hover { decorator: skin(icon-button-down); }
+.actionbar .lock > * { position: absolute; box-sizing: border-box; pointer-events: none; }
+.actionbar .lock .shackle { left: 5px; top: 3px; width: 6px; height: 6px; border: 1px #d0d0d0; border-bottom-width: 0; }
+.actionbar .lock .body { left: 4px; top: 7px; width: 8px; height: 6px; background-color: #e0b040; }
+.actionbar .lock.open .shackle { left: 8px; }
+.actionbar .lock.open .body { left: 3px; background-color: #a0a0a0; }
+
+.actionbar .slot { position: relative; float: left; margin: 2px 0 0 2px; pointer-events: auto; width: 34px; height: 34px; decorator: skin(slot); }
 .actionbar .slot > * { position: absolute; pointer-events: none; }
 .actionbar .slot item { left: 1px; top: 1px; width: 32px; height: 32px; }
 .actionbar .slot .text { left: 2px; top: 12px; width: 30px; height: 20px; overflow: hidden; clip: always; font-family: small; line-height: 10px; text-align: center; color: #b0b0b0; }

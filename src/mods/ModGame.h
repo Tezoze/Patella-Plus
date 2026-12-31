@@ -33,7 +33,8 @@ inline constexpr const char *CommandWords = "logout askLogout characterList opti
 											"channels ignoreList hotkeyOptions";
 inline constexpr const char *StartWords = "enterGame account options info exit"; // the buttons of the start screen
 inline constexpr const char *ToggleWords = "skills battle vip";
-inline constexpr const char *OptionWords = "experienceBar levelBar magicLevelBar staminaBar fistBar clubBar swordBar axeBar distanceBar shieldingBar fishingBar floatingWindows wasdWalking actionBar leftSidePanel rightSidePanel classicClient actionBarLocked actionBarKeys";
+inline constexpr const char *OptionWords = "experienceBar levelBar magicLevelBar staminaBar fistBar clubBar swordBar axeBar distanceBar shieldingBar fishingBar floatingWindows wasdWalking actionBar leftSidePanel rightSidePanel classicClient actionBarLocked actionBarKeys "
+										   "actionBar2 actionBar3 actionBar4 actionBar5 actionBar6 actionBar7 actionBar8 actionBar9";
 
 inline constexpr const char *MenuWords = "creature player item vip"; // the client's menus that take entries of mods
 inline constexpr const char *VolumeWords = "say whisper yell";
