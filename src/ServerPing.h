@@ -33,12 +33,12 @@ public:
 		if (!IsWaiting || HasFailed(Now))
 			return;
 		IsWaiting = false;
-		const int Time = std::max(Now - AskedAt, 0);
+		const int Time = (std::max)(Now - AskedAt, 0);
 		Value = Value < 0 ? Time : (Value * 3 + Time + 2) / 4; // the server answers in beats, so single times jump
 	}
 
 	// Milliseconds; negative: not known. An answer that is late counts already while it is waited for.
-	[[nodiscard]] int Get(int Now) const { return Value >= 0 && IsWaiting ? std::max(Value, Now - AskedAt) : Value; }
+	[[nodiscard]] int Get(int Now) const { return Value >= 0 && IsWaiting ? (std::max)(Value, Now - AskedAt) : Value; }
 
 private:
 	static constexpr int LongestFirst = 10000;
