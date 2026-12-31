@@ -20,6 +20,7 @@
 #include "BuildTexts.h"
 #include "ClientVersion.h"
 #include "log/Log.h"
+#include "LoginPasswords.h"
 #include "ContextMenus.h"
 #include "Dialogs.h"
 #include "DialogModels.h"
@@ -48,6 +49,7 @@
 #include "compat/span.h"
 #include "platform/Platform.h"
 #include "types/FixedString.h"
+#include <chrono>
 #include <cstdint>
 #include <array>
 #include <cstddef>
@@ -165,6 +167,7 @@ void patella::TGUI::Redraw(bool Force)
 {
 	CheckSurface(Force);
 	Map().SaveAutomapWhenDue(GetMilliseconds()); // Patella-Plus
+	PollPasswords();
 	if (GraphicsEngine().GetSurface()->IsUnavailable()) {
 		patella::platform::Platform().Clock.FrameWait(10); // Sleep(10): the platform's frame wait
 		return;
@@ -1485,6 +1488,7 @@ void patella::TGUI::InitControl(bool Gamemaster)
 		::Network().Init(CallConnectionEstablished, CallReceivePackets, CallConnectionClosed);
 		::Communication().Init();
 		GUI().InitHotkeys();
+		MoveOldPasswords(); // Patella-Plus: once the server is known
 	} catch (const TProgramError &Error) {
 		try {
 			ExitControl();
@@ -1512,6 +1516,7 @@ void patella::TGUI::ExitControl()
 	if (Current != nullptr)
 		Current->ExitSurfaces();
 	GraphicsEngine().SurfaceExitInstance();
+	FinishPasswords(std::chrono::seconds(2)); // Patella-Plus
 	Preferences().Exit(::Talk());
 	::Talk().Exit();
 	::Help().Exit();

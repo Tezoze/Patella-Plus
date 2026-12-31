@@ -141,7 +141,8 @@ public:
 		std::optional<std::vector<TField>> Result = ParseFields(*Value, Encoding);
 		if (Result && Matches(*Result, Pattern))
 			return Result;
-		Problems.push_back(std::string(Key) + "=" + ClientText(File, *Value) + ": not " + Describe(Pattern) + "; kept as it was");
+		const bool IsPassword = std::find(OldPasswordKeys.begin(), OldPasswordKeys.end(), Key) != OldPasswordKeys.end(); // the log has none
+		Problems.push_back(std::string(Key) + "=" + (IsPassword ? "..." : ClientText(File, *Value)) + ": not " + Describe(Pattern) + "; kept as it was");
 		return std::nullopt;
 	}
 
@@ -496,19 +497,24 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	Put(File, "RememberLogin", YesNo(Values.RememberLogin));
 	if (Values.RememberLogin) {
 		Put(File, "LoginAccount", Number(Values.LoginAccount));
-		if (Values.LoginAccountName.empty()) {
+		if (Values.LoginAccountName.empty())
 			File.Remove("LoginAccountName");
-			File.Remove("LoginNamePassword");
-		} else {
+		else
 			Put(File, "LoginAccountName", QuoteText(Values.LoginAccountName));
-			Put(File, "LoginNamePassword", QuoteText(Values.LoginNamePassword));
-		}
-		Put(File, "LoginPassword", QuoteText(Values.LoginPassword));
 	} else {
 		File.Remove("LoginAccount");
 		File.Remove("LoginAccountName");
-		File.Remove("LoginNamePassword");
-		File.Remove("LoginPassword");
+	}
+	Put(File, "RememberPassword", YesNo(Values.RememberPassword));
+	if (Values.ForgetPasswords)
+		Put(File, "ForgetPasswords", YesNo(true));
+	else
+		File.Remove("ForgetPasswords");
+	for (const auto &[Key, Text] : {std::pair{"LoginPassword", &Values.LoginPassword}, std::pair{"LoginNamePassword", &Values.LoginNamePassword}}) {
+		if (Text->empty() || !Values.RememberLogin)
+			File.Remove(Key);
+		else
+			Put(File, Key, QuoteText(*Text));
 	}
 	Put(File, "WalkFrameTime", Number(Values.WalkFrameTime));
 	Put(File, "ClientVersion", Number(Values.ClientVersion));
@@ -552,6 +558,43 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	}
 	Put(File, "SkillBars", Numbers(Skills));
 	Put(File, "Engine", Number(Values.Engine));
+}
+
+void UpdatePreferences(TSettingsFile &File, TSettingsFile &Known, const TPreferenceValues &Values, const TServerValues &Server)
+{
+	const auto Write = [&](TSettingsFile &To) {
+		WritePreferences(To, Values);
+		WriteServerValues(To, Server);
+	};
+	const TSettingsFile Before = Known;
+	Write(Known);
+	if (!HasPreferences(Before) || !HasPreferences(File) || EncodingOf(File) != TEncoding::Utf8)
+		return Write(File);
+	// An option without a line had its default: another client's line for it stays while this one's is still that.
+	TPreferenceValues Read;
+	static_cast<void>(ReadPreferences(Before, Read));
+	TSettingsFile Full = Before;
+	WritePreferences(Full, Read);
+	std::vector<std::string> Changed;
+	for (const std::string &Key : Known.Keys())
+		if (Before.Get(Key) != Known.Get(Key) && (Before.Get(Key) || !File.Get(Key) || Full.Get(Key) != Known.Get(Key)))
+			Changed.push_back(Key);
+	for (const std::string &Key : Before.Keys())
+		if (!Known.Get(Key))
+			Changed.push_back(Key);
+	for (const char *const List : {"ContentWindow", "Buddy"}) {
+		if (std::none_of(Changed.begin(), Changed.end(), [List](const std::string &Key) { return IndexOf(Key, List).has_value(); }))
+			continue;
+		RemoveIndexed(File, List, {});
+		for (const auto &[Index, Key] : Indexed(Known, List))
+			Changed.push_back(Key);
+	}
+	for (const std::string &Key : Changed) {
+		if (const std::optional<std::string> Value = Known.Get(Key))
+			Put(File, Key, *Value);
+		else
+			File.Remove(Key);
+	}
 }
 
 std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceValues &Values)
@@ -650,6 +693,12 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 		Values.LoginNamePassword = (*Fields)[0].Text;
 	if (const auto Fields = Read.Fields("LoginPassword", "t"))
 		Values.LoginPassword = (*Fields)[0].Text;
+	Read.Flag("RememberPassword", Values.RememberPassword);
+	Read.Flag("ForgetPasswords", Values.ForgetPasswords);
+	if (File.Get("RememberPassword") && !Values.RememberPassword) { // the player's answer, and then an earlier client's lines
+		Values.LoginPassword.clear();
+		Values.LoginNamePassword.clear();
+	}
 	Read.Number("WalkFrameTime", Values.WalkFrameTime);
 	Read.Number("ClientVersion", Values.ClientVersion);
 	Read.Number("AttackMode", Values.AttackMode);

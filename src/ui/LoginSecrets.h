@@ -38,6 +38,11 @@ public:
 		Put(Texts[1], Password, MaxPassword);
 		++Number;
 	}
+	void FillPassword(std::string_view Password)
+	{
+		Put(Texts[1], Password, MaxPassword);
+		++Number;
+	}
 	void FillServer(std::string_view Server)
 	{
 		Put(Texts[2], Server, MaxServer);

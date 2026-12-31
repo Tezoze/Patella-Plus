@@ -10,6 +10,7 @@
 #include "Dialogs.h"
 #include "Events.h"
 #include "graphics.h"
+#include "LoginPasswords.h"
 #include "Network.h"
 #include "Objects.h"
 #include "Preferences.h"
@@ -28,6 +29,13 @@
 
 namespace patella {
 
+void model::TellProblem(const std::string &Its)
+{
+	char *const Copy = new char[Its.size() + 1]; // NOLINT(cppcoreguidelines-owning-memory): the message's, whose handler deletes it
+	Copy[Its.copy(Copy, Its.size())] = 0;
+	Interaction().AddMessageFirst(0x01, reinterpret_cast<std::intptr_t>("Enter Game"), reinterpret_cast<std::intptr_t>(Copy));
+}
+
 ui::TLoginSecrets &LoginSecrets()
 {
 	static ui::TLoginSecrets Secrets;
@@ -41,15 +49,8 @@ using namespace model;
 constexpr bool IsVersionShown = !buildconfig::IsForced(buildconfig::OptionClientVersion);
 constexpr bool IsServerShown = !buildconfig::IsServerForced(buildconfig::ServerAddressOverride, buildconfig::ServerPortOverride);
 constexpr bool IsRememberShown = !buildconfig::IsForced(buildconfig::OptionRememberLogin);
+constexpr bool IsPasswordShown = !buildconfig::IsForced(buildconfig::OptionRememberPassword) && buildconfig::Enforce(buildconfig::OptionRememberLogin, true);
 static_assert(ui::TLoginSecrets::MaxServer == buildconfig::MaxHostName + 6); // host:port
-
-// A message that comes when this window has gone.
-void TellProblem(const std::string &Its)
-{
-	char *const Copy = new char[Its.size() + 1]; // NOLINT(cppcoreguidelines-owning-memory): the message's, whose handler deletes it
-	Copy[Its.copy(Copy, Its.size())] = 0;
-	Interaction().AddMessage(0x01, reinterpret_cast<std::intptr_t>("Enter Game"), reinterpret_cast<std::intptr_t>(Copy));
-}
 
 // The server every login goes to (TNetwork::ApplyServerOverride). Without ":port" the build's port stays; empty, the build's server.
 // Not empty: what is wrong with it.
@@ -104,10 +105,10 @@ public:
 			if (Preferences().HasGameData(Known) || Known == Preferences().GetClientVersion()) Versions.push_back(Known);
 		const settings::TServerValues &Its = Preferences().GetServerValues();
 		if constexpr (IsServerShown) LoginSecrets().FillServer(Its.Port != 0 && !Its.Address.empty() ? std::format("{}:{}", Its.Address, Its.Port) : std::string(Its.Address));
+		Open = this;
 		FillAccount();
 		Focus = !LoginSecrets().Account().empty() ? "password" : IsServerShown && LoginSecrets().Server().empty() ? "server"
 																												  : "account";
-		Open = this;
 	}
 	~TLoginModel() override
 	{
@@ -130,6 +131,7 @@ public:
 		}
 		if constexpr (IsServerShown) Its.insert_or_assign("asksForServer", Flag(true));
 		if constexpr (IsRememberShown) Its.insert_or_assign("remembers", Flag(Preferences().GetRememberLogin()));
+		if constexpr (IsPasswordShown) Its.insert_or_assign("remembersPassword", Flag(Preferences().GetRememberPassword()));
 		return {std::move(Its)};
 	}
 
@@ -152,6 +154,8 @@ public:
 		if (Button == "ok") {
 			if constexpr (IsRememberShown)
 				if (!HasFlag(Its, "remembers")) return NoValues;
+			if constexpr (IsPasswordShown)
+				if (!HasFlag(Its, "remembersPassword")) return NoValues;
 			LogIn(Its);
 		}
 		LoginSecrets().End();
@@ -164,7 +168,8 @@ private:
 	void (*OpenURL)(const char *URL);
 	std::vector<int> Versions; // those with their data files
 	const char *Focus = "account";
-	bool HasNames = false; // 8.60: the account is a name
+	bool HasNames = false;      // 8.60: the account is a name
+	static inline int Asks = 0; // for a password, of all these windows
 
 	// The account of the client's version, with the login that is saved for it.
 	void FillAccount()
@@ -172,13 +177,13 @@ private:
 		const TPreferences &Saved = Preferences();
 		HasNames = HasAccountNames(Saved.GetClientVersion());
 		LoginSecrets().Begin(HasNames);
-		if (!Saved.GetRememberLogin()) return;
-		if (HasNames && Saved.GetLoginAccountName()[0] != 0) LoginSecrets().Fill(Saved.GetLoginAccountName(), Saved.GetLoginNamePassword());
-		if (!HasNames && Saved.GetLoginAccount() > 0) {
-			std::string Number = std::format("{}", Saved.GetLoginAccount());
-			LoginSecrets().Fill(Number, Saved.GetLoginPassword());
-			ui::Wipe(Number);
-		}
+		const std::string Account = SavedAccount(HasNames);
+		if (Account.empty()) return;
+		LoginSecrets().Fill(Account, {});
+		// It may come later, when the player has unlocked the store, or has typed something else.
+		LoadLoginPassword(HasNames, [this, Asked = ++Asks, Account, Server = LoginSecrets().Server()](const std::string &Password) {
+			if (Asked == Asks && Open == this && LoginSecrets().Account() == Account && LoginSecrets().Server() == Server && LoginSecrets().Password().empty()) LoginSecrets().FillPassword(Password);
+		});
 	}
 
 	// What was typed stays where the kind of account is the same.
@@ -195,23 +200,28 @@ private:
 	// It saves the login, or forgets a saved one. A bad server shows why, and nothing is sent.
 	static void LogIn(const TJson &Its)
 	{
+		TPreferences &Saved = Preferences();
+		const bool IsName = HasAccountNames(Saved.GetClientVersion());
+		const TSavedLogin Before = SavedLogin(IsName);
 		if constexpr (IsServerShown) {
 			if (const std::string Wrong = ApplyServer(LoginSecrets().Server()); !Wrong.empty()) return TellProblem(Wrong);
 		}
-		TPreferences &Saved = Preferences();
 		bool Remembers = Saved.GetRememberLogin(); // forced: the developer's value
 		if constexpr (IsRememberShown) Remembers = FlagOf(Its, "remembers");
+		bool RemembersPassword = buildconfig::Enforce(buildconfig::OptionRememberPassword, false);
+		if constexpr (IsPasswordShown) RemembersPassword = FlagOf(Its, "remembersPassword");
 		const bool Stores = Remembers || Saved.GetRememberLogin();
 		const std::string &Account = LoginSecrets().Account(), &Password = LoginSecrets().Password();
-		if (HasAccountNames(Saved.GetClientVersion())) { // as typed (Tibia.exe 8.60 FUN_00485fb0)
+		if (IsName) { // as typed (Tibia.exe 8.60 FUN_00485fb0)
 			Session().SetAccountName(Account.c_str(), Password.c_str());
-			if (Stores) Saved.SetLoginName(Remembers, Account.c_str(), Password.c_str());
+			if (Stores) Saved.SetLoginName(Remembers, Account.c_str());
 		} else {
 			int Number = 0; // the field takes digits only
 			(void)std::from_chars(Account.data(), Account.data() + Account.size(), Number);
 			Session().SetAccount(Number, Password.c_str());
-			if (Stores) Saved.SetLogin(Remembers, Number, Password.c_str());
+			if (Stores) Saved.SetLogin(Remembers, Number);
 		}
+		KeepLoginPassword(Before, Remembers && RemembersPassword, IsName, Password);
 		Saved.SavePreferences(Talk()); // also the server and the version
 		Interaction().AddMessage(MESSAGE_CONNECT_LOGIN_SERVER, 0, 0);
 		Interaction().AddMessage(MESSAGE_CONNECTING_LOGIN_DIALOG, 0, 0);

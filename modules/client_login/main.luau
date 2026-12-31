@@ -15,12 +15,22 @@ local LEFT, FIELD, ROW = 114, 86, 29 -- the fields' place and width, and from on
 local function login(question: Question): any
 	local values = question.values
 	local rows = (if values.versions then 1 else 0) + (if values.asksForServer then 1 else 0)
+	local boxes = (if values.remembers == nil then 0 else 1) + (if values.remembersPassword == nil then 0 else 1)
 	local dialog = corelib.dialog({
-		title = values.title, width = WIDTH, height = rows * ROW + 86 + (if values.remembers == nil then 0 else 30),
+		title = values.title, width = WIDTH, height = rows * ROW + 86 + (if boxes == 0 then 0 else 8 + 22 * boxes),
 		buttons = { OK, CANCEL }, onButton = question.answer,
 	})
 	local form: any
+	local remembersAccount: any, remembersPassword: any = nil, nil
 	form = corelib.form(dialog.content, function(name: string)
+		-- No password without its account.
+		if remembersAccount and remembersPassword then
+			if name == "remembers" and not remembersAccount.get() then
+				remembersPassword.set(false)
+			elseif name == "remembersPassword" and remembersPassword.get() then
+				remembersAccount.set(true)
+			end
+		end
 		question.note()
 		if name == "version" then
 			question.answer("version") -- the client reads its files at once
@@ -51,8 +61,13 @@ local function login(question: Question): any
 	form:button({ x = LEFT, y = y + 4, class = "large", id = "account", text = "Create Account", onClick = function()
 		question.answer("account")
 	end })
+	y += 36
 	if values.remembers ~= nil then
-		form:check({ name = "remembers", x = 0, y = y + 36, width = WIDTH, text = "Remember login", isOn = values.remembers })
+		remembersAccount = form:check({ name = "remembers", x = 0, y = y, width = WIDTH, text = "Remember account", isOn = values.remembers })
+		y += 22
+	end
+	if values.remembersPassword ~= nil then
+		remembersPassword = form:check({ name = "remembersPassword", x = 0, y = y, width = WIDTH, text = "Remember password", isOn = values.remembersPassword })
 	end
 
 	local asksForName: boolean? = nil

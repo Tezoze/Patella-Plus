@@ -345,30 +345,43 @@ bool TPreferences::GetWasdWalking() const
 	return patella::buildconfig::Enforce(patella::buildconfig::OptionWasdWalking, WasdWalking);
 }
 
-// Patella-Plus, not in the original: the login dialog's "Remember login". Without Remember the account
-// and password are forgotten.
-void TPreferences::SetLogin(bool Remember, int Account, const char *Password)
+// Patella-Plus, not in the original: the login window's "Remember account". Without Remember it is forgotten.
+void TPreferences::SetLogin(bool Remember, int Account)
 {
 	RememberLogin = Remember;
 	LoginAccount = Remember ? Account : 0;
-	if (!Remember) {
+	if (!Remember)
 		LoginAccountName.clear();
-		LoginNamePassword.clear();
-	}
-	LoginPassword = Remember ? Password : "";
 }
 
 // Patella-Plus, not in the original: SetLogin for 8.60's account name. The account number of 7.72 and 8.00 stays as
 // it is, so that switching the version mangles neither.
-void TPreferences::SetLoginName(bool Remember, const char *AccountName, const char *Password)
+void TPreferences::SetLoginName(bool Remember, const char *AccountName)
 {
 	RememberLogin = Remember;
-	if (!Remember) {
+	if (!Remember)
 		LoginAccount = 0;
-		LoginPassword.clear();
-	}
 	LoginAccountName = Remember ? AccountName : "";
-	LoginNamePassword = Remember ? Password : "";
+}
+
+// Patella-Plus, not in the original.
+void TPreferences::SetRememberPassword(bool Value)
+{
+	RememberPassword = Value;
+}
+
+// Patella-Plus, not in the original: only with the account.
+bool TPreferences::GetRememberPassword() const
+{
+	return GetRememberLogin() && patella::buildconfig::Enforce(patella::buildconfig::OptionRememberPassword, RememberPassword);
+}
+
+// Patella-Plus, not in the original.
+void TPreferences::DropOldPassword(bool IsOfName)
+{
+	std::string &Its = IsOfName ? LoginNamePassword : LoginPassword;
+	std::fill(Its.begin(), Its.end(), '\0');
+	Its.clear();
 }
 
 // Patella-Plus, not in the original: empty when none is saved.
@@ -387,18 +400,6 @@ bool TPreferences::GetRememberLogin() const
 int TPreferences::GetLoginAccount() const
 {
 	return GetRememberLogin() ? LoginAccount : 0;
-}
-
-// Patella-Plus, not in the original: empty when none is saved.
-const char *TPreferences::GetLoginPassword() const
-{
-	return GetRememberLogin() ? LoginPassword.c_str() : "";
-}
-
-// Patella-Plus, not in the original: the password of 8.60's account name, kept apart from LoginPassword.
-const char *TPreferences::GetLoginNamePassword() const
-{
-	return GetRememberLogin() ? LoginNamePassword.c_str() : "";
 }
 
 // Patella-Plus, not in the original: the engine smooths what it stretches (the original always does).
@@ -735,6 +736,7 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	RememberLogin = false;
 	LoginAccount = 0;
 	LoginAccountName.clear();
+	RememberPassword = ForgetPasswords = false;
 	LoginNamePassword.clear();
 	LoginPassword.clear();
 	AttackMode = ATTACK_BALANCED;
@@ -1260,6 +1262,8 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.RememberLogin = RememberLogin;
 	Values.LoginAccount = LoginAccount;
 	Values.LoginAccountName = LoginAccountName;
+	Values.RememberPassword = RememberPassword;
+	Values.ForgetPasswords = ForgetPasswords;
 	Values.LoginNamePassword = LoginNamePassword;
 	Values.LoginPassword = LoginPassword;
 	Values.AttackMode = AttackMode;
@@ -1383,6 +1387,8 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	RememberLogin = Values.RememberLogin;
 	LoginAccount = RememberLogin ? Values.LoginAccount : 0;
 	LoginAccountName = RememberLogin ? Values.LoginAccountName : std::string();
+	RememberPassword = Values.RememberPassword;
+	ForgetPasswords = Values.ForgetPasswords;
 	LoginNamePassword = RememberLogin ? Values.LoginNamePassword : std::string();
 	LoginPassword = RememberLogin ? Values.LoginPassword : std::string();
 	AttackMode = Values.AttackMode;
@@ -1455,8 +1461,13 @@ void TPreferences::ApplyFixedOptions()
 	if (!RememberLogin) {
 		LoginAccount = 0;
 		LoginAccountName.clear();
-		LoginNamePassword.clear();
-		LoginPassword.clear();
+	}
+	const bool MaySavePasswords = RememberLogin && Enforce(OptionRememberPassword, true);
+	ForgetPasswords = ForgetPasswords || (RememberPassword && !MaySavePasswords);
+	RememberPassword = GetRememberPassword();
+	if (!MaySavePasswords) {
+		DropOldPassword(true);
+		DropOldPassword(false);
 	}
 	AttackMode = Enforce(OptionAttackMode, AttackMode);
 	ChaseMode = Enforce(OptionChaseMode, ChaseMode);
@@ -1491,6 +1502,7 @@ void TPreferences::Init(TTalkLists &Lists)
 	const std::optional<TSettingsFile> File = Load(FileSystem, FileName, NewFileNewline);
 	// Patella-Plus, not in the original. Before the options: a file written by hand may hold only these keys.
 	if (File) {
+		KnownFile = *File;
 		for (const std::string &Problem : ReadServerValues(*File, ServerValues))
 			patella::log::Warn("{}: {}", FileName, Problem);
 	}
@@ -1534,10 +1546,13 @@ bool TPreferences::SavePreferences(TTalkLists &Lists)
 		patella::log::Warn("{} cannot be read: the options are not saved", FileName);
 		return false;
 	}
-	WritePreferences(*File, GetValues(Lists));
-	WriteServerValues(*File, ServerValues); // Patella-Plus
-	if (Save(FileSystem, FileName, *File))
+	// Patella-Plus: only what this client has changed: another client's changes and the player's own stay.
+	TSettingsFile Known = KnownFile;
+	UpdatePreferences(*File, Known, GetValues(Lists), ServerValues);
+	if (Save(FileSystem, FileName, *File)) {
+		KnownFile = std::move(Known);
 		return true;
+	}
 	patella::log::Warn("{} cannot be written: the options are not saved", FileName);
 	return false;
 }

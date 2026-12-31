@@ -40,6 +40,15 @@ bool Flush(const fs::path &Path)
 	return IsDone;
 }
 
+// An empty file that only the player's own account can read, before anything is in it.
+bool MakePrivate(const fs::path &Path)
+{
+	std::error_code Error;
+	if (!WriteTextFile(Path, {})) return false;
+	fs::permissions(Path, fs::perms::owner_read | fs::perms::owner_write, Error);
+	return !Error;
+}
+
 } // namespace
 
 std::string NotAFolder(const fs::path &Folder, std::string_view Shown)
@@ -72,11 +81,11 @@ bool WriteTextFile(const fs::path &Path, std::string_view Text)
 	return !File.fail();
 }
 
-bool PutTextFile(const fs::path &Path, std::string_view Text, const std::function<bool()> &MayReplace, bool IsFlushed)
+bool PutTextFile(const fs::path &Path, std::string_view Text, const std::function<bool()> &MayReplace, bool IsFlushed, bool IsPrivate)
 {
 	const fs::path Temporary = Path.parent_path() / TemporaryName();
 	std::error_code Error;
-	bool IsDone = WriteTextFile(Temporary, Text) && (!IsFlushed || Flush(Temporary)) && (!MayReplace || MayReplace());
+	bool IsDone = (!IsPrivate || MakePrivate(Temporary)) && WriteTextFile(Temporary, Text) && (!IsFlushed || Flush(Temporary)) && (!MayReplace || MayReplace());
 	if (IsDone) {
 		fs::rename(Temporary, Path, Error);
 		IsDone = !Error;

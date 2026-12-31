@@ -136,8 +136,11 @@ inline constexpr std::optional<bool> OptionTimeStamps = optional;      // (false
 inline constexpr std::optional<bool> OptionPrivateMessages = optional; // (true)
 // Network Options.
 inline constexpr std::optional<bool> OptionTestServerLogin = optional; // (false)
-// The login dialog's "Remember login" (Patella-Plus). Forced false also forgets a saved account and password.
+// The login window's "Remember account" (Patella-Plus). Forced false also forgets a saved account and password.
 inline constexpr std::optional<bool> OptionRememberLogin = optional; // (false)
+// The login window's "Remember password" (Patella-Plus), only with the account; the system's password store has it. Forced false
+// also forgets the saved passwords.
+inline constexpr std::optional<bool> OptionRememberPassword = optional; // (false)
 // The console's WASD check box (Patella-Plus). Forced true: Enter still opens the line for one message. Forced false:
 // Enter never switches to walking.
 inline constexpr std::optional<bool> OptionWasdWalking = optional; // (false)

@@ -41,6 +41,8 @@ public:
 	virtual bool Open(TFile &File, const char *Name, TFile::TAccess Access, TFile::TContent Content) = 0;
 	// True when the file Name is there (std::filesystem::exists; false where it cannot be told).
 	[[nodiscard]] virtual bool Exists(const char *Name) = 0;
+	// Patella-Plus: the path Open opens Name at. Throws std::bad_alloc.
+	[[nodiscard]] virtual std::filesystem::path PathOf(std::string_view Name) const = 0;
 	// Patella-Plus, not in the original: Tibia.dat, Tibia.spr and Tibia.pic from Folder (ASCII, relative to the data
 	// folder: data/800) where it holds Tibia.dat, else, and with nullptr, from the data folder. True where Folder was
 	// taken.
@@ -66,6 +68,9 @@ inline std::filesystem::path PathOfName(std::string_view Name)
 // The fork's settings file (settings/Settings.h's FileName), which TDataFileSystem opens in its settings folder; every
 // other name is the data folder's.
 inline constexpr const char *SettingsFileName = patella::buildconfig::SettingsFileName; // Patella.ini unless a developer changed it
+
+// Patella-Plus: beside it, the settings the client last started with (settings::Prepare): Patella.ini.backup.
+inline constexpr std::string_view SettingsBackupEnding = ".backup";
 
 // Equal without regard to ASCII case (A-Z and a-z only: the original names are ASCII, and a byte or unit outside ASCII
 // is compared as it is), in the system's form of a name (std::filesystem::path's value_type).
@@ -162,12 +167,13 @@ public:
 		}
 	}
 
-	// The path Name (the client's text) opens: in the settings folder for SettingsFileName, else in the data folder;
+	// The path Name (the client's text) opens: in the settings folder for SettingsFileName and its backup, else in the data folder;
 	// found without regard to ASCII case (FindNoCase) where CaseInsensitive.
-	[[nodiscard]] std::filesystem::path PathOf(std::string_view Name) const
+	[[nodiscard]] std::filesystem::path PathOf(std::string_view Name) const override
 	{
 		const std::filesystem::path Relative = PathOfName(Name);
-		const bool Settings = SameNameNoCase<char>(Name, SettingsFileName) && !Where.Settings.empty();
+		const std::string_view Settled = Name.ends_with(SettingsBackupEnding) ? Name.substr(0, Name.size() - SettingsBackupEnding.size()) : Name;
+		const bool Settings = SameNameNoCase<char>(Settled, SettingsFileName) && !Where.Settings.empty();
 		const bool Game = !GameData.empty() && IsGameDataName(Name);
 		const std::filesystem::path &Folder = Settings ? Where.Settings : (Game ? GameData : Where.Data);
 		return Where.CaseInsensitive ? FindNoCase(Folder, Relative) : Folder / Relative;

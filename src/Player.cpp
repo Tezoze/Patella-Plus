@@ -20,6 +20,7 @@
 #include "BuildConfig.h"
 #include "BuildTexts.h"
 #include "log/LogSettings.h"
+#include "settings/Settings.h"
 #include "mods/Mods.h"
 #include "platform/Platform.h"
 #include "platform/Process.h"
@@ -292,9 +293,12 @@ BOOL CPlayerApp::InitInstance()
 	// Not in the original: the data folder and Patella.ini's folder (the working folder where it has Tibia.dat, as the
 	// original's files were).
 	patella::platform::ConfigureDataFiles();
+	const bool IsRestored = patella::settings::Prepare(patella::platform::Platform().FileSystem, patella::settings::FileName) == patella::settings::TPrepared::Restored; // Patella-Plus
 	// Not in the original: the developer log's level and file from Patella.ini.
 	patella::log::LoadSettings(patella::platform::Platform().FileSystem); // through the platform's files
 	patella::platform::LogDataFiles();
+	if (IsRestored)
+		patella::log::Warn("{} had lost its text: its backup is in its place", patella::settings::FileName);
 #if defined(PATELLA_PLACEHOLDER_RESOURCES)
 	// The build-without-Tibia.exe's neutral pictures (cmake/WindowsX64.cmake); never a release's.
 	patella::log::Warn("this build has placeholder cursors and icon, not the original's (built without Tibia.exe)");

@@ -26,11 +26,14 @@
 //	LeftSidePanel, RightSidePanel         Patella-Plus, not in Tibia.cfg: one more column of windows at that side (no)
 //	Antialiasing                          Patella-Plus, not in Tibia.cfg: stretched pictures are smoothed
 //	WasdWalking                           Patella-Plus, not in Tibia.cfg: W, A, S and D walk, Enter opens the console's line
-//	RememberLogin                         Patella-Plus, not in Tibia.cfg: the login dialog fills in the next two
+//	RememberLogin                         Patella-Plus, not in Tibia.cfg: the login window fills in the account
+//	RememberPassword                      Patella-Plus: and the password, which the system's password store has (src/LoginPasswords.h)
+//	ForgetPasswords=yes                   Patella-Plus: the store has not yet forgotten the passwords; else no line
 //	LoginAccount=123456                   Patella-Plus: the account number, a line only with RememberLogin
 //	LoginAccountName="text"               Patella-Plus: 8.60's account name, a line only with RememberLogin and a name
-//	LoginNamePassword="text"              Patella-Plus: 8.60's password as typed (not encrypted), with LoginAccountName
-//	LoginPassword="text"                  Patella-Plus: the password as typed (not encrypted), only with RememberLogin
+//	LoginNamePassword="text"              Patella-Plus: 8.60's password as typed, from a client before the password store. Read, and
+//	                                      kept only until the store has it
+//	LoginPassword="text"                  Patella-Plus: the same for the account number
 //	WalkFrameTime=0                       Patella-Plus, not in Tibia.cfg: the shortest time a walking frame is shown, in
 //	                                      ms, 0 to 1000 (0: the original); no control sets it, the user writes it
 //	Buddy<n>=CharacterID,Icon,"description",notify   n 1, 2, ...
@@ -171,8 +174,10 @@ struct TPreferenceValues {
 	bool RememberLogin = false;
 	int LoginAccount = 0;          // with RememberLogin
 	std::string LoginAccountName;  // with RememberLogin, 8.60's account
-	std::string LoginNamePassword; // with RememberLogin, 8.60's password
-	std::string LoginPassword;     // with RememberLogin
+	bool RememberPassword = false; // with RememberLogin
+	bool ForgetPasswords = false;
+	std::string LoginNamePassword; // 8.60's password that an earlier client left in the file
+	std::string LoginPassword;     // the account number's
 	int WalkFrameTime = 0;
 	int ClientVersion = 772; // Patella-Plus: ClientVersion.h's
 	int AttackMode = ATTACK_BALANCED;
@@ -234,6 +239,11 @@ void WriteServerValues(TSettingsFile &File, const TServerValues &Values);
 // Buddy<n> lines of entries that are gone are removed, and so is FullscreenMode while none is chosen. Other keys and
 // lines stay.
 void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values);
+
+// Patella-Plus: writes into File, as it is now, what differs between Known, the file as this client last read or wrote it, and the
+// values; Known is so written then. What another client or the player has changed in the file since stays. A list with a line
+// for each entry (ContentWindow<n>, Buddy<n>) is written whole. A File without the options, or of version 1, gets everything.
+void UpdatePreferences(TSettingsFile &File, TSettingsFile &Known, const TPreferenceValues &Values, const TServerValues &Server);
 
 // Reads the options of File into Values, the texts in File's encoding (EncodingOf); an option without a line keeps
 // its value. Returns the problems: a line per value it could not read (that option kept as well), and one for a

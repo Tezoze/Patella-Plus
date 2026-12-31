@@ -51,6 +51,7 @@ set(patella_core_sources
 	src/Skins.cpp
 	src/settings/Settings.cpp
 	src/settings/PreferenceKeys.cpp
+	src/settings/PasswordKeeper.cpp
 	src/log/LogSettings.cpp
 	src/Extern/regexp/regexp.c)
 # Packet parsing and building, and the game state.
@@ -78,6 +79,7 @@ list(APPEND patella_core_sources
 	src/Dialogs.cpp
 	src/DialogModels.cpp
 	src/LoginDialogModels.cpp
+	src/LoginPasswords.cpp
 	src/TextDialogModels.cpp
 	src/OptionDialogModels.cpp
 	src/GameDialogModels.cpp

@@ -146,8 +146,9 @@ constexpr const char *NoValues = "This window gave no values.";
 // left out.
 void AddParts(TTable &To, const char *Formatted, int Width, int MostHeight);
 
-void Close();                           // the dialog that is open
-void Later(std::function<void()> Does); // another screen, another device: DoLater
+void Close();                             // the dialog that is open
+void Later(std::function<void()> Does);   // another screen, another device: DoLater
+void TellProblem(const std::string &Its); // LoginDialogModels.cpp's: a message about the login, when no window is open
 
 } // namespace model
 
