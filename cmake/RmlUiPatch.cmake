@@ -206,6 +206,12 @@ patella_edit(Source/Core/DataViewDefault.cpp 1
 			if (!new_element_ptr) // Patella: the page is full, the list ends here
 				break;
 ")
+# A list that got shorter takes its rows away before their own attributes are looked at: those of a row that is no more have no value.
+patella_edit(Source/Core/DataViewDefault.cpp 1
+"DataViewFor::DataViewFor(Element* element) : DataView(element, 0) {}
+"
+"DataViewFor::DataViewFor(Element* element) : DataView(element, -1) {} // Patella
+")
 
 patella_edit(Source/Core/PropertySpecification.cpp 1
 "bool PropertySpecification::ParsePropertyDeclaration(PropertyDictionary& dictionary, const String& property_name, const String& property_value) const
