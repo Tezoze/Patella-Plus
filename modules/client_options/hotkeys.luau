@@ -1,5 +1,6 @@
 --!strict
--- The hotkeys: a line for each, the text of the chosen one, and from 8.00 on an object in its place and what it is used on.
+-- The hotkeys: a line for each, the text of the chosen one, and from 8.00 on an object in its place and what it is used on. They stand
+-- in parent: a page of the options, or the classic client's window.
 
 local corelib = modules.require("corelib")
 
@@ -22,8 +23,10 @@ local function rowOf(its: Hotkey): any
 	return { text = `{its.key}: {text}`, class = class }
 end
 
-return function(question: any): any
-	local values = question.values
+export type Part = { width: number, height: number, onKey: (key: string) -> (), values: () -> any, fill: (kept: any) -> (), focus: () -> () }
+
+-- note: the player has changed something. pick: the object is to be chosen in the game.
+return function(parent: Element, values: any, note: () -> (), pick: () -> ()): Part
 	local width = if values.hasObjects then 251 else 200
 	local hotkeys: { Hotkey } = {}
 	for index, its in values.hotkeys do
@@ -33,18 +36,7 @@ return function(question: any): any
 	local form: any, list: any, field: any, sent: any
 	local item: Element? = nil
 	local uses: { [number]: any } = {}
-	local dialog = corelib.dialog({
-		title = values.title, width = width, height = if values.hasObjects then 313 else 198,
-		buttons = { { id = "ok", text = "Ok", key = "Return" }, { id = "cancel", text = "Cancel", key = "Escape" } },
-		onButton = question.answer,
-		onKey = function(key: string)
-			if key == "Up" then
-				list.move(-1)
-			elseif key == "Down" then
-				list.move(1)
-			end
-		end,
-	})
+	local isSeen = false -- only then its field takes the keyboard
 
 	local function showRows()
 		local rows = {}
@@ -60,7 +52,7 @@ return function(question: any): any
 		field.setUsable(isText)
 		sent.set(isText and its.isSent)
 		sent.setUsable(isText and (its.text ~= "" or its.isHidden == true))
-		if isText then
+		if isText and isSeen then
 			field.focus()
 		end
 		if item then
@@ -79,14 +71,14 @@ return function(question: any): any
 			how(its)
 			showRows()
 			showChosen()
-			question.note()
+			note()
 		end
 	end
 
-	form = corelib.form(dialog.content, function(name: string)
+	form = corelib.form(parent, function(name: string)
 		if name == "chosen" then
 			showChosen()
-			question.note()
+			note()
 		elseif name == "text" then
 			change(function(its)
 				its.text, its.isHidden = field.get(), nil
@@ -105,12 +97,12 @@ return function(question: any): any
 	sent = form:check({ name = "isSent", x = 0, y = 176, width = width, text = "Send automatically" })
 	if values.hasObjects then
 		form:text({ x = 0, y = 211, width = width, text = "Edit hotkey object:" })
-		local frame = ui.create("div", dialog.content)
+		local frame = ui.create("div", parent)
 		frame:setClass("client-hotkey-object", true)
 		item = ui.create("item", frame)
 		form:button({ x = 66, y = 226, class = "large", id = "pick", text = "Select Object", onClick = function()
 			if hotkeys[list.selected()] then
-				question.answer("pick")
+				pick()
 			end
 		end })
 		form:button({ x = 66, y = 259, class = "large", id = "clear", text = "Clear Object", onClick = function()
@@ -134,7 +126,18 @@ return function(question: any): any
 	showChosen()
 
 	return {
-		dialog = dialog,
+		width = width, height = if values.hasObjects then 313 else 198,
+		onKey = function(key: string)
+			if key == "Up" then
+				list.move(-1)
+			elseif key == "Down" then
+				list.move(1)
+			end
+		end,
+		focus = function()
+			isSeen = true
+			showChosen()
+		end,
 		values = function()
 			local all = {}
 			for index, its in hotkeys do

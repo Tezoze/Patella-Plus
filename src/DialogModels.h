@@ -97,15 +97,19 @@ using TDialogModelOwner = std::unique_ptr<TDialogModel>;
 [[nodiscard]] TDialogModelOwner RequestModel(); // nothing while there is an open one
 
 // OptionDialogModels.cpp's.
-[[nodiscard]] TDialogModelOwner OptionsModel();
+struct TOptionsLinks {
+	void (*OpenURL)(const char *URL);
+	void (*SetDisplayMode)(int Mode);
+	TComponent *Receiver; // the main window: another device, and the map's new place
+};
+[[nodiscard]] TDialogModelOwner OptionsModel(const TOptionsLinks &Links); // all pages; the classic client's: the list of its windows
 [[nodiscard]] TDialogModelOwner GeneralOptionsModel(void (*OpenURL)(const char *URL));
 [[nodiscard]] TDialogModelOwner GraphicsOptionsModel(void (*OpenURL)(const char *URL), void (*SetDisplayMode)(int Mode), TWindow *Parent);
 [[nodiscard]] TDialogModelOwner AdvancedGraphicsModel(void (*OpenURL)(const char *URL), TComponent *Receiver);
 [[nodiscard]] TDialogModelOwner ConsoleOptionsModel(void (*OpenURL)(const char *URL));
 [[nodiscard]] TDialogModelOwner NetworkOptionsModel(void (*OpenURL)(const char *URL));
-[[nodiscard]] TDialogModelOwner HotkeysModel(int ObjectType, int ObjectData); // CreateHotkeyDialog's
-[[nodiscard]] TDialogModelOwner SkinsModel();
-[[nodiscard]] TDialogModelOwner ModSettingsModel(const std::string &ModId); // nothing: it doesn't run, or has none
+[[nodiscard]] TDialogModelOwner HotkeysModel(const TOptionsLinks &Links, int ObjectType, int ObjectData); // CreateHotkeyDialog's
+[[nodiscard]] TDialogModelOwner ModSettingsModel(const std::string &ModId);                               // nothing: it doesn't run, or has none
 
 // GameDialogModels.cpp's.
 [[nodiscard]] TDialogModelOwner OutfitModel(const int *Data, const char *Names); // CreateOutfitDialog's

@@ -19,6 +19,7 @@
 #include <cerrno>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -496,6 +497,36 @@ int TPortableSocket::Receive(TSocket *Connection, void *Buffer, int Length)
 		return Fail(SystemError());
 	Connection->Taken += static_cast<std::uint64_t>(Count);
 	return static_cast<int>(Count);
+}
+
+int TPortableSocket::Ping(const TSocket *Connection)
+{
+	if (Connection == nullptr || !Connection->Connected || Connection->Handle == InvalidNativeSocket)
+		return -1;
+#if defined(_WIN32)
+	// SIO_TCP_INFO and TCP_INFO_v0, which the headers have only for a client that needs Windows 10. An older one refuses.
+	struct TTcpInfo {
+		std::uint32_t State, Mss;
+		std::uint64_t ConnectionTimeMs;
+		std::uint32_t TimestampsEnabled, RttUs, MinRttUs, BytesInFlight, Cwnd, SndWnd, RcvWnd, RcvBuf;
+		std::uint64_t BytesOut, BytesIn;
+		std::uint32_t BytesReordered, BytesRetrans, FastRetrans, DupAcksIn, TimeoutEpisodes, SynRetrans;
+	};
+	static_assert(sizeof(TTcpInfo) == 88);
+	constexpr DWORD AsksInfo = 0xD8000027;
+	DWORD Which = 0, Size = 0;
+	TTcpInfo Info{};
+	if (::WSAIoctl(Native(Connection->Handle), AsksInfo, &Which, sizeof(Which), &Info, sizeof(Info), &Size, nullptr, nullptr) != 0)
+		return -1;
+	const std::uint32_t Microseconds = Info.RttUs;
+#else
+	tcp_info Info{};
+	socklen_t Size = sizeof(Info);
+	if (::getsockopt(Connection->Handle, IPPROTO_TCP, TCP_INFO, &Info, &Size) != 0)
+		return -1;
+	const std::uint32_t Microseconds = Info.tcpi_rtt;
+#endif
+	return static_cast<int>((Microseconds + 500U) / 1000U);
 }
 
 void TPortableSocket::Shutdown(TSocket *Connection, TShutdown How)

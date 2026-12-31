@@ -40,6 +40,8 @@
 #include <sstream>
 #include <cstddef>
 #include <cstring>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -55,6 +57,12 @@ const char *TextSelectPlayerToTrade = "Select a player to trade with."; // 125
 // NOLINTBEGIN(cppcoreguidelines-owning-memory)
 
 namespace {
+
+// Patella-Plus: of the player's mana on the map.
+const TRGBColor ManaColor(0x50, 0x60, 0xf0);
+const TRGBColor ManaCircleColor(0x10, 0x20, 0xc8); // deeper: the ground shines through it
+
+float ShareOf(int Now, int Most) { return Most <= 0 ? 0.0F : std::clamp(static_cast<float>(Now) / static_cast<float>(Most), 0.0F, 1.0F); }
 
 // Limits Value to the range between Bound1 and Bound2, which may come in
 // either order.
@@ -584,6 +592,7 @@ void TMapWindow::Draw(int Surface, int x, int y)
 		GraphicsEngine().GetSurface()->StretchBlitRect(Surface, TRect(x, y, ScreenWidth, ScreenHeight), 2,
 			TRect(0, 0, 480, 352));
 	}
+	DrawCircles(Surface, x, y, BorderX, BorderY); // Patella-Plus
 	if (CreatureInfo != 0) {
 		for (int i = 0; i < NumberOfNames; i++) {
 			TCreature *Creature = Creatures().GetCreature(Names[i].CreatureID);
@@ -620,7 +629,7 @@ void TMapWindow::Draw(int Surface, int x, int y)
 				ny = Height * ny / 352;
 			}
 			int BarY = ny - 4;
-			if (CreatureInfo == 2) {
+			if (CreatureInfo >= 2) {
 				int BarX = nx - 14;
 				const int TextWidth = Graphics().GetTextWidth(FONT_BORDERED, Creature->Name);
 				Limit(BarX, 1, Width - 28);
@@ -629,11 +638,13 @@ void TMapWindow::Draw(int Surface, int x, int y)
 				int TextX = BarX - TextWidth / 2 + 14;
 				const int TextY = BarY - Graphics().GetFontHeight(FONT_BORDERED);
 				Limit(TextX, 1, Width - TextWidth - 1);
-				GraphicsEngine().GetSurface()->FillRectangle(Surface, TRect(BarX + x, BarY + y, 27, 4),
-					TRGBColor(0, 0, 0));
-				GraphicsEngine().GetSurface()->FillRectangle(Surface,
-					TRect(BarX + x + 1, BarY + y + 1, Creature->Health / 4, 2),
-					NameColor);
+				if (CreatureInfo == 2) { // Patella-Plus: 3 is the name alone
+					GraphicsEngine().GetSurface()->FillRectangle(Surface, TRect(BarX + x, BarY + y, 27, 4),
+						TRGBColor(0, 0, 0));
+					GraphicsEngine().GetSurface()->FillRectangle(Surface,
+						TRect(BarX + x + 1, BarY + y + 1, Creature->Health / 4, 2),
+						NameColor);
+				}
 				Graphics().PrintText(Surface, TextX + x, TextY + y, FONT_BORDERED, NameColor, Creature->Name, 0);
 			} else {
 				int BarX = nx - 14;
@@ -644,6 +655,14 @@ void TMapWindow::Draw(int Surface, int x, int y)
 				GraphicsEngine().GetSurface()->FillRectangle(Surface,
 					TRect(BarX + x + 1, BarY + y + 1, Creature->Health / 4, 2),
 					NameColor);
+			}
+			// Patella-Plus: the player's mana below the health.
+			if (const int MaxMana = PlayerState().GetMaxMana(); MaxMana > 0 && CreatureInfo != 3 && Creature->CreatureID == PlayerState().GetID() && Preferences().GetManaBar()) {
+				int BarX = nx - 14;
+				Limit(BarX, 1, Width - 28);
+				GraphicsEngine().GetSurface()->FillRectangle(Surface, TRect(BarX + x, BarY + y + 4, 27, 3), TRGBColor(0, 0, 0));
+				if (const int Filled = static_cast<int>(ShareOf(PlayerState().GetMana(), MaxMana) * 25); Filled > 0)
+					GraphicsEngine().GetSurface()->FillRectangle(Surface, TRect(BarX + x + 1, BarY + y + 4, Filled, 2), TRGBColor(ManaColor.R * Brightness / 51, ManaColor.G * Brightness / 51, ManaColor.B * Brightness / 51));
 			}
 			// The party shield, then the skull (both blink when the skull is
 			// about to go); a shield of type 1 shows only while the player is
@@ -746,7 +765,8 @@ void TMapWindow::Draw(int Surface, int x, int y)
 		}
 	}
 
-	DrawModMarks(Surface, x, y, BorderX, BorderY); // Patella-Plus
+	DrawHighlight(Surface, x, y, BorderX, BorderY); // Patella-Plus
+	DrawModMarks(Surface, x, y, BorderX, BorderY);
 	// The talkboxes (their positions follow the walk unless they stick to
 	// an edge) and the status message.
 	if (Talk().TakeTalkChanged())
@@ -826,6 +846,75 @@ void TMapWindow::Draw(int Surface, int x, int y)
 	TWindow::Draw(Surface, x, y);
 }
 
+// Patella-Plus, the options Health Circle and Mana Circle: an arc at the left and at the right of the player, who is always in the
+// middle; each fills from below.
+void TMapWindow::DrawCircles(int Surface, int x, int y, int BorderX, int BorderY)
+{
+	const bool HasHealth = Preferences().GetHealthCircle() && PlayerState().GetMaxHealth() > 0, HasMana = Preferences().GetManaCircle() && PlayerState().GetMaxMana() > 0;
+	if (Surface != SCREEN_SURFACE || (!HasHealth && !HasMana)) return;
+	const bool IsStretched = !Preferences().GetNoStretching();
+	const float Scale = IsStretched ? static_cast<float>(Height) / 352.0F : 1.0F;
+	const float CenterX = static_cast<float>(x) + (IsStretched ? static_cast<float>(Width) / 2.0F : static_cast<float>(240 - BorderX));
+	const float CenterY = static_cast<float>(y) + (IsStretched ? static_cast<float>(Height) / 2.0F : static_cast<float>(176 - BorderY));
+	std::vector<TPageVertex> Vertices;
+	std::vector<int> Indices;
+	// From one share of the arc to another, 0 below and 1 above; its edges are soft.
+	const auto AddArc = [&](float Side, float From, float To, TRGBColor Color, int Alpha) {
+		constexpr float Half = 0.95F, Radius = 78.0F, Thickness = 7.0F; // radians, and pixels of the map
+		constexpr int Steps = 40;
+		if (To <= From) return;
+		const float Inner = Radius * Scale, Outer = (Radius + Thickness) * Scale;
+		const std::array<std::pair<float, int>, 4> Rings{{{Inner - 1.0F, 0}, {Inner, Alpha}, {Outer, Alpha}, {Outer + 1.0F, 0}}};
+		const int First = static_cast<int>(Vertices.size());
+		for (int Step = 0; Step <= Steps; ++Step) {
+			const float Angle = Half - 2.0F * Half * (From + (To - From) * static_cast<float>(Step) / static_cast<float>(Steps));
+			for (const auto &[Distance, Its] : Rings) {
+				const auto Part = [Its](int Value) { return static_cast<std::uint8_t>(Value * Its / 255); };
+				Vertices.push_back({CenterX + Side * Distance * std::cos(Angle), CenterY + Distance * std::sin(Angle), Part(Color.R), Part(Color.G), Part(Color.B), static_cast<std::uint8_t>(Its), 0.0F, 0.0F, 0});
+			}
+			for (int Ring = 0; Step < Steps && Ring < 3; ++Ring) {
+				const int Corner = First + Step * 4 + Ring;
+				Indices.insert(Indices.end(), {Corner, Corner + 1, Corner + 4, Corner + 1, Corner + 5, Corner + 4});
+			}
+		}
+	};
+	const auto Add = [&AddArc](float Side, float Share, TRGBColor Color) {
+		AddArc(Side, 0.0F, Share, Color, 170);
+		AddArc(Side, Share, 1.0F, TRGBColor(0, 0, 0), 100);
+	};
+	if (HasHealth) {
+		const TCreature *const Player = Creatures().GetCreature(PlayerState().GetID());
+		Add(-1.0F, ShareOf(PlayerState().GetHealth(), PlayerState().GetMaxHealth()), Player != nullptr ? Player->GetHealthColor() : TRGBColor(0, 0xc0, 0));
+	}
+	if (HasMana) Add(1.0F, ShareOf(PlayerState().GetMana(), PlayerState().GetMaxMana()), ManaCircleColor);
+	GraphicsEngine().GetSurface()->DrawPage(Vertices, Indices, 0.0F, 0.0F, 0, {x, y, x + Width, y + Height});
+}
+
+// Patella-Plus, the option Highlight What Is Under the Mouse: a frame round the creature that a click there means, else round the field.
+// Not where the player can't see, and an invisible creature gets no frame of its own.
+void TMapWindow::DrawHighlight(int Surface, int x, int y, int BorderX, int BorderY)
+{
+	if (!Preferences().GetHighlightMouse() || GUI().ModalWindow != nullptr) return;
+	const int MouseX = Interaction().GetMouseX() - x, MouseY = Interaction().GetMouseY() - y;
+	if (!In(MouseX, 0, Width - 1) || !In(MouseY, 0, Height - 1) || !IsUnderMouse) return;
+	int FieldX = 0, FieldY = 0, FieldZ = 0;
+	GetField(MouseX, MouseY, &FieldX, &FieldY, &FieldZ);
+	if (!In(FieldX, 0, MAPSIZE_X - 1) || !In(FieldY, 0, MAPSIZE_Y - 1) || !CanSeeField(FieldX, FieldY)) return;
+	int Left = FieldX * 32 - ScrollX, Top = FieldY * 32 - ScrollY;
+	if (const uint32 CreatureID = GetCreatureAt(MouseX, MouseY); CreatureID != 0) {
+		if (CreatureID == Creatures().GetAttackID() || CreatureID == Creatures().GetFollowID()) return; // it has a frame
+		const TCreature *const Creature = Creatures().GetCreature(CreatureID);
+		for (int i = 0; i < NumberOfNames; i++) {
+			if (Names[i].CreatureID != CreatureID || Creature == nullptr || (Creature->OutfitType == 0 && Creature->Colors[0] == 0)) continue;
+			Left = Names[i].x - 16;
+			Top = Names[i].y;
+		}
+	}
+	const bool IsStretched = !Preferences().GetNoStretching();
+	const TRect Frame = IsStretched ? TRect(x + Left * Width / 480, y + Top * Height / 352, 32 * Width / 480, 32 * Height / 352) : TRect(x + Left - BorderX, y + Top - BorderY, 32, 32);
+	GraphicsEngine().GetSurface()->DrawFrameClipped(Surface, Frame, IsStretched ? (std::max)(2 * Width / 480, 1) : 2, SkinProperties().HighlightColor, TRect(x, y, Width, Height));
+}
+
 // Patella-Plus: the marks of mods, over the names and below what is said. Only on what the player sees anyway: a creature that has a
 // name here, or a field of this floor that nothing covers and that isn't too dark.
 void TMapWindow::DrawModMarks(int Surface, int x, int y, int BorderX, int BorderY)
@@ -901,7 +990,7 @@ void TMapWindow::DrawModMarks(int Surface, int x, int y, int BorderX, int Border
 			|| (Names[i].CreatureID != PlayerState().GetID() && !CanSeeField(FieldX, FieldY)))
 			continue;
 		TDrawn Drawn;
-		Drawn.Above = CreatureInfo == 0 ? 0 : CreatureInfo == 2 ? 4 + LineHeight
+		Drawn.Above = CreatureInfo == 0 ? 0 : CreatureInfo >= 2 ? 4 + LineHeight
 																: 4;
 		for (const patella::mods::TMark &Its : Marks)
 			if (Its.Kind == patella::mods::TMark::TKind::Creature && Its.Creature == Names[i].CreatureID)

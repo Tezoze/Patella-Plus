@@ -120,6 +120,7 @@ public:
 	void GetErrorMessage(TSpan<char, ERROR_MESSAGE_SIZE> MessageBuffer, int ErrorCode, int ErrorType);
 	bool ResolveHostname(const char *Hostname);
 	[[nodiscard]] const char *GetResolvedIPAddress() const;
+	[[nodiscard]] int GetPing() const { return Sockets.Ping(Socket); } // Patella-Plus: milliseconds; negative: not known
 	int CreateSocket();
 	int ConnectSocket(const char *IPAddress, int Port, bool SetTimeout);
 	void SetSymmetricKey(const uint8 *Key);

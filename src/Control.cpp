@@ -55,6 +55,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <format>
 #include <optional>
 #include <string>
 #include <vector>
@@ -217,7 +218,7 @@ void patella::TGUI::Redraw(bool Force)
 		Graphics().PrintFormattedText(1, SkinProperties().TooltipBorder + x, SkinProperties().TooltipBorder + y,
 			SkinProperties().TooltipFont, Tooltip);
 	}
-	if (ShowFPS) {
+	if (ShowFPS || Preferences().GetShowFramerate()) {
 		const double FPS = GraphicsEngine().GetSurface()->GetFPS();
 		TFixedString<64> Text;
 		// Stays _snprintf: printf's %f and std::format's differ for NaN ("-nan(ind)"), and a rate with more
@@ -225,6 +226,18 @@ void patella::TGUI::Redraw(bool Force)
 		MsvcSnprintf(Text, 20, "DX9 %.02f fps", FPS);
 		const TRGBColor Color = {200, 200, 200};
 		Graphics().PrintText(1, 4, 4, FONT_BORDERED, Color, Text, 0);
+	}
+	// Patella-Plus: a new number each second, below the framerate where that is shown.
+	if (Preferences().GetShowPing() && MainWindow != nullptr) {
+		if (const int Now = GetMilliseconds(); PingTime == 0 || Now - PingTime >= 1000 || Now < PingTime) {
+			PingTime = Now;
+			Ping = Network.GetPing();
+		}
+		const TRGBColor Color = Ping < 0 ? TRGBColor(200, 200, 200) : Ping < 150 ? TRGBColor(0, 192, 0)
+			: Ping < 300                                                         ? TRGBColor(192, 192, 0)
+																				 : TRGBColor(224, 64, 64);
+		const std::string Text = Ping < 0 ? "Ping: ?" : std::format("Ping: {} ms", Ping);
+		Graphics().PrintText(1, 4, ShowFPS || Preferences().GetShowFramerate() ? 4 + Graphics().GetFontHeight(FONT_BORDERED) : 4, FONT_BORDERED, Color, Text.c_str(), 0);
 	}
 	if (!Preferences().GetWindowsMousepointer()) {
 		const int Cursor = Interaction.GetMouseCursor();
@@ -1219,7 +1232,7 @@ void patella::TGUI::ProcessEvents()
 			ModalWindow = CreateHintsDialog();
 			break;
 		case MESSAGE_OPTIONS_DIALOG:
-			ModalWindow = CreateOptionsDialog();
+			ModalWindow = CreateOptionsDialog({URLCallback, DisplayModeCallback, MainWindow.get()});
 			break;
 		case MESSAGE_NETWORK_OPTIONS_DIALOG:
 			ModalWindow = CreateNetworkOptionsDialog(URLCallback);
@@ -1234,7 +1247,7 @@ void patella::TGUI::ProcessEvents()
 			ModalWindow = CreateConsoleOptionsDialog(URLCallback);
 			break;
 		case MESSAGE_HOTKEY_DIALOG:
-			ModalWindow = CreateHotkeyDialog((int)Param1, (int)Param2); // Patella-Plus: 8.00's picked object
+			ModalWindow = CreateHotkeyDialog({URLCallback, DisplayModeCallback, MainWindow.get()}, (int)Param1, (int)Param2); // Patella-Plus: 8.00's picked object
 			break;
 		case MESSAGE_GENERAL_OPTIONS_DIALOG:
 			ModalWindow = CreateGeneralOptionsDialog(URLCallback);
@@ -1362,9 +1375,6 @@ void patella::TGUI::ProcessEvents()
 			break;
 		case MESSAGE_MOD_SETTINGS_DIALOG: // Patella-Plus; it may not run any more
 			ModalWindow = CreateModSettingsDialog();
-			break;
-		case MESSAGE_SKINS_DIALOG: // Patella-Plus
-			ModalWindow = CreateSkinsDialog();
 			break;
 		case MESSAGE_MOD_DIALOG: // Patella-Plus; it may be gone again
 			ModalWindow = patella::CreateModDialog((int)Param1);

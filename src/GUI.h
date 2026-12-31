@@ -385,6 +385,8 @@ private:
 	void (*ExitCallback)(){}; // stored but not used
 	platform::TWindowHandle WindowHandle{};
 	bool ShowFPS{}; // toggled by key 0x907
+	int Ping = -1;  // Patella-Plus: TNetwork::GetPing, asked at PingTime
+	int PingTime = 0;
 	int KeyFlags{}; // Patella-Plus: the modifiers held (KEY_SHIFT, KEY_CONTROL, KEY_ALT), for TMainWindow::WalkHeldKey
 	// Patella-Plus, for the mods: the key KeyPress gets is a held key's repeat, is a letter's; a mod took the last press.
 	bool KeyRepeats{};

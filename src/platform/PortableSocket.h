@@ -92,6 +92,7 @@ public:
 	[[nodiscard]] bool Connect(TSocket *Connection, const char *Address, int Port) override;
 	int Send(TSocket *Connection, const void *Data, int Length) override;
 	int Receive(TSocket *Connection, void *Buffer, int Length) override;
+	[[nodiscard]] int Ping(const TSocket *Connection) override;
 	void Shutdown(TSocket *Connection, TShutdown How) override;
 	void Close(TSocket *Connection) override;
 	[[nodiscard]] void *ResolveHostname(void *Window, unsigned int Message, const char *Hostname, char *Buffer,

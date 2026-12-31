@@ -1,9 +1,11 @@
 --!strict
 -- The options. The client gives a list of them, each with what kind it is: a new one stands here without a change, and one that the
--- builder of the client has fixed isn't in it.
+-- builder of the client has fixed isn't in it. menu.luau is the window with all pages; what is here are the original's windows, one for
+-- each page, for the classic client.
 
 local corelib = modules.require("corelib")
 local hotkeys = require("hotkeys")
+local menu = require("menu")
 local modSettings = require("mod_settings")
 
 type Option = {
@@ -162,51 +164,23 @@ local kinds: { [string]: (question: Question) -> any } = {
 		return { dialog = dialog, form = form }
 	end,
 
-	-- A line for each, and below them what is known of the chosen one.
-	["options-skins"] = function(question)
-		local skins: { { name: string, about: string, problem: string } } = question.values.skins
-		local list: any
+	hotkeys = function(question)
+		local part: any
 		local dialog = corelib.dialog({
-			title = question.values.title, width = 260, buttons = { OK, CANCEL }, onButton = question.answer,
+			title = question.values.title, buttons = { OK, CANCEL }, onButton = question.answer,
 			onKey = function(key: string)
-				if key == "Up" then
-					list.move(-1)
-				elseif key == "Down" then
-					list.move(1)
-				end
+				part.onKey(key)
 			end,
 		})
-		local about: Element
-		local function show()
-			local its = skins[list.selected()]
-			local isBad = its ~= nil and its.problem ~= ""
-			local text = if its == nil then "" elseif isBad then its.problem else its.about
-			about.text = text
-			about:setAttribute("tooltip", text)
-			about:setClass("wrong", isBad)
-		end
-		local form = corelib.form(dialog.content, function()
-			show()
-			question.note()
+		part = hotkeys(dialog.content, question.values, question.note, function()
+			question.answer("pick")
 		end)
-		local rows = {}
-		for index, its in skins do
-			rows[index] = { text = its.name, class = if its.problem == "" then "client-skin" else "client-skin-wrong" }
-		end
-		list = form:list({ name = "skin", x = 0, y = 0, width = 260, height = 104, rows = rows, selected = question.values.chosen })
-		about = form:text({ x = 0, y = 112, width = 260, height = 42, text = "\n", class = "client-skin-about" })
-		form:text({ x = 0, y = 160, width = 260, text = "Skins are folders in:" })
-		local folder = form:text({ x = 0, y = 174, width = 260, text = question.values.folder, class = "client-option-name" })
-		folder:setAttribute("tooltip", question.values.folder)
-		dialog.content:setStyle("height", "188px")
-		show()
-		return { dialog = dialog, form = form, fill = function(kept: any)
-			form:fill(kept)
-			show()
-		end }
+		dialog.content:setStyle("width", `{part.width}px`)
+		dialog.content:setStyle("height", `{part.height}px`)
+		part.focus()
+		return { dialog = dialog, values = part.values, fill = part.fill }
 	end,
-
-	hotkeys = hotkeys,
+	["options-menu"] = menu,
 	["mod-settings"] = modSettings,
 }
 

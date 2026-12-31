@@ -324,6 +324,7 @@ struct TRenderer::TState {
 	std::vector<VkImage> SwapchainImages;
 	std::vector<VkSemaphore> Rendered; // per swapchain image
 	bool SwapchainStale = false;
+	bool VSync = false;       // what the swapchain is made for
 	uint32_t WantedWidth = 0; // what the swapchain was asked for; its own size is the surface's, which can be another
 	uint32_t WantedHeight = 0;
 	bool SuboptimalTried = false; // rebuilt for VK_SUBOPTIMAL_KHR, and no picture without it since
@@ -934,10 +935,10 @@ struct TRenderer::TState {
 		// The window's surface given here: a device chosen by its index was selected without it (FindDevices).
 		vkb::SwapchainBuilder Builder(Device, Surface);
 		// The original engines show frames without waiting for the display (D3DPRESENT_INTERVAL_IMMEDIATE);
-		// MAILBOX and FIFO only where IMMEDIATE is missing.
+		// MAILBOX and FIFO only where IMMEDIATE is missing. Patella-Plus: with V-Sync FIFO, which every device has.
 		Builder.set_desired_format({VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
 			.add_fallback_format({VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR})
-			.set_desired_present_mode(VK_PRESENT_MODE_IMMEDIATE_KHR)
+			.set_desired_present_mode(VSync ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR)
 			.add_fallback_present_mode(VK_PRESENT_MODE_MAILBOX_KHR)
 			.add_fallback_present_mode(VK_PRESENT_MODE_FIFO_KHR)
 			.set_image_usage_flags(VK_IMAGE_USAGE_TRANSFER_DST_BIT)
@@ -1458,7 +1459,7 @@ void TRenderer::SetClip(int Target, std::optional<platform::TEdgeRect> Clip)
 }
 
 bool TRenderer::Present(int Image, int x, int y, int Width, int Height, uint32_t WindowWidth, uint32_t WindowHeight,
-	bool Smooth)
+	bool Smooth, bool VSync)
 {
 	TState &S = *State;
 	S.EndPass();
@@ -1466,6 +1467,10 @@ bool TRenderer::Present(int Image, int x, int y, int Width, int Height, uint32_t
 		S.Submit(VK_NULL_HANDLE, VK_NULL_HANDLE);
 		S.NextFrame();
 		return false;
+	}
+	if (S.VSync != VSync) {
+		S.VSync = VSync;
+		S.SwapchainStale = true;
 	}
 	if (S.Swapchain.swapchain == VK_NULL_HANDLE || S.SwapchainStale || S.WantedWidth != WindowWidth
 		|| S.WantedHeight != WindowHeight) {
@@ -1476,10 +1481,12 @@ bool TRenderer::Present(int Image, int x, int y, int Width, int Height, uint32_t
 		}
 	}
 	uint32_t Index = 0;
-	const VkResult Acquired = vkAcquireNextImageKHR(S.Device.device, S.Swapchain.swapchain, UINT64_MAX, S.Frame().Acquired,
+	// Patella-Plus: with V-Sync a hidden window may get no picture for long, and the game has to go on.
+	constexpr uint64_t LongestWait = 100'000'000; // nanoseconds
+	const VkResult Acquired = vkAcquireNextImageKHR(S.Device.device, S.Swapchain.swapchain, VSync ? LongestWait : UINT64_MAX, S.Frame().Acquired,
 		VK_NULL_HANDLE, &Index);
-	if (Acquired == VK_ERROR_OUT_OF_DATE_KHR) {
-		S.SwapchainStale = true;
+	if (Acquired == VK_ERROR_OUT_OF_DATE_KHR || Acquired == VK_TIMEOUT) {
+		S.SwapchainStale = S.SwapchainStale || Acquired == VK_ERROR_OUT_OF_DATE_KHR;
 		S.Submit(VK_NULL_HANDLE, VK_NULL_HANDLE);
 		S.NextFrame();
 		return false;

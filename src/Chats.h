@@ -78,6 +78,7 @@ public:
 	[[nodiscard]] bool IsWalking() const { return Walks; }
 	void SetWalking(bool Walking);
 	void OpenLine();
+	void SetClassicClient(bool Is); // which has no such walking; afterwards it is as it was
 
 	// Of what the menu is that MESSAGE_CHANNEL_MENU, MESSAGE_TEXT_MENU or MESSAGE_REQUEST_MENU opens.
 	std::string MenuKey;

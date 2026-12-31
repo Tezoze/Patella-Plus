@@ -220,9 +220,9 @@ TWindow *CreateEditMarkDialog(TCoordinate *Coordinate, TMark *Mark)
 	return Dialog;
 }
 
-TWindow *CreateOptionsDialog()
+TWindow *CreateOptionsDialog(const patella::TOptionsLinks &Links)
 {
-	return patella::MakeModuleDialog(patella::OptionsModel());
+	return patella::MakeModuleDialog(patella::OptionsModel(Links));
 }
 
 TWindow *CreateGeneralOptionsDialog(void (*OpenURL)(const char *URL))
@@ -251,14 +251,9 @@ TWindow *CreateNetworkOptionsDialog(void (*OpenURL)(const char *URL))
 	return patella::MakeModuleDialog(patella::NetworkOptionsModel(OpenURL));
 }
 
-TWindow *CreateHotkeyDialog(int ObjectType, int ObjectData)
+TWindow *CreateHotkeyDialog(const patella::TOptionsLinks &Links, int ObjectType, int ObjectData)
 {
-	return patella::MakeModuleDialog(patella::HotkeysModel(ObjectType, ObjectData));
-}
-
-TWindow *CreateSkinsDialog()
-{
-	return patella::MakeModuleDialog(patella::SkinsModel());
+	return patella::MakeModuleDialog(patella::HotkeysModel(Links, ObjectType, ObjectData));
 }
 
 // Escape is Ok: what the page does is done at once.

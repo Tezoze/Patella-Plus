@@ -190,6 +190,8 @@ if interface.showConsole then
 	options.onChange(function(name)
 		if name == "wasdWalking" then
 			refresh()
+		elseif name == "classicClient" then
+			data.hasWasd = not options.isForced("wasdWalking")
 		end
 	end)
 

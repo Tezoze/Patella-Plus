@@ -33,6 +33,9 @@
 
 class TDialog;
 struct TTalkLine;
+namespace patella {
+struct TOptionsLinks; // DialogModels.h
+}
 
 // --- Creators ------------------------------------------------------------------------
 
@@ -69,17 +72,16 @@ TWindow *CreateHelpDialog(void (*OpenURL)(const char *URL));
 TWindow *CreateHintsDialog();
 TWindow *CreateRuleViolationDialog(const char *Name, TTalkLine *Statement);
 TWindow *CreateEditMarkDialog(TCoordinate *Coordinate, TMark *Mark);
-TWindow *CreateOptionsDialog();
+TWindow *CreateOptionsDialog(const patella::TOptionsLinks &Links);
 TWindow *CreateGeneralOptionsDialog(void (*OpenURL)(const char *URL));
 TWindow *CreateGraphicsOptionsDialog(void (*OpenURL)(const char *URL), void (*SetDisplayMode)(int Mode),
 	TWindow *Parent);
 TWindow *CreateAdvancedGraphicsDialog(void (*OpenURL)(const char *URL), TComponent *Receiver);
 TWindow *CreateConsoleOptionsDialog(void (*OpenURL)(const char *URL));
 TWindow *CreateNetworkOptionsDialog(void (*OpenURL)(const char *URL));
-TWindow *CreateHotkeyDialog(int ObjectType = 0, int ObjectData = 0);
+TWindow *CreateHotkeyDialog(const patella::TOptionsLinks &Links, int ObjectType, int ObjectData);
 TDialog *CreateModsDialog();        // Patella-Plus
 TWindow *CreateModSettingsDialog(); // Patella-Plus: of the mod whose "Settings" was pressed there, or nullptr
-TWindow *CreateSkinsDialog();       // Patella-Plus
 // Patella-Plus: 8.60's tutorial hint (1 to TUTORIALHINTS, Help.h).
 TWindow *CreateTutorialHintDialog(int Hint);
 // Patella-Plus: 8.60's "Report Rule Violation" wizard (Tibia.exe 8.60 FUN_004a3cf0, message 0x40): step 1 to 4 of the

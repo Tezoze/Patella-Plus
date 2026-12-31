@@ -1,7 +1,7 @@
 --!strict
 -- The action bar, between the map and the console: slots for items and texts, each with a key of its own if the player gives it one. An
 -- item is dragged onto a slot, or chosen with the crosshair; all else is in the menu of the slot's right click. The option "Action Bar"
--- shows it. Each character has its own slots.
+-- shows it, another locks it, and one shows the keys. Each character has its own slots.
 
 local interface: any = modules.require("game_interface")
 local console: any = modules.require("game_console")
@@ -27,6 +27,7 @@ local connections: { [number]: Connection } = {} -- of the keys
 local bar: Element? = nil -- while it is shown
 local count = 0 -- of the slots that have room
 local dragged: number? = nil
+local isLocked, hasKeys = options.get("actionBarLocked"), options.get("actionBarKeys")
 local data = ui.data({ slots = {} })
 local typed = ui.data({ text = "", isSent = true })
 local chosen = ui.data({ number = 0, key = "", note = "", isFree = true }) -- of the hotkey's window
@@ -39,7 +40,7 @@ local function shortKey(key: string): string
 end
 
 local function tooltipOf(its: Slot): string
-	local text = "Drag an item here, or right-click"
+	local text = if isLocked then "The action bar is locked" else "Drag an item here, or right-click"
 	if its.item then
 		text = "Use"
 		for _, one in HOWS do
@@ -60,7 +61,7 @@ local function show()
 			local its: Slot = slots[number] or {}
 			all[number] = {
 				number = number, item = its.item or 0, text = its.text or "", isSent = its.isSent == true,
-				key = if its.key then shortKey(its.key) else "", tooltip = tooltipOf(its),
+				key = if its.key and hasKeys then shortKey(its.key) else "", tooltip = tooltipOf(its),
 				isMarked = number == dragged,
 			}
 		end
@@ -344,6 +345,9 @@ local function askText(number: number)
 end
 
 local function menu(number: number)
+	if isLocked then
+		return
+	end
 	local its: Slot = slots[number] or {}
 	local entries: { any } = {}
 	if hasHows(its.item) then
@@ -422,7 +426,9 @@ local function open()
 			end,
 			menu = menu,
 			drop = function(number: number, item: number)
-				putItem(number, item, true)
+				if not isLocked then
+					putItem(number, item, true)
+				end
 			end,
 		},
 	})
@@ -431,7 +437,7 @@ local function open()
 	root:on("dragstart", function(event)
 		local number = slotAt(event.x, event.y)
 		local its = if number then slots[number] else nil
-		dragged = if its and (its.item or its.text) then number else nil
+		dragged = if its and not isLocked and (its.item or its.text) then number else nil
 		show()
 	end)
 	root:on("dragend", function(event)
@@ -468,6 +474,12 @@ if interface.showBar then
 			else
 				close()
 			end
+		elseif name == "actionBarLocked" then
+			isLocked, dragged = now, nil
+			show()
+		elseif name == "actionBarKeys" then
+			hasKeys = now
+			show()
 		end
 	end)
 	game.onEnter(function()

@@ -137,7 +137,7 @@ void TChats::End()
 	::Preferences().ClearOpenChannels();
 	for (const TChat &Its : Chats)
 		if (const int Channel = Its.Buffer->GetChannelID(); Channel != -1 && Channel != TALK_NPC_CHANNEL && !Its.Buffer->IsPrivateChannel()) ::Preferences().AddOpenChannel(Channel);
-	::Preferences().SetWasdWalking(Walks || WalksAgain);
+	if (!::Preferences().GetClassicClient()) ::Preferences().SetWasdWalking(Walks || WalksAgain); // else the player's own value stays
 	for (const TChat &Its : std::exchange(Chats, {})) {
 		Leave(*Its.Buffer);
 		::Talk().DeleteTextBuffer(Its.Buffer);
@@ -453,6 +453,8 @@ void TChats::Walk(bool Walking, bool Again)
 	if constexpr (buildconfig::IsForced(buildconfig::OptionWasdWalking)) {
 		if (!*buildconfig::OptionWasdWalking) Walking = Again = false;
 		else if (!Walking && !Again) Walking = true;
+	} else if (::Preferences().GetClassicClient()) {
+		Walking = Again = false;
 	}
 	Walks = Walking;
 	WalksAgain = Again && !Walking;
@@ -462,6 +464,14 @@ void TChats::SetWalking(bool Walking)
 {
 	Walk(Walking, false);
 	if (Walks) ::Talk().SetStatusMessage(TextWalking, false);
+}
+
+void TChats::SetClassicClient(bool Is)
+{
+	if (Is == ::Preferences().GetClassicClient()) return;
+	if (Is) ::Preferences().SetWasdWalking(Walks || WalksAgain);
+	::Preferences().SetClassicClient(Is);
+	Walk(::Preferences().GetWasdWalking(), false);
 }
 
 void TChats::OpenLine()
