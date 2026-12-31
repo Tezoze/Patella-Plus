@@ -5,6 +5,7 @@
 // Only the loaders catch errors: they turn a file error into a PROGRAM_ERROR.
 
 #include "graphics.h"
+#include "ClientVersion.h"
 #include "BuildConfig.h"
 #include "Objects.h"
 #include "Script.h"
@@ -15,6 +16,7 @@
 #include "compat/span.h"
 #include "types/FixedString.h"
 #include "Skins.h"
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <utility>
@@ -80,8 +82,8 @@ void patella::TGraphics::LoadSprites(const char *FileName)
 		TReadBinaryFile File;
 		File.open(FileName);
 		SpriteSignature = File.readQuad();
-		NumberOfSprites = File.readWord();
-		static_cast<void>(Sprites.release()); // NOLINT(bugprone-unused-return-value): a table still held leaks, as in the original
+		NumberOfSprites = patella::HasFiles1098(ObjectTypes().LoadedVersion) ? static_cast<int>(File.readQuad()) : File.readWord(); // Patella-Plus: 10.98 has more than a word counts
+		static_cast<void>(Sprites.release());                                                                                       // NOLINT(bugprone-unused-return-value): a table still held leaks, as in the original
 		Sprites.reset(new TSprite[NumberOfSprites]);
 		for (int i = 0; i < NumberOfSprites; i++)
 			Sprites[i].Offset = File.readQuad();
@@ -178,6 +180,9 @@ void patella::TGraphics::LoadPictures(const char *FileName)
 			for (int j = 0; j < Tiles; j++)
 				Pictures[i].Offsets[j] = File.readQuad();
 		}
+		// Patella-Plus: 10.98's second picture is new, the game's name alone: put last, the others keep their numbers.
+		if (patella::HasFiles1098(ObjectTypes().LoadedVersion) && NumberOfPictures > 2)
+			std::rotate(&Pictures[1], &Pictures[2], &Pictures[0] + NumberOfPictures);
 		File.close();
 	} catch (TMyException &) {
 		throw TProgramError{PROGRAM_ERROR::PICTURES_FILE};
@@ -825,8 +830,7 @@ void patella::TGraphics::DrawObject(int Surface, int x, int y, int Size, TObject
 		ObjectTypes().GetCumulativePattern(Obj, &PatternX, &PatternY);
 	if (ObjectTypes().GetObjectFlag(Obj.Type, LIQUIDPOOL) || ObjectTypes().GetObjectFlag(Obj.Type, LIQUIDCONTAINER))
 		ObjectTypes().GetLiquidPattern(Obj, &PatternX, &PatternY);
-	const int Action = Interaction().GetActionNumber();
-	const int Phase = Action / 5 % PATELLA_DIVISOR(ObjectTypes().GetObjectPhases(Obj.Type)) + 1;
+	const int Phase = ObjectTypes().GetObjectPhase(Obj.Type);
 	const int Scale = Size * 32 / PATELLA_DIVISOR(ObjectTypes().GetObjectExactSize(Obj.Type));
 	for (int Layer = 1; Layer <= ObjectTypes().GetObjectLayers(Obj.Type); Layer++) {
 		for (int px = 1; px <= ObjectTypes().GetObjectWidth(Obj.Type); px++) {
@@ -859,7 +863,7 @@ void patella::TGraphics::DrawObject(int Surface, int x, int y, int Size, TObject
 // shows the object Colors[0] instead (none if 0). An exact size of 0 in
 // Tibia.dat throws a TMyException (PATELLA_DIVISOR).
 void patella::TGraphics::DrawOutfit(int Surface, int x, int y, int Size, int OutfitNumber, patella::TSpan<const int, 4> Colors,
-	TRGBColor Highlight, TRect Clip, TFont Font, int Addons)
+	TRGBColor Highlight, TRect Clip, TFont Font, int Addons, int Mount)
 {
 	if (OutfitNumber == 0) {
 		if (Colors[0] != 0) {
@@ -878,17 +882,31 @@ void patella::TGraphics::DrawOutfit(int Surface, int x, int y, int Size, int Out
 	OutfitColors[2] = TRGBColor(R, G, B);
 	GetOutfitColor(Colors[3], &R, &G, &B);
 	OutfitColors[3] = TRGBColor(R, G, B);
-	const int Scale = Size * 32 / PATELLA_DIVISOR(ObjectTypes().GetOutfitExactSize(OutfitNumber));
+	OutfitNumber = ObjectTypes().GetStandingOutfit(OutfitNumber); // Patella-Plus: 10.98's own pictures for it
+	int ExactSize = ObjectTypes().GetOutfitExactSize(OutfitNumber);
+	int PatternZ = 1;
+	if (Mount != 0) {
+		// Patella-Plus: 10.98's mount, below its rider, who has other pictures on it.
+		Mount = ObjectTypes().GetStandingOutfit(Mount);
+		ExactSize = (std::max)(ExactSize, ObjectTypes().GetOutfitExactSize(Mount));
+		PatternZ = (std::min)(2, ObjectTypes().GetOutfitPatternDepth(OutfitNumber));
+		const int MountScale = Size * 32 / PATELLA_DIVISOR(ExactSize);
+		for (int px = 1; px <= ObjectTypes().GetOutfitWidth(Mount); px++)
+			for (int py = 1; py <= ObjectTypes().GetOutfitHeight(Mount); py++)
+				DrawSpriteScaled(Surface, x - px * MountScale + Size, y - py * MountScale + Size, MountScale, MountScale,
+					ObjectTypes().GetOutfitSpriteNumber(Mount, px, py, 1, DIRECTION_SOUTH, 1), Highlight, Clip);
+	}
+	const int Scale = Size * 32 / PATELLA_DIVISOR(ExactSize);
 	// Patella-Plus: the outfit's row 1, then the row of each addon it wears (row 2 addon 1, row 3 addon 2).
 	for (int Row = 1; Row <= ObjectTypes().GetOutfitPatternHeight(OutfitNumber); Row++) {
 		if (Row > 1 && (Addons & (1 << (Row - 2))) == 0)
 			continue;
 		for (int px = 1; px <= ObjectTypes().GetOutfitWidth(OutfitNumber); px++) {
 			for (int py = 1; py <= ObjectTypes().GetOutfitHeight(OutfitNumber); py++) {
-				const int SpriteNumber = ObjectTypes().GetOutfitSpriteNumber(OutfitNumber, px, py, 1, DIRECTION_SOUTH, 1, Row);
+				const int SpriteNumber = ObjectTypes().GetOutfitSpriteNumber(OutfitNumber, px, py, 1, DIRECTION_SOUTH, 1, Row, PatternZ);
 				int MaskNumber;
 				if (ObjectTypes().GetOutfitLayers(OutfitNumber) == 2)
-					MaskNumber = ObjectTypes().GetOutfitSpriteNumber(OutfitNumber, px, py, 2, DIRECTION_SOUTH, 1, Row);
+					MaskNumber = ObjectTypes().GetOutfitSpriteNumber(OutfitNumber, px, py, 2, DIRECTION_SOUTH, 1, Row, PatternZ);
 				else
 					MaskNumber = 0;
 				DrawMaskedSpriteScaled(Surface, x - px * Scale + Size, y - py * Scale + Size, Scale, Scale,

@@ -1,0 +1,6 @@
+{
+	"id": "game_unjustified",
+	"name": "Unjustified points",
+	"api": 1,
+	"needs": ["corelib", "game_buttons", "game_interface"]
+}

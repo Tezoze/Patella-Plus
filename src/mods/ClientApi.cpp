@@ -355,13 +355,13 @@ std::string TSetParts::Press(TModContext &Caller, std::string_view Name, std::st
 	const TClaim *const Claimed = FindClaim(Name);
 	if (Its == nullptr && Claimed == nullptr) return NotOpen(Name);
 	if (Claimed != nullptr && Claimed->Owner != &Caller) return std::format("\"{}\" is made by \"{}\"", Name, Claimed->Owner->ModName);
-	const bool IsUp = Button == "up";
-	if (IsUp ? !IsBag(Name) || (Its != nullptr && !Its->Part.View->HasUp) : Name != "inventory") return std::format("\"{}\" has no button \"{}\"", Name, Button);
+	const bool IsOfBag = Button == "up" || Button == "previous" || Button == "next";
+	if (IsOfBag ? !IsBag(Name) || (Button == "up" && Its != nullptr && !Its->Part.View->HasUp) : Name != "inventory") return std::format("\"{}\" has no button \"{}\"", Name, Button);
 	if (Client != nullptr && Claimed != nullptr) {
 		Book->Take(*Client, true);
 		if (Book->Find(Name) == nullptr) return NotOpen(Name);
 	}
-	if (IsUp)
+	if (IsOfBag)
 		if (std::string Problem = Caller.TakePress(); !Problem.empty()) return Problem;
 	if (Client == nullptr) return {};
 	// A larger inventory may push out bags for a player who asked for it, or whose trade is over: not for a module's own wish. What

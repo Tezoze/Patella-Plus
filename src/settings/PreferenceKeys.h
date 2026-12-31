@@ -53,6 +53,7 @@
 //	KnownHints=1,2,3
 //	KnownTutorialHints=1,2,3              Patella-Plus: 8.60's tutorial hints the server has sent
 //	ShowNewHints, LevelBar, MagLevelBar
+//	CooldownBar, OfflineTrainingBar       Patella-Plus: 10.98's (yes)
 //	SkillBars=0,1,2,3,4,5,6               the skills whose bars are shown
 //	SortOrderBuy=0, SortOrderSell=2       Patella-Plus: 8.60's NPC trade window's sort orders, 0-2
 //	BuyWithBackpacks, IgnoreCapacity, SellEquipped   Patella-Plus: its other options
@@ -219,6 +220,8 @@ struct TPreferenceValues {
 	bool MagLevelBar = true;
 	bool StaminaBar = true;          // Patella-Plus: 8.00
 	bool ExperienceBar = true;       // Patella-Plus: 8.60
+	bool CooldownBar = true;         // Patella-Plus: 10.98
+	bool OfflineTrainingBar = true;  // Patella-Plus: 10.98
 	bool LevelsInConsole = true;     // Patella-Plus: 8.60's
 	bool LevelsInConsole800 = false; // Patella-Plus: 8.00's, whose original begins with it off
 	int AmbientLight = 32;           // Patella-Plus: 8.00, 0-128

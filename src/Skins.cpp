@@ -3,6 +3,10 @@
 
 #include "common.h" // IWYU pragma: keep
 #include "Skins.h"
+#include "ClientVersion.h"
+
+#include <array>
+#include <utility>
 
 // The data (NumberOfSkins, Skins) is TSkins' (Skins.h): a part of TGraphics, with GUI.cpp's SkinProperties.
 
@@ -14,7 +18,7 @@
 // Odd behaviour kept from the binary: the loop stops one entry before the
 // LASTSKIN terminator, and no entry has skin number 152, so Skins[152] stays
 // uninitialised.
-void patella::TSkins::Init()
+void patella::TSkins::Init(int Version)
 {
 	const struct { // NOLINT(modernize-avoid-c-arrays): the binary's table of an unnamed type, sized by its entries
 		int skin;
@@ -323,6 +327,22 @@ void patella::TSkins::Init()
 		{SKIN_MARK_17, {186, 229, 11, 11}},
 		{SKIN_MARK_18, {197, 218, 11, 11}},
 		{SKIN_MARK_19, {197, 229, 11, 11}},
+		// Patella-Plus: 10.98's.
+		{SKIN_MAP_SKULL_6, {208, 218, 11, 11}},
+		{SKIN_STATE_SKULL_6, {242, 218, 9, 9}},
+		{SKIN_MAP_SHIELD_9, {43, 236, 11, 11}},
+		{SKIN_MAP_WAR_EMBLEM_4, {219, 218, 11, 11}},
+		{SKIN_MAP_WAR_EMBLEM_5, {276, 218, 11, 11}},
+		{SKIN_MAP_HELPERS, {230, 218, 11, 11}},
+		{SKIN_MAP_SUMMON_OWN, {220, 229, 11, 11}},
+		{SKIN_MAP_SUMMON_OTHER, {220, 240, 11, 11}},
+		{SKIN_MAP_BUBBLE_1, {240, 317, 18, 18}},
+		{SKIN_MAP_BUBBLE_2, {240, 335, 18, 18}},
+		{SKIN_MAP_BUBBLE_3, {240, 353, 18, 18}},
+		{SKIN_MAP_BUBBLE_5, {190, 254, 18, 18}},
+		{SKIN_STATE_BLEEDING, {322, 0, 9, 9}},
+		{SKIN_SPELLS, {0, 272, 240, 180}},
+		{SKIN_SPELL_GROUPS, {272, 304, 80, 40}},
 		{LASTSKIN, {0, 0, 0, 0}},
 	};
 	NumberOfSkins = LASTSKIN;
@@ -332,6 +352,37 @@ void patella::TSkins::Init()
 	Skins.reset(new TSkin[NumberOfSkins]);
 	for (int i = 0; i < NumberOfSkins - 1; i++)
 		Skins[SkinTable[i].skin] = SkinTable[i].Rect;
+	if (!HasFiles1098(Version))
+		return;
+	// Patella-Plus: what 10.98's Tibia.pic has elsewhere. The marks of its battle list are those of its map.
+	const struct { // NOLINT(modernize-avoid-c-arrays): as above
+		int skin;
+		TSkin Rect;
+	} Moved[] = {
+		{SKIN_TABS_RIGHT_BUTTON_UP, {306, 200, 18, 16}},
+		{SKIN_TABS_RIGHT_BUTTON_DOWN, {306, 200, 18, 16}},
+		{SKIN_TABS_LEFT_BUTTON_UP, {324, 200, 18, 16}},
+		{SKIN_TABS_LEFT_BUTTON_DOWN, {324, 200, 18, 16}},
+		{SKIN_TABS_RIGHT_BUTTON_UNREAD, {96, 254, 18, 16}},
+		{SKIN_TABS_RIGHT_BUTTON_FLASHING, {132, 254, 18, 16}},
+		{SKIN_TABS_LEFT_BUTTON_UNREAD, {114, 254, 18, 16}},
+		{SKIN_TABS_LEFT_BUTTON_FLASHING, {150, 254, 18, 16}},
+		{SKIN_SECURE_BUTTON_UP, {289, 456, 20, 20}},
+		{SKIN_SECURE_BUTTON_DOWN, {289, 476, 20, 20}},
+		{SKIN_HELP_BUTTON_UP, {240, 146, 16, 16}},
+		{SKIN_HELP_BUTTON_DOWN, {240, 162, 16, 16}},
+		{SKIN_EDIT_LIST_PICTURE, {256, 452, 32, 32}},
+	};
+	for (const auto &Its : Moved)
+		Skins[Its.skin] = Its.Rect;
+	static constexpr std::array Marks{std::pair{SKIN_BATTLE_SKULL_1, SKIN_MAP_SKULL_1}, std::pair{SKIN_BATTLE_SKULL_2, SKIN_MAP_SKULL_2}, std::pair{SKIN_BATTLE_SKULL_3, SKIN_MAP_SKULL_3},
+		std::pair{SKIN_BATTLE_SKULL_4, SKIN_MAP_SKULL_4}, std::pair{SKIN_BATTLE_SKULL_5, SKIN_MAP_SKULL_5}, std::pair{SKIN_BATTLE_SHIELD_1, SKIN_MAP_SHIELD_1},
+		std::pair{SKIN_BATTLE_SHIELD_2, SKIN_MAP_SHIELD_2}, std::pair{SKIN_BATTLE_SHIELD_3, SKIN_MAP_SHIELD_3}, std::pair{SKIN_BATTLE_SHIELD_4, SKIN_MAP_SHIELD_4},
+		std::pair{SKIN_BATTLE_SHIELD_5, SKIN_MAP_SHIELD_5}, std::pair{SKIN_BATTLE_SHIELD_6, SKIN_MAP_SHIELD_6}, std::pair{SKIN_BATTLE_SHIELD_7, SKIN_MAP_SHIELD_7},
+		std::pair{SKIN_BATTLE_SHIELD_8, SKIN_MAP_SHIELD_8}, std::pair{SKIN_BATTLE_WAR_EMBLEM_1, SKIN_MAP_WAR_EMBLEM_1}, std::pair{SKIN_BATTLE_WAR_EMBLEM_2, SKIN_MAP_WAR_EMBLEM_2},
+		std::pair{SKIN_BATTLE_WAR_EMBLEM_3, SKIN_MAP_WAR_EMBLEM_3}};
+	for (const auto &[Battle, OfMap] : Marks)
+		Skins[Battle] = Skins[OfMap];
 }
 
 void patella::TSkins::Exit()

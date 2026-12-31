@@ -369,6 +369,28 @@ void TMainWindow::HandleEvent(int Event)
 		Communication().SendRequestQuestLog();
 		Interaction().AddMessage(MESSAGE_QUEST_LOG_DIALOG, -1, 0);
 		break;
+	// Patella-Plus: 10.98's.
+	case EVENT_STORE:
+		if (PlayerState().IsInFight()) {
+			std::intptr_t *Data = new std::intptr_t[4]; // as for EVENT_LEAVE_QUESTION
+			Data[0] = reinterpret_cast<std::intptr_t>("Open Store?");
+			Data[1] = reinterpret_cast<std::intptr_t>("You are in a fight. Do you really want to open the Store?");
+			Data[2] = reinterpret_cast<std::intptr_t>(this);
+			Data[3] = EVENT_STORE_NOW;
+			Interaction().AddMessage(MESSAGE_QUESTION_DIALOG, reinterpret_cast<std::intptr_t>(Data), 0);
+			break;
+		}
+		[[fallthrough]];
+	case EVENT_STORE_NOW:
+		Communication().SendOpenStore();
+		Interaction().AddMessage(MESSAGE_STORE_DIALOG, 0, 0);
+		break;
+	case EVENT_STORE_INBOX:
+		Communication().SendOpenStoreInbox();
+		break;
+	case EVENT_PREMIUM:
+		Interaction().AddMessage(MESSAGE_PREMIUM_DIALOG, 0, 0);
+		break;
 	case EVENT_STOP:
 		PlayerState().ClearSteps();
 		Creatures().SetAttackID(0);

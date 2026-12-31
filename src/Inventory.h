@@ -8,6 +8,7 @@
 #include <array>
 
 inline constexpr int BODY_POSITIONS = 10;
+inline constexpr int STORE_INBOX_POSITION = 11; // Patella-Plus: 10.98's, which has no picture on the body
 inline constexpr int OPEN_CONTAINERS = 16;
 inline constexpr int CONTAINER_OBJECTS = 36; // our name
 inline constexpr int OBJECTS_PER_OFFER = 100;
@@ -21,6 +22,10 @@ struct TContainer {
 	int Opening;    // ours: another number each time it is opened
 	int Count;
 	std::array<TObject, CONTAINER_OBJECTS> Objects;
+	// Patella-Plus: 10.98's, of a container that has more objects than it shows: the first one's place and how many there are.
+	int First;
+	int Total;
+	bool HasPages;
 };
 
 struct TOffer {
@@ -62,6 +67,13 @@ public:
 	[[nodiscard]] bool IsContainerOpen(int Container) const;
 	void InsertContainerObject(int Container, TObject Object);
 	void AppendContainerObject(int Container, TObject Object);
+	// Patella-Plus: 10.98's, whose places count from the container's first object, not from the page's.
+	void SetContainerPage(int Container, bool HasPages, int Total, int First);
+	void InsertContainerObjectAt(int Container, int Place, TObject Object);
+	void DeleteContainerObjectAt(int Container, int Place, const TObject *Next); // Next: what comes up at the page's end
+	[[nodiscard]] int GetContainerFirst(int Container) const;
+	[[nodiscard]] int GetContainerTotal(int Container) const;
+	[[nodiscard]] bool HasContainerPages(int Container) const;
 	void ChangeContainerObject(int Container, int Position, TObject Object);
 	bool DeleteContainerObject(int Container, int Position);
 	[[nodiscard]] int GetContainerObjectCount(int Container) const;
@@ -71,6 +83,7 @@ public:
 	[[nodiscard]] int GetContainerCapacity(int Container) const;
 	[[nodiscard]] bool HasContainerParent(int Container) const;
 	[[nodiscard]] int GetContainerOpening(int Container) const; // ours: another one each time it is opened
+	void KeepContainerOpening(int Container, int Opening);      // Patella-Plus: the page it showed was sent again
 	[[nodiscard]] int GetFreeContainer() const;
 	bool SetOwnOffer(const char *Name);
 	bool SetCounterOffer(const char *Name);

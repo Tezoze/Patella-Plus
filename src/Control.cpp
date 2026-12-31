@@ -802,7 +802,12 @@ void patella::TGUI::ReceivePackets()
 		if (Session().GetConnectionState() == CONNECTION_LOGIN_ANSWERED) {
 			switch (Type) {
 			case LOGIN_RECEIVE_ERROR: Communication.ReceiveLoginError(); break;
-			case LOGIN_RECEIVE_MESSAGE: Communication.ReceiveLoginMessage(); break;
+			case LOGIN_RECEIVE_MESSAGE:
+				if (patella::HasSessionKey(Preferences().GetClientVersion())) // Patella-Plus: an error too in 10.98
+					Communication.ReceiveLoginError();
+				else
+					Communication.ReceiveLoginMessage();
+				break;
 			case LOGIN_RECEIVE_MESSAGE_OF_THE_DAY:
 				Communication.ReceiveMessageOfTheDay();
 				break;
@@ -810,7 +815,17 @@ void patella::TGUI::ReceivePackets()
 			case LOGIN_RECEIVE_PATCH:
 			case LOGIN_RECEIVE_WHOLE_FILE:
 			case LOGIN_RECEIVE_PATCH_BLOCK: Communication.ReceiveUpdateRequest(); break;
+			case LOGIN_RECEIVE_TOKEN_SUCCESS:
+			case LOGIN_RECEIVE_TOKEN_ERROR:
+				if (!patella::HasSessionKey(Preferences().GetClientVersion()))
+					TERROR1("unknown packet type during login", Type);
+				Communication.ReceiveTokenAnswer(Type == LOGIN_RECEIVE_TOKEN_SUCCESS);
+				break;
 			case LOGIN_RECEIVE_SERVER_OVERLOADED:
+				if (patella::HasSessionKey(Preferences().GetClientVersion())) { // Patella-Plus: LOGIN_RECEIVE_SESSION_KEY
+					Communication.ReceiveSessionKey();
+					break;
+				}
 				// Patella-Plus: not an 8.60 login packet (Tibia.exe 8.60 FUN_0045c370 has no 0x28).
 				if (patella::HasLoginChallenge(Preferences().GetClientVersion()))
 					TERROR1("unknown packet type during login", Type);
@@ -825,6 +840,10 @@ void patella::TGUI::ReceivePackets()
 				Session().SetConnectionState(CONNECTION_GAME_LOGIN_ANSWERED);
 			switch (Type) {
 			case GAME_RECEIVE_LOGIN:
+				if (patella::HasPendingState(Preferences().GetClientVersion())) { // Patella-Plus: GAME_RECEIVE_PENDING_STATE
+					Communication.SendEnterWorld();
+					break;
+				}
 				Session().SetConnectionState(CONNECTION_IN_GAME);
 				EnterGame();
 				Communication.ReceiveGameLogin();
@@ -838,7 +857,8 @@ void patella::TGUI::ReceivePackets()
 			case GAME_RECEIVE_LOGIN_WAIT: Communication.ReceiveLoginWait(); break;
 			case GAME_RECEIVE_PING:
 				ServerPing.Answer(GetMilliseconds()); // Patella-Plus: answered all the same, it may be the server's own
-				Communication.ReceivePing();
+				if (!patella::HasPingAnswer(Preferences().GetClientVersion()))
+					Communication.ReceivePing();
 				break;
 			case GAME_RECEIVE_CHALLENGE: {
 				// Patella-Plus: 8.60's challenge (Tibia.exe 8.60 FUN_0045c370's case 0x1f): the game login answers it.
@@ -979,11 +999,50 @@ void patella::TGUI::ReceivePackets()
 				::Help().StartMarksHighlight();
 				break;
 			case GAME_RECEIVE_REPORT_ANSWER:
+				if (patella::HasPackets1098(Preferences().GetClientVersion())) { // Patella-Plus: GAME_RECEIVE_UPDATING_BALANCE
+					Communication.ReceiveUnshown(Type);
+					break;
+				}
 				if (!patella::HasReportOffence(Preferences().GetClientVersion()))
 					TERROR1("unknown packet type during game", Type);
 				Communication.ReceiveReportAnswer();
 				break;
 			default:
+				// Patella-Plus: 10.98's.
+				if (patella::HasPackets1098(Preferences().GetClientVersion())) {
+					if (Type == GAME_RECEIVE_LOGIN_1098) {
+						Session().SetConnectionState(CONNECTION_IN_GAME);
+						EnterGame();
+						Communication.ReceiveGameLogin();
+						break;
+					}
+					if (Type == GAME_RECEIVE_ENTER_WORLD) {
+						Communication.SendFightModes();
+						break;
+					}
+					if (Type == GAME_RECEIVE_SERVER_PING) {
+						Communication.ReceivePing();
+						break;
+					}
+					if (Type == GAME_RECEIVE_CREATURE_FRAME) {
+						Communication.ReceiveCreatureFrame();
+						break;
+					}
+					if (Type == GAME_RECEIVE_CREATURE_HELPERS) {
+						Communication.ReceiveCreatureHelpers();
+						break;
+					}
+					if (Type == GAME_RECEIVE_CREATURE_TYPE) {
+						Communication.ReceiveCreatureType();
+						break;
+					}
+					if (Type == GAME_RECEIVE_FIGHT_MODES) {
+						Communication.ReceiveFightModes();
+						break;
+					}
+					if (Communication.ReceiveUnshown(Type))
+						break;
+				}
 				TERROR1("unknown packet type during game", Type);
 			}
 		}
@@ -1183,6 +1242,19 @@ void patella::TGUI::ProcessEvents()
 			break;
 		case MESSAGE_QUEST_LINE_DIALOG:                       // Patella-Plus
 			ModalWindow = CreateQuestLineDialog((int)Param1); // the quest
+			break;
+		// Patella-Plus: 10.98's. The server may have ended the first two before they came.
+		case MESSAGE_SERVER_DIALOG:
+			if (Communication.ServerDialogs.contains(static_cast<uint32>(Param1))) ModalWindow = CreateServerDialog(static_cast<uint32>(Param1));
+			break;
+		case MESSAGE_MARKET_DIALOG:
+			if (Communication.Market.IsOpen) ModalWindow = CreateMarketDialog();
+			break;
+		case MESSAGE_STORE_DIALOG:
+			ModalWindow = CreateStoreDialog();
+			break;
+		case MESSAGE_PREMIUM_DIALOG:
+			ModalWindow = CreatePremiumDialog();
 			break;
 		case MESSAGE_DEATH_DIALOG: // Patella-Plus
 			ModalWindow = CreateDeathDialog();
@@ -1511,7 +1583,7 @@ void patella::TGUI::InitControl(bool Gamemaster)
 		ObjectTypes().Init(Preferences().GetClientVersion());
 		::Talk().Init();
 		Graphics().Init(0xa00000);
-		SkinData().Init();
+		SkinData().Init(Preferences().GetClientVersion());
 		InitSkinProperties();
 		::Network().Init(CallConnectionEstablished, CallReceivePackets, CallConnectionClosed);
 		::Communication().Init();

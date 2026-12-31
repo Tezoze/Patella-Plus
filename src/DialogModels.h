@@ -119,6 +119,12 @@ struct TOptionsLinks {
 void BeginReport(const char *Name, bool CanBot, const TTalkLine *Statement);                      // as OpenReportOffence
 [[nodiscard]] TDialogModelOwner ReportModel(int Step);                                            // of it; nothing while one is unanswered
 
+// ShopDialogModels.cpp's.
+[[nodiscard]] TDialogModelOwner ServerDialogModel(std::uint32_t Id); // of TCommunication::ServerDialogs
+[[nodiscard]] TDialogModelOwner MarketModel();
+[[nodiscard]] TDialogModelOwner StoreModel();
+[[nodiscard]] TDialogModelOwner PremiumModel();
+
 // What the answers have left to be done where nothing is drawn or laid out (Control.cpp's ProcessEvents, first).
 void DoLater();
 

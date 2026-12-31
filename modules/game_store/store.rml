@@ -1,0 +1,10 @@
+<rml>
+<head>
+	<title>Store</title>
+	<link type="text/rcss" href="store.rcss"/>
+</head>
+<body>
+	<!-- One page of the window; main.luau puts into it what stands there. -->
+	<div class="game-store-page"/>
+</body>
+</rml>

@@ -137,6 +137,7 @@ static_assert(check::IsText(ClientVersion), "ClientVersion must be ASCII text th
 static_assert(check::IsText(ClientVersion740), "ClientVersion740 must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(ClientVersion800), "ClientVersion800 must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(ClientVersion860), "ClientVersion860 must be ASCII text that is not empty, with no control character but \n");
+static_assert(check::IsText(ClientVersion1098), "ClientVersion1098 must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(ErrorCaption), "ErrorCaption must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(InternalErrorCaption), "InternalErrorCaption must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(InternalErrorText), "InternalErrorText must be ASCII text that is not empty, with no control character but \n");

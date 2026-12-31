@@ -1,0 +1,19 @@
+<rml>
+<head>
+	<title>Offers</title>
+	<link type="text/rcss" href="market.rcss"/>
+</head>
+<body>
+	<!-- A table of offers; main.luau has two, and gives each its place. -->
+	<div class="game-market-offers">
+		<div class="head">
+			<div class="name">{{first}}</div><div class="amount">Amount</div><div class="price">Piece Price</div><div class="total">Total Price</div><div class="until">{{last}}</div>
+		</div>
+		<div class="rows" scroll-step="14">
+			<div class="row" data-for="row : rows" data-class-selected="row.key == chosen" data-event-mousedown="choose(row.key)">
+				<div class="name">{{row.name}}</div><div class="amount">{{row.amount}}</div><div class="price">{{row.price}}</div><div class="total">{{row.total}}</div><div class="until">{{row.last}}</div>
+			</div>
+		</div>
+	</div>
+</body>
+</rml>

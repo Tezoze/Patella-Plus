@@ -310,7 +310,7 @@ bool HasDataFile(const std::filesystem::path &Folder, bool CaseInsensitive)
 }
 
 // Tibia.dat in Folder, or (Patella-Plus) in one of its client versions' folders (data/740, data/772, data/800,
-// data/860: ClientVersion.h).
+// data/860, data/1098: ClientVersion.h).
 bool HasData(const std::filesystem::path &Folder, bool CaseInsensitive)
 {
 	if (HasDataFile(Folder, CaseInsensitive))

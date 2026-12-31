@@ -4,7 +4,7 @@
 	<link type="text/rcss" href="bag.rcss"/>
 </head>
 <body>
-	<div class="bag" help="bag" scroll-step="10" data-attr-slot="name">
+	<div class="bag" help="bag" scroll-step="10" data-attr-slot="name" data-class-paged="pages > 0">
 		<div class="content">
 			<div class="places">
 				<div class="slot" data-for="slot : slots" data-attr-slot="slot.name">
@@ -13,6 +13,11 @@
 				</div>
 			</div>
 		</div>
+	</div>
+	<div class="bag-pages" data-if="pages > 0">
+		<div class="previous" data-if="page > 1" data-event-click="turn('previous')"/>
+		<div class="text">Page {{page}} of {{pages}}</div>
+		<div class="next" data-if="page < pages" data-event-click="turn('next')"/>
 	</div>
 </body>
 </rml>

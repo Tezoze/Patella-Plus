@@ -1,5 +1,13 @@
 /* The styles of all modules are of one screen: each rule here begins with .bag, or it would be for the other windows, too. */
 .bag { position: relative; width: 100%; height: 100%; overflow: hidden scroll; }
+/* Below it the page is chosen, where there are some. */
+.bag.paged { position: absolute; left: 0; top: 0; right: 0; bottom: 20px; width: auto; height: auto; }
+.bag-pages { position: absolute; left: 0; right: 0; bottom: 0; height: 20px; border-top: 1px #202020; box-sizing: border-box; decorator: skin(background); }
+.bag-pages .text { position: absolute; left: 0; top: 2px; right: 0; text-align: center; color: #e0e0e0; }
+.bag-pages .previous, .bag-pages .next { position: absolute; top: 1px; width: 18px; height: 16px; }
+.bag-pages .previous { left: 3px; decorator: skin(tabs-right); }
+.bag-pages .next { right: 3px; decorator: skin(tabs-left); }
+.bag-pages .previous:active:hover, .bag-pages .next:active:hover { top: 2px; }
 /* The background scrolls with the places. */
 .bag .content { position: relative; min-height: 100%; padding: 4px 0 0 7px; box-sizing: border-box; overflow: hidden; decorator: skin(background); }
 /* Four in a row, 3 pixels apart, however wide the window is. */

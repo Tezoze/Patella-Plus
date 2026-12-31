@@ -425,7 +425,8 @@ std::vector<TSwitch> GeneralSwitches()
 		{"showNewHints", "Show Hints", IsForced(OptionShowNewHints) || !HasEventHelp(VersionNow()), &TPreferences::GetShowNewHints, &TPreferences::SetShowNewHints},
 		// Their names and their bars: 2, or nothing.
 		{"creatureNames", "Show Names of Creatures", IsForced(OptionCreatureInfo), [](const TPreferences &Its) { return Its.GetCreatureInfo() != 0; }, [](TPreferences &Its, bool Is) { Its.SetCreatureInfo(Is ? 2 : 0); }},
-		{"textualEffects", "Show Textual Effects", IsForced(OptionTextualEffects), &TPreferences::GetTextualEffects, &TPreferences::SetTextualEffects}};
+		{"textualEffects", "Show Textual Effects", IsForced(OptionTextualEffects), &TPreferences::GetTextualEffects, &TPreferences::SetTextualEffects},
+		{"cooldownBar", "Show Cooldown Bar", IsForced(OptionCooldownBar) || !HasCooldowns(VersionNow()), &TPreferences::GetCooldownBar, &TPreferences::SetCooldownBar}};
 }
 
 // In the game the console has it (Chats.h).
@@ -454,6 +455,7 @@ std::vector<TSwitch> InterfaceSwitches()
 		{"creatureBars", "Health Bars of Creatures", IsForced(OptionCreatureInfo), &HasBars, [](TPreferences &Its, bool Is) { Its.SetCreatureInfo(InfoOf(HasNames(Its), Is)); }, true, "Above each creature on the map", true},
 		{"manaBar", "Your Mana Bar", IsForced(OptionManaBar), &TPreferences::GetManaBar, &TPreferences::SetManaBar, true, "Below your own health bar on the map", Fresh().ManaBar},
 		{"textualEffects", "Show Textual Effects", IsForced(OptionTextualEffects), &TPreferences::GetTextualEffects, &TPreferences::SetTextualEffects, true, "Damage, healing and experience as numbers on the map", Fresh().TextualEffects},
+		{"cooldownBar", "Show Cooldown Bar", IsForced(OptionCooldownBar) || !HasCooldowns(VersionNow()), &TPreferences::GetCooldownBar, &TPreferences::SetCooldownBar, true, "Above the console: the spells that you can't use yet", Fresh().CooldownBar},
 		{"highlightMouse", "Highlight What Is Under the Mouse", IsForced(OptionHighlightMouse), &TPreferences::GetHighlightMouse, &TPreferences::SetHighlightMouse, true, "A frame round the creature or the field that a click means", Fresh().HighlightMouse},
 		{"healthCircle", "Health Circle", IsForced(OptionHealthCircle), &TPreferences::GetHealthCircle, &TPreferences::SetHealthCircle, true, "Your health as an arc at the left of your character", Fresh().HealthCircle},
 		{"manaCircle", "Mana Circle", IsForced(OptionManaCircle), &TPreferences::GetManaCircle, &TPreferences::SetManaCircle, true, "Your mana as an arc at the right of your character", Fresh().ManaCircle},

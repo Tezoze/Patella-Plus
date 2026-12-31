@@ -50,7 +50,10 @@ struct TEffect {
 	int Status;
 	int Type; // the colour of a text
 	union {
-		int Phase;                 // graphical effect
+		struct {
+			int Phase;     // graphical effect
+			int StartTime; // Patella-Plus: in milliseconds, for 10.98's times
+		};
 		struct {                   // animated text
 			TFixedString<12> Text; // at most 9 characters
 			int TextPhase;
@@ -251,6 +254,7 @@ public:
 	[[nodiscard]] int GetMissileEffectX(TEffectId EffectNumber) const;
 	[[nodiscard]] int GetMissileEffectY(TEffectId EffectNumber) const;
 	void AddGraphicalEffect(int rx, int ry, int rz, int Type);
+	void AddNumberEffect(int rx, int ry, int rz, int Color, uint32 Number); // Patella-Plus: 10.98's
 	void AddTextualEffect(int rx, int ry, int rz, int Color, const char *Text);
 	void AddMissileEffect(int sx, int sy, int sz, int dx, int dy, int dz, int Type);
 	void ProcessEffects();

@@ -252,7 +252,9 @@ public:
 			const std::string Description = TextOf(Its, "description");
 			if (std::string Problem = LengthProblem(Description, MostDescription); !Problem.empty()) return Problem;
 			const int Icon = NumberOf(Its, "icon", 0);
-			Creatures().EditBuddy(Id, Icon >= 0 && Icon <= MostIcon ? Icon : 0, Description.c_str(), FlagOf(Its, "notifies"));
+			const int Kept = Icon >= 0 && Icon <= MostIcon ? Icon : 0;
+			Creatures().EditBuddy(Id, Kept, Description.c_str(), FlagOf(Its, "notifies"));
+			if (HasPackets1098(Preferences().GetClientVersion())) Communication().SendEditBuddy(static_cast<uint32>(Id), Description.c_str(), Kept, FlagOf(Its, "notifies"));
 		}
 		Close();
 		return {};

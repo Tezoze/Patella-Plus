@@ -45,7 +45,8 @@ std::string LineOf(const TJson &Table, const std::string &Name, std::size_t Most
 
 constexpr int OutfitColors = 133;
 const char *TextChooseOutfit = "Choose an outfit and determine the colours of the various\nparts of your character's body";
-const char *TextSelectOutfit = "Select an outfit and determine the colours of the\nvarious parts of your character's body.\nTo activate an addon, tick the corresponding box.\nAddons are outfit accessories that can be earned in\nthe game by premium players."; // 8.00's
+const char *TextSelectOutfit1098 = "Select an outfit by clicking on the arrows below the\ncharacter box. Individualise the single parts by\nusing the colour palette. If you are premium and\nhave earned an outfit addon, you can activate it by\nchecking the corresponding box. Mounts earned in\nthe game can be selected from the right-hand box."; // 10.98's
+const char *TextSelectOutfit = "Select an outfit and determine the colours of the\nvarious parts of your character's body.\nTo activate an addon, tick the corresponding box.\nAddons are outfit accessories that can be earned in\nthe game by premium players.";                                                                                       // 8.00's
 
 // The addons that there are for it, by its pattern (Tibia.exe 8.00 FUN_004ee9f0).
 int AddonsOf(int Type)
@@ -92,11 +93,18 @@ public:
 		if (IsList) {
 			TList All;
 			// size: how many of its 64 pixels it needs.
-			for (const TOne &One : List) All.push_back({TTable{{"type", Number(One.Type)}, {"name", Text(One.Name)}, {"addons", Number(One.Addons)}, {"size", Number(One.Type == 0 ? 0 : ObjectTypes().GetOutfitExactSize(One.Type))}}});
+			for (const TOne &One : List) All.push_back({TTable{{"type", Number(One.Type)}, {"name", Text(One.Name)}, {"addons", Number(One.Addons)}, {"size", Number(One.Type == 0 ? 0 : ObjectTypes().GetOutfitExactSize(ObjectTypes().GetStandingOutfit(One.Type)))}}});
 			Its.insert_or_assign("list", TJson{std::move(All)});
 		} else {
 			Its.insert_or_assign("first", Number(First));
 			Its.insert_or_assign("last", Number(Last));
+		}
+		if (HasMounts(Preferences().GetClientVersion())) {
+			Its.insert_or_assign("text", Text(TextSelectOutfit1098));
+			TList All;
+			for (const TMountEntry &One : Mounts) All.push_back({TTable{{"type", Number(One.Type)}, {"name", Text(One.Name)}, {"size", Number(ObjectTypes().IsOutfit(One.Type) ? ObjectTypes().GetOutfitExactSize(ObjectTypes().GetStandingOutfit(One.Type)) : 0)}}});
+			Its.insert_or_assign("mounts", TJson{std::move(All)});
+			Its.insert_or_assign("mount", Number(Communication().CurrentMount));
 		}
 		return {std::move(Its)};
 	}
@@ -132,13 +140,21 @@ private:
 		const TList &Chosen = ListOf(Its, Name);
 		for (std::size_t Part = 0; Part < (std::min)(Chosen.size(), New.size()); ++Part)
 			if (const auto *const Color = std::get_if<double>(&Chosen[Part].Value); Color != nullptr && *Color >= 0 && *Color < OutfitColors) New[Part] = static_cast<int>(*Color);
-		Communication().SendOutfit(Type, New.data(), NumberOf(Its, "addons", 0) & May);
+		Communication().SendOutfit(Type, New.data(), NumberOf(Its, "addons", 0) & May, MountOf(Its));
+	}
+
+	// The server hears of no mount that it has not offered.
+	int MountOf(const TJson &Its) const
+	{
+		const int Mount = NumberOf(Its, "mount", 0);
+		return std::ranges::any_of(Mounts, [Mount](const TMountEntry &One) { return One.Type == Mount; }) ? Mount : 0;
 	}
 
 	bool IsList;
 	int Outfit, First = 0, Last = 0, Addons = 0;
 	std::array<int, 4> Colors;
 	std::vector<TOne> List;
+	std::vector<TMountEntry> Mounts = Communication().Mounts; // Patella-Plus: 10.98's
 };
 
 // ---- The quest log ----

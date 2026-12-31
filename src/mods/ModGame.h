@@ -21,20 +21,20 @@ namespace patella::mods {
 inline constexpr const char *SkillWords = "fist club sword axe distance shielding fishing";
 inline constexpr const char *SlotWords = "head neck back body right left legs feet finger ammo";
 inline constexpr const char *ConditionWords = "poisoned burning electrified drunk manaShield paralysed hasted fighting drowning freezing dazzled cursed "
-											  "strengthened protectionZoneBlock protectionZone";
+											  "strengthened protectionZoneBlock protectionZone bleeding";
 inline constexpr const char *TalkWords = "say whisper yell private channel npc monster gamemaster";
 inline constexpr const char *SayWords = "say whisper yell private channel npc"; // the talk that a player can send
 inline constexpr const char *TextWords = "admin event eventStatus status info statusOnly red blue";
 inline constexpr const char *DirectionWords = "north east south west";
-inline constexpr const char *FeatureWords = "soul stamina itemHotkeys quests npcTrade addons experienceBar reportOffence";
+inline constexpr const char *FeatureWords = "soul stamina itemHotkeys quests npcTrade addons experienceBar reportOffence details cooldowns store";
 // Of the client's own modules: the client's commands, the windows that a key or button opens and closes, and the player's
 // options that they show and set.
 inline constexpr const char *CommandWords = "logout askLogout characterList options quests fullscreen bugReport help helpMode tutorChannel report ruleViolation reportOffence "
-											"channels ignoreList hotkeyOptions";
+											"channels ignoreList hotkeyOptions store storeInbox premium";
 inline constexpr const char *StartWords = "enterGame account options info exit"; // the buttons of the start screen
 inline constexpr const char *ToggleWords = "skills battle vip";
 inline constexpr const char *OptionWords = "experienceBar levelBar magicLevelBar staminaBar fistBar clubBar swordBar axeBar distanceBar shieldingBar fishingBar floatingWindows wasdWalking actionBar leftSidePanel rightSidePanel classicClient actionBarLocked actionBarKeys "
-										   "actionBar2 actionBar3 actionBar4 actionBar5 actionBar6 actionBar7 actionBar8 actionBar9";
+										   "actionBar2 actionBar3 actionBar4 actionBar5 actionBar6 actionBar7 actionBar8 actionBar9 cooldownBar offlineTrainingBar";
 
 inline constexpr const char *MenuWords = "creature player item vip"; // the client's menus that take entries of mods
 inline constexpr const char *VolumeWords = "say whisper yell";
@@ -88,6 +88,7 @@ struct TItem {
 
 struct TSkill {
 	int Level = 0, Percent = 0;
+	int Base = 0; // without spells and equipment; before 10.98 the level
 	bool operator==(const TSkill &) const = default;
 };
 
@@ -185,9 +186,10 @@ struct TContainerView {
 	std::string Name;
 	int Capacity = 0;
 	std::vector<TItem> Items;
-	int Icon = 0;       // the number of the container's own item
-	bool HasUp = false; // it lies in another one
-	int Opening = 0;    // another one each time the server opens it, also with the same number
+	int Icon = 0;            // the number of the container's own item
+	bool HasUp = false;      // it lies in another one
+	int Opening = 0;         // another one each time the server opens it, also with the same number
+	int Page = 0, Pages = 0; // from 1 on, where it shows its items in pages; else 0
 };
 
 // What a menu was opened for, or what the player has picked: each where there is one.
@@ -218,6 +220,26 @@ struct TFightModes {
 	bool operator==(const TFightModes &) const = default;
 };
 
+// What 10.98 tells of the player besides.
+struct TDetailsView {
+	int Speed = 0, BaseSpeed = 0;
+	int Food = 0;            // seconds
+	int OfflineTraining = 0; // minutes
+	int ExperienceRate = 0;  // percent
+	int BaseMagicLevel = 0;
+	int CriticalChance = 0, CriticalDamage = 0, LifeLeechChance = 0, LifeLeech = 0, ManaLeechChance = 0, ManaLeech = 0; // percent
+	int DayKills = 0, DayKillsLeft = 0, WeekKills = 0, WeekKillsLeft = 0, MonthKills = 0, MonthKillsLeft = 0, SkullDays = 0;
+	bool operator==(const TDetailsView &) const = default;
+};
+
+struct TCooldownView {
+	bool IsGroup = false;              // of spells
+	int Number = 0;                    // the group's, 1 to 4, or the spell's
+	std::int64_t Length = 0, Left = 0; // milliseconds
+	std::int64_t End = 0;
+	bool operator==(const TCooldownView &Its) const { return IsGroup == Its.IsGroup && Number == Its.Number && End == Its.End; }
+};
+
 struct TPlayerView {
 	std::uint32_t Id = 0;
 	std::string Name;
@@ -236,6 +258,8 @@ struct TPlayerView {
 	std::array<std::optional<TItem>, WordCount(SlotWords)> Equipment{};
 	std::vector<TStateView> States; // in this version's order
 	TFightModes FightModes;
+	TDetailsView Details;
+	std::vector<TCooldownView> Cooldowns; // the groups first, then the spells in the order of their use
 };
 
 // A line of chat, for chat.onTalk.
@@ -286,6 +310,7 @@ inline constexpr TDialogKind DialogKinds[] = {
 	{"login", "client_login"},
 	{"logout", "client_dialogs"},
 	{"mark", "client_texts"},
+	{"market", "game_market"},
 	{"menu", "client_menus"},
 	{"message", "client_dialogs"},
 	{"mod-settings", "client_options"},
@@ -300,6 +325,7 @@ inline constexpr TDialogKind DialogKinds[] = {
 	{"options-network", "client_options"},
 	{"outfit", "game_outfit"},
 	{"quest", "game_questlog"},
+	{"premium", "game_store"},
 	{"question", "client_dialogs"},
 	{"quests", "game_questlog"},
 	{"reconnect", "client_dialogs"},
@@ -309,6 +335,8 @@ inline constexpr TDialogKind DialogKinds[] = {
 	{"report-4", "game_reports"},
 	{"request", "client_texts"},
 	{"rule-violation", "game_reports"},
+	{"server-dialog", "client_dialogs"},
+	{"store", "game_store"},
 	{"text", "client_texts"},
 	{"tutorial-hint", "client_dialogs"},
 	{"wait", "client_dialogs"},

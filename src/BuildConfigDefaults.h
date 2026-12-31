@@ -174,6 +174,8 @@ inline constexpr std::optional<bool> OptionMagLevelBar = optional;              
 inline constexpr std::optional<std::array<bool, 7>> OptionSkillBars = optional; // (all true)
 inline constexpr std::optional<bool> OptionStaminaBar = optional;               // (true) Patella-Plus: 8.00's stamina bar
 inline constexpr std::optional<bool> OptionExperienceBar = optional;            // (true) Patella-Plus: 8.60's experience bar
+inline constexpr std::optional<bool> OptionCooldownBar = optional;              // (true) Patella-Plus: 10.98's bar of cooldowns above the console
+inline constexpr std::optional<bool> OptionOfflineTrainingBar = optional;       // (true) Patella-Plus: 10.98's bar of offline training
 inline constexpr std::optional<bool> OptionLevelsInConsole = optional;          // (true; false with 8.00) Patella-Plus: 8.00's speaker levels
 inline constexpr std::optional<int> OptionAmbientLight = optional;              // (32) Patella-Plus: 8.00's ambient light, 0-128
 // The VIP list's menu: "Hide offline VIPs".
@@ -190,8 +192,8 @@ inline constexpr std::optional<bool> OptionSellEquipped = optional;     // (fals
 // very fast creature's legs flicker. With a value, a creature whose frames would change sooner changes them every
 // WalkFrameTime instead; a slower one looks as before. 60 calms the fastest walkers down a little.
 inline constexpr std::optional<int> OptionWalkFrameTime = optional; // (0)
-// The login dialog's client version (Patella-Plus): 740, 772, 800 or 860, the protocol spoken and the data files read
-// (data/740, data/772, data/800, data/860). Forced, the dialog has no version button.
+// The login dialog's client version (Patella-Plus): 740, 772, 800, 860 or 1098, the protocol spoken and the data files read
+// (data/740, data/772, data/800, data/860, data/1098). Forced, the dialog has no version button.
 inline constexpr std::optional<int> OptionClientVersion = optional; // (772)
 // Mods (Patella-Plus): small programs in the folder mods beside Patella.ini, which the player switches on one by one on the
 // Mods page. Forced false, the client has no mods and no such page. true is the same as optional: the player can always

@@ -620,9 +620,10 @@ TDialogModelOwner LogoutModel(const char *Caption, const char *Text, TComponent 
 TDialogModelOwner InfoModel(void (*OpenURL)(const char *URL))
 {
 	const int Version = Preferences().GetClientVersion();
-	TTable Its = Titled("Info", Version == CLIENT_VERSION_860 ? buildtexts::ClientVersion860 : Version == CLIENT_VERSION_800 ? buildtexts::ClientVersion800
-			: Version == CLIENT_VERSION_740                                                                                  ? buildtexts::ClientVersion740
-																															 : buildtexts::ClientVersion);
+	TTable Its = Titled("Info", Version == CLIENT_VERSION_1098 ? buildtexts::ClientVersion1098 : Version == CLIENT_VERSION_860 ? buildtexts::ClientVersion860
+			: Version == CLIENT_VERSION_800                                                                                    ? buildtexts::ClientVersion800
+			: Version == CLIENT_VERSION_740                                                                                    ? buildtexts::ClientVersion740
+																															   : buildtexts::ClientVersion);
 	Its.insert_or_assign("website", Text("Official Website"));
 	Its.insert_or_assign("button", Text(buildconfig::WebsiteCaption));
 	return Plain("info", std::move(Its), {{"ok", Close}, {"website", [OpenURL] { OpenURL(buildconfig::LinkWebsite); }}}, "ok");

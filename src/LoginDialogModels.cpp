@@ -72,7 +72,7 @@ std::string ApplyServer(const std::string &Text)
 	return {};
 }
 
-// Its data files (data/772, data/800) are read where it is not the current one. With a message where its folder has no Tibia.dat; the
+// Its data files (data/772, data/1098) are read where it is not the current one. With a message where its folder has no Tibia.dat; the
 // current version stays then.
 void SwitchClientVersion(int Version)
 {
@@ -92,6 +92,7 @@ void SwitchClientVersion(int Version)
 	} catch (...) {
 		throw TProgramError{PROGRAM_ERROR::OBJECTS_FILE};
 	}
+	SkinData().Init(Version);
 	Graphics().ReloadFiles();
 	Preferences().SavePreferences(Talk());
 }

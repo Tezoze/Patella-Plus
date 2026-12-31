@@ -181,6 +181,36 @@ constexpr TViewField<TItem> ItemFields[] = {
 constexpr TViewField<TSkill> SkillFields[] = {
 	{"level", TType::Integer, false, nullptr, "The skill's level.", PushMember<&TSkill::Level>},
 	{"percent", TType::Integer, false, nullptr, "How much of the way to the next level is done, 0 to 100.", PushMember<&TSkill::Percent>},
+	{"base", TType::Integer, false, nullptr, "The level without spells and equipment, where the server tells it; else the level.", PushMember<&TSkill::Base>},
+};
+
+constexpr TViewField<TDetailsView> DetailsFields[] = {
+	{"speed", TType::Integer, false, nullptr, "How fast you walk.", PushMember<&TDetailsView::Speed>},
+	{"baseSpeed", TType::Integer, false, nullptr, "The same without spells and equipment.", PushMember<&TDetailsView::BaseSpeed>},
+	{"food", TType::Integer, false, nullptr, "For so many seconds you regenerate.", PushMember<&TDetailsView::Food>},
+	{"offlineTraining", TType::Integer, false, nullptr, "The minutes of offline training that you have left.", PushMember<&TDetailsView::OfflineTraining>},
+	{"experienceRate", TType::Integer, false, nullptr, "How much of the usual experience you gain, in percent.", PushMember<&TDetailsView::ExperienceRate>},
+	{"baseMagicLevel", TType::Integer, false, nullptr, "Your magic level without spells and equipment.", PushMember<&TDetailsView::BaseMagicLevel>},
+	{"criticalChance", TType::Integer, false, nullptr, "The chance of a critical hit, in percent.", PushMember<&TDetailsView::CriticalChance>},
+	{"criticalDamage", TType::Integer, false, nullptr, "How much more damage it causes, in percent.", PushMember<&TDetailsView::CriticalDamage>},
+	{"lifeLeechChance", TType::Integer, false, nullptr, "The chance to gain hit points by a hit, in percent.", PushMember<&TDetailsView::LifeLeechChance>},
+	{"lifeLeech", TType::Integer, false, nullptr, "How much of the damage you gain then, in percent.", PushMember<&TDetailsView::LifeLeech>},
+	{"manaLeechChance", TType::Integer, false, nullptr, "The chance to gain mana by a hit, in percent.", PushMember<&TDetailsView::ManaLeechChance>},
+	{"manaLeech", TType::Integer, false, nullptr, "How much of the damage you gain then, in percent.", PushMember<&TDetailsView::ManaLeech>},
+	{"dayKills", TType::Integer, false, nullptr, "How near your unjustified kills of 24 hours are to the next skull, in percent.", PushMember<&TDetailsView::DayKills>},
+	{"dayKillsLeft", TType::Integer, false, nullptr, "How many are left until then.", PushMember<&TDetailsView::DayKillsLeft>},
+	{"weekKills", TType::Integer, false, nullptr, "How near your unjustified kills of 7 days are to the next skull, in percent.", PushMember<&TDetailsView::WeekKills>},
+	{"weekKillsLeft", TType::Integer, false, nullptr, "How many are left until then.", PushMember<&TDetailsView::WeekKillsLeft>},
+	{"monthKills", TType::Integer, false, nullptr, "How near your unjustified kills of 30 days are to the next skull, in percent.", PushMember<&TDetailsView::MonthKills>},
+	{"monthKillsLeft", TType::Integer, false, nullptr, "How many are left until then.", PushMember<&TDetailsView::MonthKillsLeft>},
+	{"skullDays", TType::Integer, false, nullptr, "For so many days you still have your red or black skull.", PushMember<&TDetailsView::SkullDays>},
+};
+
+constexpr TViewField<TCooldownView> CooldownFields[] = {
+	{"isGroup", TType::Boolean, false, nullptr, "Whether it is of a group of spells.", PushMember<&TCooldownView::IsGroup>},
+	{"number", TType::Integer, false, nullptr, "The group's number, 1 attack, 2 healing, 3 support, 4 special; or the spell's.", PushMember<&TCooldownView::Number>},
+	{"length", TType::Number, false, nullptr, "All of its milliseconds.", PushMember<&TCooldownView::Length>},
+	{"left", TType::Number, false, nullptr, "Those that were left when you asked.", PushMember<&TCooldownView::Left>},
 };
 
 constexpr TViewField<TStateView> StateFields[] = {
@@ -217,6 +247,8 @@ constexpr TViewField<TContainerView> ContainerFields[] = {
 	{"icon", TType::Integer, false, nullptr, "The number of the container's own item.", PushMember<&TContainerView::Icon>},
 	{"hasUp", TType::Boolean, false, nullptr, "Whether it lies in another container, which can be opened in its place.", PushMember<&TContainerView::HasUp>},
 	{"opening", TType::Integer, false, nullptr, "Another one each time the container is opened, also in the same window.", PushMember<&TContainerView::Opening>},
+	{"page", TType::Integer, false, nullptr, "The number of the page that items has, from 1 on; 0 where it has no pages.", PushMember<&TContainerView::Page>},
+	{"pages", TType::Integer, false, nullptr, "How many pages it has; 0 where it has none.", PushMember<&TContainerView::Pages>},
 };
 
 constexpr TViewField<TVipView> VipFields[] = {
@@ -1234,7 +1266,8 @@ int ClientIsOpen(TCallContext &Call)
 std::string CommandProblem(const TCallContext &Call)
 {
 	const std::string_view Command = Call.Text(1);
-	if ((Command == "quests" || Command == "reportOffence") && !Call.Context.Game.Has(Command)) return NotInVersion;
+	if ((Command == "quests" || Command == "reportOffence" || Command == "store") && !Call.Context.Game.Has(Command)) return NotInVersion;
+	if ((Command == "storeInbox" || Command == "premium") && !Call.Context.Game.Has("store")) return NotInVersion;
 	Call.Context.Refresh();
 	return Call.Context.TakePress();
 }
@@ -1458,6 +1491,8 @@ std::vector<TApiEntry> MakeTable()
 		MakeFunction("player", "equipment", {{"slot", Text, false, SlotWords}}, Item, "The item you wear in this slot, or nil.", PlayerEquipment, MayBeNil),
 		ForModulesInGame(MakeFunction("player", "states", {}, States, "What the client shows beside the equipment, in this version's order: your conditions, your skull and the guild war. In a new table.", PlayerValue<&TPlayerView::States>)),
 		ForModulesInGame(MakeFunction("player", "fightModes", {}, FightModes, "How you fight.", PlayerValue<&TPlayerView::FightModes>)),
+		ForModulesInGame(MakeFunction("player", "details", {}, Details, "What 10.98 tells of you besides. Only zeros unless game.has(\"details\").", PlayerValue<&TPlayerView::Details>)),
+		ForModulesInGame(MakeFunction("player", "cooldowns", {}, Cooldowns, "The groups of spells and the spells that you can't use yet, in a new table. Empty unless game.has(\"cooldowns\").", PlayerValue<&TPlayerView::Cooldowns>)),
 		ForModulesInGame(MakeValue("player", "experiencePerHour", Integer, "The experience points that you gain in an hour, or 0 while that isn't known.", PlayerPerHour)),
 		ForModulesInGame(MakeFunction("player", "resetExperiencePerHour", {}, Nothing, "Begins to count experiencePerHour anew. Only in answer to a press, which it doesn't use up.",
 			PlayerResetPerHour, false, PressProblem)),
@@ -1477,6 +1512,8 @@ std::vector<TApiEntry> MakeTable()
 		MakeEvent("player", "onEquipment", {{"slot", Text, false, SlotWords}, {"now", Item, Optional}, {"before", Item, Optional}}, "Calls handler when the item in a slot changes."),
 		ForModulesInGame(MakeEvent("player", "onStates", {}, "Calls handler once for all that has changed in player.states.")),
 		ForModulesInGame(MakeEvent("player", "onFightModes", {}, "Calls handler when player.fightModes has changed, whoever changed it.")),
+		ForModulesInGame(MakeEvent("player", "onDetails", {}, "Calls handler once for all that has changed in player.details.")),
+		ForModulesInGame(MakeEvent("player", "onCooldowns", {}, "Calls handler when a cooldown of player.cooldowns begins or ends.")),
 
 		MakeFunction("creatures", "all", {}, Creatures, "The creatures the Battle window can list, in a new table.", CreaturesAll),
 		MakeFunction("creatures", "opponents", {}, Creatures, "The creatures of the Battle window in its order, in a new table.", CreaturesOpponents),
@@ -1645,8 +1682,8 @@ std::vector<TApiEntry> MakeTable()
 		ForModules(MakeFunction("client", "remember", {{"name", Text}, {"place", Place}}, Nothing,
 			"Keeps the place of a window for the next time; fields that are missing stay. The client keeps only the height of its own.", ClientRemember)),
 		ForModules(MakeFunction("client", "setRoom", {{"pixels", Integer}}, Nothing, "The free height for one more window, its frame included. ui.window of mods asks for it.", ClientSetRoom, false, RoomProblem)),
-		ForModules(MakeFunction("client", "press", {{"name", Text}, {"button", Text, false, "up small large"}}, Nothing,
-			"Presses \"up\" of a bag, which uses up a press, or \"small\" or \"large\" of the inventory. While the modules start it does nothing.", ClientPress)),
+		ForModules(MakeFunction("client", "press", {{"name", Text}, {"button", Text, false, "up previous next small large"}}, Nothing,
+			"Presses \"up\", or \"previous\" or \"next\" for its pages, of a bag, which uses up a press, or \"small\" or \"large\" of the inventory. While the modules start it does nothing.", ClientPress)),
 
 		ForModules(MakeFunction("dialogs", "claim", {{"kind", Text}, {"handler", DialogHandler}}, Nothing,
 			"Your module shows this kind of dialog. Calls handler when one opens and when its values change; with nil when it is gone.", DialogsClaim)),
@@ -1941,6 +1978,8 @@ std::string TypeText(TType Type, const char *Words)
 	case TType::Skill: return "Skill";
 	case TType::States: return "{ State }";
 	case TType::FightModes: return "FightModes";
+	case TType::Details: return "Details";
+	case TType::Cooldowns: return "{ Cooldown }";
 	case TType::Message: return "Message";
 	case TType::Target: return "Target";
 	case TType::ModButtons: return "{ ModButton }";
@@ -2058,9 +2097,11 @@ std::vector<TViewText> ViewTexts()
 	return {
 		DescribeView("Position", "A copy that never changes. == compares x, y and z; as a key of a table use a text or number made of them. One from storage is a plain table: compare its x, y and z.", PositionFields),
 		DescribeView("Item", "A copy that never changes. == compares id and count.", ItemFields),
-		DescribeView("Skill", "A copy that never changes. == compares level and percent.", SkillFields),
+		DescribeView("Skill", "A copy that never changes. == compares level, percent and base.", SkillFields),
 		DescribeView("State", "A picture beside the equipment: a copy that never changes.", StateFields),
 		DescribeView("FightModes", "How you fight, as it was when you asked: a copy that never changes.", FightModesFields),
+		DescribeView("Details", "What 10.98 tells of you, as it was when you asked: a copy that never changes.", DetailsFields),
+		DescribeView("Cooldown", "How long you can't use a spell, or the spells of a group: a copy that never changes.", CooldownFields),
 		DescribeView("Creature", "The creature as it was when you asked: a copy that never changes. == tells whether it is the same creature, whatever else has changed; as a key of a table use its id.", CreatureFields),
 		DescribeView("Container", "The container as it was when you asked: a copy that never changes. == compares the numbers alone.", ContainerFields),
 		DescribeView("Vip", "A character of the VIP list as it was when you asked: a copy that never changes. == compares the ids alone.", VipFields),
@@ -2223,9 +2264,11 @@ void RegisterApi(TMachine &Machine, TModContext *const *Running)
 	lua_State *L = Machine.State();
 	MakeView<PositionFields, 3>(L, "Position");
 	MakeView<ItemFields, 2>(L, "Item");
-	MakeView<SkillFields, 2>(L, "Skill");
+	MakeView<SkillFields, 3>(L, "Skill");
 	MakeView<StateFields, 2>(L, "State");
 	MakeView<FightModesFields, 3>(L, "FightModes");
+	MakeView<DetailsFields, 19>(L, "Details");
+	MakeView<CooldownFields, 4>(L, "Cooldown");
 	MakeView<CreatureFields, 1>(L, "Creature");
 	MakeView<ContainerFields, 1>(L, "Container");
 	MakeView<VipFields, 1>(L, "Vip");
@@ -2258,6 +2301,8 @@ void PushView(lua_State *L, const TItem &View) { PushFields(L, View, ItemFields,
 void PushView(lua_State *L, const TSkill &View) { PushFields(L, View, SkillFields, "Skill"); }
 void PushView(lua_State *L, const TStateView &View) { PushFields(L, View, StateFields, "State"); }
 void PushView(lua_State *L, const TFightModes &View) { PushFields(L, View, FightModesFields, "FightModes"); }
+void PushView(lua_State *L, const TDetailsView &View) { PushFields(L, View, DetailsFields, "Details"); }
+void PushView(lua_State *L, const TCooldownView &View) { PushFields(L, View, CooldownFields, "Cooldown"); }
 void PushView(lua_State *L, const TCreatureView &View) { PushFields(L, View, CreatureFields, "Creature"); }
 void PushView(lua_State *L, const TContainerView &View) { PushFields(L, View, ContainerFields, "Container"); }
 void PushView(lua_State *L, const TVipView &View) { PushFields(L, View, VipFields, "Vip"); }

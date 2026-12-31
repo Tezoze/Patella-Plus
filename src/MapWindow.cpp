@@ -11,6 +11,7 @@
 // last as shaded rectangles or as darkness tiles of picture 7.
 
 #include "MapWindow.h"
+#include "sysinc.h"
 #include "Communication.h"
 #include "Creatures.h"
 #include "DialogElements.h"
@@ -611,7 +612,8 @@ void TMapWindow::Draw(int Surface, int x, int y)
 				}
 			}
 			const TRGBColor Color = Visible ? Creature->GetHealthColor() : TRGBColor(192, 192, 192);
-			int Brightness = Light[cx][cy].R;
+			const bool IsOnMap = In(cx, 0, MAPSIZE_X - 1) && In(cy, 0, MAPSIZE_Y - 1); // Patella-Plus
+			int Brightness = IsOnMap ? Light[cx][cy].R : 0;
 			if (Creature->CreatureID == PlayerState().GetID()) {
 				int Strength = Creature->LightStrength;
 				Limit(Strength, 2, 5);
@@ -629,7 +631,11 @@ void TMapWindow::Draw(int Surface, int x, int y)
 				ny = Height * ny / 352;
 			}
 			int BarY = ny - 4;
-			if (CreatureInfo >= 2) {
+			const bool Marks1098 = patella::HasMounts(Preferences().GetClientVersion()); // Patella-Plus
+			const bool IsNpc = Marks1098 && Creature->CreatureType == CREATURE_TYPE_NPC; // which has no health to show
+			if (IsNpc && CreatureInfo < 2) {
+				// nothing: no name is asked for
+			} else if (CreatureInfo >= 2) {
 				int BarX = nx - 14;
 				const int TextWidth = Graphics().GetTextWidth(FONT_BORDERED, Creature->Name);
 				Limit(BarX, 1, Width - 28);
@@ -638,7 +644,7 @@ void TMapWindow::Draw(int Surface, int x, int y)
 				int TextX = BarX - TextWidth / 2 + 14;
 				const int TextY = BarY - Graphics().GetFontHeight(FONT_BORDERED);
 				Limit(TextX, 1, Width - TextWidth - 1);
-				if (CreatureInfo == 2) { // Patella-Plus: 3 is the name alone
+				if (CreatureInfo == 2 && !IsNpc) { // Patella-Plus: 3 is the name alone
 					GraphicsEngine().GetSurface()->FillRectangle(Surface, TRect(BarX + x, BarY + y, 27, 4),
 						TRGBColor(0, 0, 0));
 					GraphicsEngine().GetSurface()->FillRectangle(Surface,
@@ -698,9 +704,15 @@ void TMapWindow::Draw(int Surface, int x, int y)
 							ShieldBlink = Interaction().GetBlinkState();
 						break;
 					}
+					if (Marks1098 && Creature->PARTYFlag == PARTY_OTHER) {
+						Icon1 = SKIN_MAP_SHIELD_9;
+						break;
+					}
 					TERROR1B("unknown creature party flag", Creature->PARTYFlag, "[bug0001106]");
 				}
 			}
+			if (Marks1098 && Icon1 == SKIN_NONE && (Creature->CreatureType == CREATURE_TYPE_OWN_SUMMON || Creature->CreatureType == CREATURE_TYPE_OTHER_SUMMON))
+				Icon1 = Creature->CreatureType == CREATURE_TYPE_OWN_SUMMON ? SKIN_MAP_SUMMON_OWN : SKIN_MAP_SUMMON_OTHER;
 			if (Creature->PKFlag > PK_NONE) {
 				int Skull;
 				switch (Creature->PKFlag) {
@@ -721,6 +733,10 @@ void TMapWindow::Draw(int Surface, int x, int y)
 						Skull = SKIN_MAP_SKULL_5;
 						break;
 					}
+					if (Marks1098 && Creature->PKFlag == PK_ORANGE) {
+						Skull = SKIN_MAP_SKULL_6;
+						break;
+					}
 					TERROR1("unknown creature PK flag", Creature->PKFlag);
 				}
 				Icon2 = Skull;
@@ -732,9 +748,32 @@ void TMapWindow::Draw(int Surface, int x, int y)
 					Blink = Interaction().GetBlinkState();
 			}
 			if (Marks860 && Creature->WarEmblem != 0) {
-				if (!In(Creature->WarEmblem, 1, 3))
+				if (!In(Creature->WarEmblem, 1, Marks1098 ? 5 : 3))
 					TERROR1("unknown creature guild war flag", Creature->WarEmblem);
-				Emblem = SKIN_MAP_WAR_EMBLEM_1 + Creature->WarEmblem - 1;
+				Emblem = Creature->WarEmblem > 3 ? SKIN_MAP_WAR_EMBLEM_4 + Creature->WarEmblem - 4 : SKIN_MAP_WAR_EMBLEM_1 + Creature->WarEmblem - 1;
+			}
+			if (Marks1098) {
+				// Patella-Plus: 10.98's speech bubble of an NPC, and the icon of one whom five or more help, below the others (Tibia.exe
+				// 10.98 FUN_00585720).
+				int Bubble = SKIN_NONE;
+				switch (Creature->SpeechBubble) {
+				case 1: Bubble = SKIN_MAP_BUBBLE_1; break;
+				case 2: Bubble = SKIN_MAP_BUBBLE_2; break;
+				case 3: Bubble = SKIN_MAP_BUBBLE_3; break;
+				case 4: Bubble = GetMilliseconds() / 1000 % 2 == 0 ? SKIN_MAP_BUBBLE_2 : SKIN_MAP_BUBBLE_3; break;
+				case 5: Bubble = SKIN_MAP_BUBBLE_5; break;
+				default: break;
+				}
+				const auto Put = [&](int Icon, int IconX, int IconY) {
+					const TSkin &Its = Skins()[Icon];
+					Limit(IconX, 1, Width - Its.width - 1);
+					Limit(IconY, 1, Height - Its.height - 1);
+					DrawSkin(Surface, IconX + x, IconY + y, Its.width, Its.height, Icon, 0, 0);
+				};
+				if (Bubble != SKIN_NONE)
+					Put(Bubble, nx - Skins()[Bubble].width + 20, ny + 1);
+				if (Creature->Helpers >= 5)
+					Put(SKIN_MAP_HELPERS, nx + (Icon2 != SKIN_NONE ? 22 : 9), ny + 1 + (Icon1 != SKIN_NONE ? 13 : 0) + (Emblem != SKIN_NONE ? 13 : 0));
 			}
 			const int First = Icon1 != SKIN_NONE ? Icon1 : Emblem;
 			if (First != SKIN_NONE) {
@@ -1065,9 +1104,10 @@ void TMapWindow::DrawField(int posx, int posy, int FieldX, int FieldY, int Field
 					continue;
 				int sx = 0, sy = 0;
 				if (Creature->OutfitType != 0) {
-					if (ObjectTypes().GetOutfitFlag(Creature->OutfitType, SHIFT)) {
-						sx = ObjectTypes().GetOutfitShiftX(Creature->OutfitType);
-						sy = ObjectTypes().GetOutfitShiftY(Creature->OutfitType);
+					const int Lower = Creature->Mount != 0 ? Creature->Mount : Creature->OutfitType; // Patella-Plus: a rider is shifted as the mount
+					if (ObjectTypes().GetOutfitFlag(Lower, SHIFT)) {
+						sx = ObjectTypes().GetOutfitShiftX(Lower);
+						sy = ObjectTypes().GetOutfitShiftY(Lower);
 					}
 				} else if (Creature->Colors[0] != 0) {
 					if (ObjectTypes().GetObjectFlag(Creature->Colors[0], SHIFT)) {
@@ -1147,6 +1187,16 @@ void TMapWindow::DrawField(int posx, int posy, int FieldX, int FieldY, int Field
 				TRect(Margin + ox - Elevation + posx, Margin - Elevation + oy + posy,
 					(16 - Margin) * 2, (16 - Margin) * 2),
 				2, TRGBColor(Creatures[i]->Mark), TRect(0, 0, 480, 352));
+		}
+		if (Creatures[i]->PermanentMark != 0) { // Patella-Plus: 10.98's, inside the others
+			const int cx = (ScrollX - Elevation + ox + posx) / 32, cy = (ScrollY - Elevation + oy + posy) / 32;
+			FlushField(cx, cy);
+			FlushField(cx + 1, cy);
+			FlushField(cx, cy + 1);
+			FlushField(cx + 1, cy + 1);
+			const int Margin = Color == TRGBColor(0, 0, 0) ? 0 : 2;
+			GraphicsEngine().GetSurface()->DrawFrameClipped(2, TRect(Margin + ox - Elevation + posx, Margin - Elevation + oy + posy, (16 - Margin) * 2, (16 - Margin) * 2), 2,
+				TRGBColor(Creatures[i]->PermanentMark - 1), TRect(0, 0, 480, 352));
 		}
 		const int OutfitType = Creatures[i]->OutfitType;
 		if (OutfitType == 0) {
@@ -1272,7 +1322,7 @@ void TMapWindow::DrawObject(int posx, int posy, int Level, TObject Obj, int x, i
 	int PatternX = x % PATELLA_DIVISOR(ObjectTypes().GetObjectPatternWidth(Obj.Type)) + 1;
 	int PatternY = y % PATELLA_DIVISOR(ObjectTypes().GetObjectPatternHeight(Obj.Type)) + 1;
 	const int PatternZ = z % PATELLA_DIVISOR(ObjectTypes().GetObjectPatternDepth(Obj.Type)) + 1;
-	const int Phase = Interaction().GetActionNumber() / 5 % PATELLA_DIVISOR(ObjectTypes().GetObjectPhases(Obj.Type)) + 1;
+	const int Phase = ObjectTypes().GetObjectPhase(Obj.Type, (x * 31 + y * 17 + z) & 0xff);
 	if (ObjectTypes().GetObjectFlag(Obj, CUMULATIVE))
 		ObjectTypes().GetCumulativePattern(Obj, &PatternX, &PatternY);
 	if (ObjectTypes().GetObjectFlag(Obj, LIQUIDPOOL) || ObjectTypes().GetObjectFlag(Obj, LIQUIDCONTAINER))
@@ -1315,9 +1365,40 @@ void TMapWindow::DrawCreature(int posx, int posy, int Level, TCreature *Creature
 	GetOutfitColor(Creature->Colors[3], &R, &G, &B);
 	Colors[3] = TRGBColor(R, G, B);
 	int ShiftX = 0, ShiftY = 0;
-	if (ObjectTypes().GetOutfitFlag(OutfitType, SHIFT)) {
-		ShiftX = ObjectTypes().GetOutfitShiftX(OutfitType);
-		ShiftY = ObjectTypes().GetOutfitShiftY(OutfitType);
+	const int Mount = Creature->Mount; // Patella-Plus
+	if (const int Lower = Mount != 0 ? Mount : OutfitType; ObjectTypes().GetOutfitFlag(Lower, SHIFT)) {
+		ShiftX = ObjectTypes().GetOutfitShiftX(Lower);
+		ShiftY = ObjectTypes().GetOutfitShiftY(Lower);
+	}
+	if (patella::HasFiles1098(ObjectTypes().LoadedVersion)) {
+		// Patella-Plus: 10.98 (Tibia.exe 10.98 FUN_0058d090): other pictures for one that stands, which move by the clock, and for a
+		// rider; the mount, which has no colours, comes first.
+		const bool Walks = Creature->IsWalking();
+		const int Direction = Creature->GetDrawDirection();
+		const auto Draw = [&](int Outfit, int AddonBits, int PatternZ, bool Colored) {
+			const int Its = Walks ? Outfit : ObjectTypes().GetStandingOutfit(Outfit);
+			const int Phases = ObjectTypes().GetOutfitPhases(Its);
+			const int ItsPhase = Phases <= 1 ? 1 : Walks ? Creature->GetWalkPhase(Phases)
+														 : ObjectTypes().GetOutfitPhase(Its);
+			const int Depth = (std::min)(PatternZ, ObjectTypes().GetOutfitPatternDepth(Its));
+			const int Facing = Direction % PATELLA_DIVISOR(ObjectTypes().GetOutfitPatternWidth(Its));
+			for (int Row = 1; Row <= ObjectTypes().GetOutfitPatternHeight(Its); Row++) {
+				if (Row > 1 && (AddonBits & (1 << (Row - 2))) == 0)
+					continue;
+				for (int X = 1; X <= ObjectTypes().GetOutfitWidth(Its); X++) {
+					for (int Y = 1; Y <= ObjectTypes().GetOutfitHeight(Its); Y++) {
+						const int SpriteNumber = ObjectTypes().GetOutfitSpriteNumber(Its, X, Y, 1, Facing, ItsPhase, Row, Depth);
+						const int MaskNumber = Colored && ObjectTypes().GetOutfitLayers(Its) == 2 ? ObjectTypes().GetOutfitSpriteNumber(Its, X, Y, 2, Facing, ItsPhase, Row, Depth) : 0;
+						if (SpriteNumber > 0)
+							DrawFieldSprite(posx - X * 32 - ShiftX + 32, posy - Y * 32 - ShiftY + 32, Level, true, SpriteNumber, MaskNumber, Colors.data());
+					}
+				}
+			}
+		};
+		if (Mount != 0)
+			Draw(Mount, -1, 1, false);
+		Draw(OutfitType, Creature->Addons, Mount != 0 ? 2 : 1, true);
+		return;
 	}
 	int Phase;
 	if (ObjectTypes().GetOutfitFlag(OutfitType, ANIMATEALWAYS))

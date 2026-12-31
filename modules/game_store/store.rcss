@@ -1,0 +1,10 @@
+/* The styles of all modules are of one screen: each rule here begins with .game-store. */
+.game-store-page { position: absolute; left: 0; top: 0; }
+.game-store .corelib-list .refused { color: #707070; }
+.game-store .corelib-list .bar .refused, .game-store .corelib-list .bar.refused { color: #a0a0a0; }
+.game-store .corelib-list .below { padding-left: 10px; }
+.game-store .corelib-list .gained { color: #60c060; }
+.game-store .corelib-list .spent { color: #e08080; }
+.game-store .good { color: #60c060; }
+.game-store .bad { color: #ff6060; }
+.game-store .strong { color: #ffffff; }

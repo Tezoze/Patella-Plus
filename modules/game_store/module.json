@@ -1,0 +1,6 @@
+{
+	"id": "game_store",
+	"name": "Store",
+	"api": 1,
+	"needs": ["corelib", "game_buttons"]
+}

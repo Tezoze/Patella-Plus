@@ -5,6 +5,7 @@
 
 #include "mods/ClientScreen.h"
 
+#include "ClientVersion.h"
 #include "Communication.h"
 #include "DialogElements.h"
 #include "DialogWindow.h"
@@ -13,6 +14,7 @@
 #include "MainWindow.h"
 #include "MapWindow.h"
 #include "NpcTradeWindow.h"
+#include "Objects.h"
 #include "Preferences.h"
 #include "ScreenWindow.h"
 #include "ModFrames.h"
@@ -292,6 +294,8 @@ public:
 			if (Part == Parts.end()) return;
 			if (Button == "up" && IsBag(Part->Identifier))
 				GoUp(Part->Identifier - CONTAINER_WINDOW);
+			else if ((Button == "previous" || Button == "next") && IsBag(Part->Identifier))
+				TurnPage(Part->Identifier - CONTAINER_WINDOW, Button == "next");
 			else if (Button == "small" && Part->Identifier == INVENTORY_WINDOW)
 				GUI().MainWindow->HandleEvent(EVENT_MINIMISE_INVENTORY);
 			else if (Button == "large" && Part->Identifier == SMALL_INVENTORY_WINDOW)
@@ -362,6 +366,15 @@ private:
 		if (std::exchange(WentUp[Container], Opening) != Opening) Communication().SendContainerUp(Container);
 	}
 
+	// A container of 10.98 with more objects than it shows. The server sends it anew.
+	static void TurnPage(int Container, bool Forward)
+	{
+		if (!Inventory().IsContainerOpen(Container) || !Inventory().HasContainerPages(Container)) return;
+		const int Capacity = (std::max)(Inventory().GetContainerCapacity(Container), 1);
+		const int First = Inventory().GetContainerFirst(Container) + (Forward ? Capacity : -Capacity);
+		if (First >= 0 && First < Inventory().GetContainerTotal(Container)) Communication().SendContainerPage(Container, First);
+	}
+
 	// What was opened and closed again since the last question never was there.
 	void DropPassed()
 	{
@@ -393,7 +406,7 @@ public:
 	{
 		if (const mods::TStartImage &Its = mods::SkinStart(); !Its.Pixels.Colors.empty() && DrawImage(Its, x, y)) return;
 		Graphics().DrawPicture(2, 0, 0, 1);
-		GraphicsEngine().GetSurface()->StretchBlitRect(Surface, TRect(x, y, Width, Height), 2, TRect(0, 0, 640, 480));
+		GraphicsEngine().GetSurface()->StretchBlitRect(Surface, TRect(x, y, Width, Height), 2, HasFiles1098(::ObjectTypes().LoadedVersion) ? TRect(0, 0, 550, 440) : TRect(0, 0, 640, 480)); // 10.98's is smaller, with nothing to the right and below
 	}
 
 private:

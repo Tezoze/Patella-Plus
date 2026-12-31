@@ -6,6 +6,8 @@
 #include "ClientVersion.h"
 #include "Help.h" // HELP_NONE
 #include "Script.h"
+#include "Status.h" // Interaction
+#include "sysinc.h"
 #include "Container.h"
 #include "common.h"
 #include <algorithm>
@@ -203,6 +205,40 @@ int patella::TObjectTypes::GetObjectPhases(int Type) const
 	return (*ObjectProperties)(Type).Phases;
 }
 
+// Patella-Plus: the phase (from 1) of an entry with 10.98's times at Time, as the original's animations that play in step: the time
+// modulo the length of all phases (Tibia.exe 10.98 FUN_00411810). To and fro: up and back down without the ends twice. One that
+// plays a number of times is at its last.
+int patella::TObjectTypes::PhaseAt(const TProperties &Entry, int Time) const
+{
+	if (Entry.Phases <= 1)
+		return 1;
+	const int *const Times = &PhaseTimes[static_cast<std::size_t>(Entry.FirstTime) - 1];
+	if (Entry.Loops > 0)
+		return Entry.Phases;
+	const int Steps = Entry.Loops < 0 ? 2 * Entry.Phases - 2 : Entry.Phases;
+	const auto PhaseOf = [&](int Step) { return Step < Entry.Phases ? Step : 2 * Entry.Phases - 2 - Step; };
+	int Length = 0;
+	for (int Step = 0; Step < Steps; Step++)
+		Length += Times[PhaseOf(Step)];
+	if (Length <= 0)
+		return 1;
+	int Rest = static_cast<int>(static_cast<unsigned>(Time) % static_cast<unsigned>(Length));
+	for (int Step = 0; Step < Steps; Step++) {
+		Rest -= Times[PhaseOf(Step)];
+		if (Rest < 0)
+			return PhaseOf(Step) + 1;
+	}
+	return 1;
+}
+
+int patella::TObjectTypes::GetObjectPhase(int Type, int Place) const
+{
+	const TProperties &Entry = (*ObjectProperties)(Type);
+	if (Entry.FirstTime == 0)
+		return Interaction().GetActionNumber() / 5 % PATELLA_DIVISOR(Entry.Phases) + 1;
+	return PhaseAt(Entry, GetMilliseconds() + (Entry.IsAsync ? Place * 377 : 0));
+}
+
 int patella::TObjectTypes::GetObjectSpriteNumber(int Type, int X, int Y, int Layer, int PatternX, int PatternY, int PatternZ,
 	int Phase) const
 {
@@ -264,9 +300,32 @@ int patella::TObjectTypes::GetOutfitPhases(int Number) const
 	return (*OutfitProperties)(Number).Phases;
 }
 
-int patella::TObjectTypes::GetOutfitSpriteNumber(int Number, int X, int Y, int Layer, int Direction, int Phase, int PatternY) const
+int patella::TObjectTypes::GetStandingOutfit(int Number) const
 {
-	return GetEntrySpriteNumber((*OutfitProperties)(Number), X, Y, Layer, Direction + 1, PatternY, 1, Phase);
+	return patella::HasFiles1098(LoadedVersion) && In(Number, 1, NumberOfOutfits) ? Number + NumberOfOutfits : Number;
+}
+
+bool patella::TObjectTypes::IsOutfit(int Number) const
+{
+	return In(Number, 1, NumberOfOutfits);
+}
+
+int patella::TObjectTypes::GetOutfitPhase(int Number) const
+{
+	const TProperties &Entry = (*OutfitProperties)(Number);
+	if (Entry.FirstTime == 0)
+		return Interaction().GetActionNumber() / 3 % PATELLA_DIVISOR(Entry.Phases) + 1;
+	return PhaseAt(Entry, GetMilliseconds());
+}
+
+int patella::TObjectTypes::GetOutfitPatternDepth(int Number) const
+{
+	return (*OutfitProperties)(Number).PatternDepth;
+}
+
+int patella::TObjectTypes::GetOutfitSpriteNumber(int Number, int X, int Y, int Layer, int Direction, int Phase, int PatternY, int PatternZ) const
+{
+	return GetEntrySpriteNumber((*OutfitProperties)(Number), X, Y, Layer, Direction + 1, PatternY, PatternZ, Phase);
 }
 
 int patella::TObjectTypes::GetOutfitPatternWidth(int Number) const
@@ -316,6 +375,30 @@ int patella::TObjectTypes::GetEffectPhases(int Number) const
 	return (*EffectProperties)(Number).Phases;
 }
 
+bool patella::TObjectTypes::HasEffectTimes(int Number) const
+{
+	return (*EffectProperties)(Number).FirstTime != 0;
+}
+
+int patella::TObjectTypes::GetEffectPhaseAt(int Number, int Age) const
+{
+	const TProperties &Entry = (*EffectProperties)(Number);
+	PATELLA_ASSERT(Entry.FirstTime!=0);
+	const int *const Times = &PhaseTimes[static_cast<std::size_t>(Entry.FirstTime) - 1];
+	std::int64_t Length = 0;
+	for (int Phase = 0; Phase < Entry.Phases; Phase++)
+		Length += Times[Phase];
+	if (Length <= 0 || Age / Length >= (std::max)(Entry.Loops, 1))
+		return 0;
+	std::int64_t Left = Age % Length;
+	for (int Phase = 0; Phase < Entry.Phases; Phase++) {
+		Left -= Times[Phase];
+		if (Left < 0)
+			return Phase + 1;
+	}
+	return 0;
+}
+
 int patella::TObjectTypes::GetEffectSpriteNumber(int Number, int X, int Y, int Layer, int Phase) const
 {
 	return GetEntrySpriteNumber((*EffectProperties)(Number), X, Y, Layer, 1, 1, 1, Phase);
@@ -359,6 +442,9 @@ int patella::TObjectTypes::GetMissileLayers(int Number) const
 int patella::TObjectTypes::GetMissileSpriteNumber(int Number, int X, int Y, int Layer, int Direction) const
 {
 	PATELLA_ASSERT_VALUES(In(Direction,0,7), Direction);
+	const TProperties &Entry = (*MissileProperties)(Number);
+	if (Entry.PatternWidth < 3 || Entry.PatternHeight < 3) // Patella-Plus: 10.98 has some with one picture for all directions
+		Direction = 7;
 	switch (Direction) {
 	case 0:
 		return GetEntrySpriteNumber((*MissileProperties)(Number), X, Y, Layer, 2, 1, 1, 1);
@@ -509,94 +595,190 @@ namespace {
 
 // Patella-Plus, not in the original: the flag a byte of Tibia.dat stands for. 7.72's bytes are the flags; 8.00 put
 // CHARGES at 8 and every flag from 8 on one higher, so its bytes above 8 are 7.72's one lower.
+// 10.98 put a flag at 0x10 and every flag from there on one higher, up to LOOKTHROUGH; it and those above are NO_FLAG.
+constexpr int NO_FLAG = -1;
 int FlagOfByte(int Byte, int Version)
 {
+	if (patella::HasFiles1098(Version) && Byte >= 0x10)
+		return In(Byte, 0x11, 0x20) ? Byte - 1 : NO_FLAG;
 	if (!patella::HasChargesFlag(Version) || Byte < 8)
 		return Byte;
 	return Byte == 8 ? CHARGES : Byte - 1;
 }
 
-// Reads one entry: flags with their values up to 0xff, then the sizes and
-// the sprite numbers. Unknown flags are only recorded; a flag above 31 (not
+// Reads what follows a flag of 10.98 that has no use here: the clothes' slot, the default action; no data follows the others
+// (10.98's 0x10 no animation while it moves, 0x24 and 0x25 wrap, 0x26 an effect on top, 0xfe usable). The market's entry goes to Wares:
+// several objects may stand for one ware.
+void SkipFlag1098(TReadBinaryFile &File, int Byte, std::vector<TMarketWare> &Wares)
+{
+	switch (Byte) {
+	case 0x21:
+	case 0x23:
+		static_cast<void>(File.readWord());
+		break;
+	case 0x22: {
+		TMarketWare Its{};
+		Its.Category = File.readWord();
+		Its.Ware = File.readWord();
+		Its.Picture = File.readWord();
+		const int Length = File.readWord();
+		for (int i = 0; i < Length; i++)
+			Its.Name += static_cast<char>(File.readByte());
+		Its.Vocations = File.readWord();
+		Its.Level = File.readWord();
+		if (std::ranges::find(Wares, Its.Ware, &TMarketWare::Ware) == Wares.end())
+			Wares.push_back(std::move(Its));
+		break;
+	}
+	case 0x10:
+	case 0x24:
+	case 0x25:
+	case 0x26:
+	case 0xfe:
+		break;
+	default:
+		TERROR1("unknown flag in an entry of Tibia.dat", Byte);
+	}
+}
+
+} // namespace
+
+// Reads an entry's flags with their values up to 0xff. Unknown flags are only recorded; a flag above 31 (not
 // in Tibia.dat) sets a bit in the fields after Flags, up to offset 0x43, as
-// in the original. Version (Patella-Plus) chooses the flags' numbering; 8.60
+// in the original. The version (Patella-Plus) chooses the flags' numbering; 8.60
 // refuses a flag above 31.
-void LoadProperties(TReadBinaryFile *File, TProperties *Entry, int Version)
+void patella::TObjectTypes::LoadProperties(TReadBinaryFile &File, TProperties &Entry)
 {
 	for (int i = 0; i < 4; i++)
-		Entry->Flags[i] = 0;
-	Entry->Waypoints = 0;
-	Entry->MaxLength = 0;
-	Entry->Brightness = 0;
-	Entry->LightColor = 0;
-	Entry->ShiftX = 0;
-	Entry->ShiftY = 0;
-	Entry->Elevation = 0;
-	Entry->AutomapColor = 0;
-	Entry->LensHelp = HELP_NONE;
+		Entry.Flags[i] = 0;
+	Entry.Waypoints = 0;
+	Entry.MaxLength = 0;
+	Entry.Brightness = 0;
+	Entry.LightColor = 0;
+	Entry.ShiftX = 0;
+	Entry.ShiftY = 0;
+	Entry.Elevation = 0;
+	Entry.AutomapColor = 0;
+	Entry.LensHelp = HELP_NONE;
+	Entry.FirstTime = 0;
+	Entry.Loops = 0;
+	Entry.IsAsync = false;
 	while (true) {
-		const int Byte = File->readByte();
+		const int Byte = File.readByte();
 		if (Byte == 0xff)
 			break;
-		const int Flag = FlagOfByte(Byte, Version);
+		const int Flag = FlagOfByte(Byte, LoadedVersion);
+		if (Flag == NO_FLAG) {
+			SkipFlag1098(File, Byte, MarketWares);
+			continue;
+		}
 		// Patella-Plus: 8.60 asserts "Flag < FLAGS" (32; Tibia.exe 8.60 FUN_00500830); 7.72 and 8.00 do not check.
-		if (patella::HasLookThroughFlag(Version) && Flag >= 32)
+		if (patella::HasLookThroughFlag(LoadedVersion) && Flag >= 32)
 			TERROR1("unknown flag in an entry of Tibia.dat", Flag);
-		FlagByte(*Entry, Flag) |= (uint8)(1 << (Flag % 8));
+		FlagByte(Entry, Flag) |= (uint8)(1 << (Flag % 8));
 		switch (Flag) {
 		case BANK:
-			Entry->Waypoints = File->readWord();
+			Entry.Waypoints = File.readWord();
 			break;
 		case WRITE: // and WRITEONCE: the same read
 		case WRITEONCE:
-			Entry->MaxLength = File->readWord();
+			Entry.MaxLength = File.readWord();
 			break;
 		case LIGHT:
-			Entry->Brightness = File->readWord();
-			Entry->LightColor = File->readWord();
+			Entry.Brightness = File.readWord();
+			Entry.LightColor = File.readWord();
 			break;
 		case SHIFT:
-			Entry->ShiftX = File->readWord();
-			Entry->ShiftY = File->readWord();
+			Entry.ShiftX = File.readWord();
+			Entry.ShiftY = File.readWord();
 			break;
 		case HEIGHT:
-			Entry->Elevation = File->readWord();
+			Entry.Elevation = File.readWord();
 			break;
 		case AUTOMAP:
-			Entry->AutomapColor = File->readWord();
+			Entry.AutomapColor = File.readWord();
 			break;
 		case LENSHELP:
-			Entry->LensHelp = File->readWord();
+			Entry.LensHelp = File.readWord();
 			break;
 		default: // nothing, as without it (bugprone-switch-missing-default-case)
 			break;
 		}
 	}
-	Entry->Width = File->readByte();
-	Entry->Height = File->readByte();
-	if (Entry->Width > 1 || Entry->Height > 1)
-		Entry->ExactSize = File->readByte();
+}
+
+// Reads an entry's sizes and sprite numbers; 10.98's times of its phases stand before the numbers.
+void patella::TObjectTypes::LoadPictures(TReadBinaryFile &File, TProperties &Entry)
+{
+	Entry.Width = File.readByte();
+	Entry.Height = File.readByte();
+	if (Entry.Width > 1 || Entry.Height > 1)
+		Entry.ExactSize = File.readByte();
 	else
-		Entry->ExactSize = 32;
-	Entry->Layers = File->readByte();
-	Entry->PatternWidth = File->readByte();
-	Entry->PatternHeight = File->readByte();
-	Entry->PatternDepth = File->readByte();
-	Entry->Phases = File->readByte();
-	const long long Sprites = static_cast<long long>(Entry->Width) * Entry->Height * Entry->Layers * Entry->PatternWidth
-		* Entry->PatternHeight * Entry->PatternDepth * Entry->Phases;
+		Entry.ExactSize = 32;
+	Entry.Layers = File.readByte();
+	Entry.PatternWidth = File.readByte();
+	Entry.PatternHeight = File.readByte();
+	Entry.PatternDepth = File.readByte();
+	Entry.Phases = File.readByte();
+	if (patella::HasFiles1098(LoadedVersion) && Entry.Phases > 1) {
+		Entry.IsAsync = File.readByte() == 0;
+		Entry.Loops = static_cast<int>(File.readQuad());
+		static_cast<void>(File.readByte()); // the first phase
+		Entry.FirstTime = static_cast<int>(PhaseTimes.size()) + 1;
+		for (int i = 0; i < Entry.Phases; i++) {
+			PhaseTimes.push_back(static_cast<int>(File.readQuad())); // the shortest time; all but a few have the same for the longest
+			static_cast<void>(File.readQuad());
+		}
+	}
+	const long long Sprites = static_cast<long long>(Entry.Width) * Entry.Height * Entry.Layers * Entry.PatternWidth
+		* Entry.PatternHeight * Entry.PatternDepth * Entry.Phases;
 	// Patella-Plus: 8.00 refuses an entry of more than 0x4000 sprites (Tibia.exe 8.00 FUN_004eb010, "throw 4"); 7.72 does
 	// not check.
-	if (patella::HasSpriteLimit(Version) && Sprites > 0x4000)
+	if (patella::HasSpriteLimit(LoadedVersion) && Sprites > 0x4000)
 		TERROR1("too many sprites in an entry of Tibia.dat", Sprites);
 	const int Count = static_cast<int>(Sprites);
 	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the entry's sprite table, deleted by TObjectTypes::Release
-	Entry->Sprites = new uint16[Count];
+	Entry.Sprites = new uint32[Count];
 	for (int i = 0; i < Count; i++)
-		Entry->Sprites[i] = File->readWord();
+		Entry.Sprites[i] = patella::HasFiles1098(LoadedVersion) ? static_cast<uint32>(File.readQuad()) : static_cast<uint32>(File.readWord());
 }
 
-} // namespace
+// Patella-Plus: 10.98's outfit has one or two groups of pictures, 0 for standing and 1 for walking. The first table half gets the
+// walking ones, the second (GetStandingOutfit) the standing ones; an outfit with one group has it for both.
+void patella::TObjectTypes::LoadOutfit(TReadBinaryFile &File, int Number, int Outfits)
+{
+	TProperties &Walking = (*OutfitProperties)(Number);
+	LoadProperties(File, Walking);
+	if (!patella::HasFiles1098(LoadedVersion)) {
+		LoadPictures(File, Walking);
+		return;
+	}
+	TProperties &Standing = (*OutfitProperties)(Number + Outfits);
+	Standing = Walking;
+	Standing.Sprites = nullptr;
+	Walking.Sprites = nullptr;
+	const int Groups = File.readByte();
+	for (int i = 0; i < Groups; i++) {
+		const int Group = File.readByte();
+		TProperties &Entry = Group == 0 ? Standing : Walking;
+		if (!In(Group, 0, 1) || Entry.Sprites != nullptr)
+			TERROR1("unknown group of pictures in an outfit of Tibia.dat", Group);
+		LoadPictures(File, Entry);
+	}
+	if (Standing.Sprites == nullptr && Walking.Sprites == nullptr)
+		TERROR1("an outfit of Tibia.dat has no pictures", Number);
+	if (Standing.Sprites != nullptr && Walking.Sprites != nullptr)
+		return;
+	const TProperties &Source = Standing.Sprites != nullptr ? Standing : Walking;
+	TProperties &Copy = Standing.Sprites != nullptr ? Walking : Standing;
+	const int Count = Source.Width * Source.Height * Source.Layers * Source.PatternWidth * Source.PatternHeight * Source.PatternDepth * Source.Phases;
+	Copy = Source;
+	Copy.Sprites = nullptr;
+	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the entry's sprite table, deleted by TObjectTypes::Release
+	Copy.Sprites = new uint32[Count];
+	std::copy_n(Source.Sprites, Count, Copy.Sprites);
+}
 
 // Header: signature, then the highest object type (types start at 100)
 // and the numbers of outfits, effects and missiles. The file is closed
@@ -606,6 +788,8 @@ void patella::TObjectTypes::Load(const char *FileName, int Version)
 	PATELLA_ASSERT(FileName!=nullptr);
 	Release();
 	LoadedVersion = Version;
+	PhaseTimes.clear();
+	MarketWares.clear();
 	TReadBinaryFile File;
 	File.open(FileName);
 	DatSignature = File.readQuad();
@@ -625,7 +809,8 @@ void patella::TObjectTypes::Load(const char *FileName, int Version)
 	ObjectProperties.reset(new array<TProperties>(100, Objects));
 	ClearSprites(*ObjectProperties);
 	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): unique_ptr::reset, a template, is not among its owners
-	OutfitProperties.reset(new array<TProperties>(1, Outfits));
+	OutfitProperties.reset(new array<TProperties>(1, patella::HasFiles1098(Version) ? Outfits * 2 : Outfits));
+	NumberOfOutfits = Outfits;
 	ClearSprites(*OutfitProperties);
 	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): unique_ptr::reset, a template, is not among its owners
 	EffectProperties.reset(new array<TProperties>(1, Effects));
@@ -633,14 +818,20 @@ void patella::TObjectTypes::Load(const char *FileName, int Version)
 	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): unique_ptr::reset, a template, is not among its owners
 	MissileProperties.reset(new array<TProperties>(1, Missiles));
 	ClearSprites(*MissileProperties);
-	for (int i = 100; i <= Objects; i++)
-		LoadProperties(&File, &(*ObjectProperties)(i), Version);
+	for (int i = 100; i <= Objects; i++) {
+		LoadProperties(File, (*ObjectProperties)(i));
+		LoadPictures(File, (*ObjectProperties)(i));
+	}
 	for (int i = 1; i <= Outfits; i++)
-		LoadProperties(&File, &(*OutfitProperties)(i), Version);
-	for (int i = 1; i <= Effects; i++)
-		LoadProperties(&File, &(*EffectProperties)(i), Version);
-	for (int i = 1; i <= Missiles; i++)
-		LoadProperties(&File, &(*MissileProperties)(i), Version);
+		LoadOutfit(File, i, Outfits);
+	for (int i = 1; i <= Effects; i++) {
+		LoadProperties(File, (*EffectProperties)(i));
+		LoadPictures(File, (*EffectProperties)(i));
+	}
+	for (int i = 1; i <= Missiles; i++) {
+		LoadProperties(File, (*MissileProperties)(i));
+		LoadPictures(File, (*MissileProperties)(i));
+	}
 	File.close();
 	if (patella::HasObjectTable(Version))
 		LoadTable(patella::buildconfig::ObjectTableFileName);
@@ -679,7 +870,7 @@ void patella::TObjectTypes::LoadTable(const char *FileName)
 			Entry = Source;
 			Entry.Sprites = nullptr;
 			// NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the entry's sprite table, deleted by TObjectTypes::Release
-			Entry.Sprites = new uint16[Count];
+			Entry.Sprites = new uint32[Count];
 			std::copy_n(Source.Sprites, Count, Entry.Sprites);
 			Entry.Waypoints = Waypoints;
 			for (int Flag = 0; Flag < 32; Flag++) {
