@@ -52,6 +52,7 @@ const char *const TextWalking = "Walking with W, A, S and D. Press Enter to writ
 std::string KeyOf(TTalkBuffer &Buffer)
 {
 	if (Buffer.IsDefault()) return "default";
+	if (Buffer.IsServerLog()) return "log";
 	if (Buffer.IsRuleViolationChannel()) return "violations";
 	if (Buffer.IsRuleViolation()) return Buffer.GetReceiveTalkMode() == TALK_GAMEMASTER_ANSWER ? "request" : std::format("report-{}", Buffer.GetAddressee());
 	if (Buffer.GetReceiveTalkMode() == TALK_MODS) return "mods";
@@ -91,8 +92,6 @@ void Leave(TTalkBuffer &Buffer)
 // A send may end the game, so the player is asked before.
 class TSending final : public IChatSending {
 public:
-	bool HoldsAccountData(std::string_view Text) override { return ::Session().HoldsAccountData(std::string(Text).c_str()); }
-	void WarnOfAccountData() override { ::Interaction().AddMessage(MESSAGE_ACCOUNT_DATA_WARNING, reinterpret_cast<std::intptr_t>("Account Data Warning"), 0); }
 	std::string MaskLinks(std::string Text) override
 	{
 		if (HasLinkMasking(::Preferences().GetClientVersion())) ::Interaction().MaskLinks(Text.data());
@@ -124,6 +123,7 @@ bool TChats::TChat::IsFlashing() const { return IsUnread && FlashEnd != 0 && ::I
 TChats::TChats() : InFront(::Talk().DefaultTextBuffer), SwitchTime(::Interaction().GetActionNumber() + QuietActions), NextVolume(TALK_SAY), Walks(::Preferences().GetWasdWalking()), WalksAgain(false)
 {
 	Append(::Talk().DefaultTextBuffer, "Default");
+	if (HasServerLog(::Preferences().GetClientVersion())) Append(::Talk().ServerLogBuffer, "Server Log");
 	int *Channels = nullptr;
 	const int Count = ::Preferences().GetOpenChannels(&Channels);
 	const std::vector<int> Stored(Channels, Channels + Count);
@@ -212,8 +212,6 @@ void TChats::Show(std::string_view Key)
 	if (TChat *const Its = Get(Key)) BringToFront(*Its);
 }
 
-void TChats::ShowDefault() { Show("default"); }
-
 void TChats::Move(std::string_view Key, int Place)
 {
 	const auto Its = std::ranges::find(Chats, Key, &TChat::Key);
@@ -226,7 +224,7 @@ void TChats::Move(std::string_view Key, int Place)
 void TChats::Close(std::string_view Key)
 {
 	const auto Its = std::ranges::find(Chats, Key, &TChat::Key);
-	if (Its == Chats.end() || Its->Buffer->IsDefault()) return;
+	if (Its == Chats.end() || Its->Buffer->IsDefault() || Its->Buffer->IsServerLog()) return;
 	if (Its->Buffer == InFront) BringToFront(std::next(Its) != Chats.end() ? *std::next(Its) : *std::prev(Its)); // the first one is never closed
 	TTalkBuffer *const Buffer = Its->Buffer;
 	Buffer->SetLocked(true);
@@ -328,7 +326,7 @@ bool TChats::AddModsLine(const char *Text, bool IsError)
 
 // ---- Writing ----
 
-std::optional<std::string> TChats::Send(const TChat &Chat, std::string_view Line)
+std::string TChats::Send(const TChat &Chat, std::string_view Line)
 {
 	if (::Session().GetConnectionState() != CONNECTION_IN_GAME || Player() == nullptr) return std::string(Line);
 	TTalkBuffer &Buffer = *Chat.Buffer;
@@ -337,12 +335,10 @@ std::optional<std::string> TChats::Send(const TChat &Chat, std::string_view Line
 	if (Where.HasVolume) Where.Channel = -1;
 	const int Volume = Where.HasVolume ? std::exchange(NextVolume, int{TALK_SAY}) : int{TALK_SAY};
 	TSending Client;
-	TSentLine Its = SendChatLine(Client, Where, Line, Volume);
-	if (Its.IsHeld) return std::nullopt;
-	return std::move(Its.Rest);
+	return SendChatLine(Client, Where, Line, Volume);
 }
 
-std::optional<std::string> TChats::Return(std::string_view Key, std::string_view Line)
+std::string TChats::Return(std::string_view Key, std::string_view Line)
 {
 	if (Line.empty()) {
 		Walk(true, false);
@@ -354,12 +350,6 @@ std::optional<std::string> TChats::Return(std::string_view Key, std::string_view
 	const bool Again = WalksAgain;
 	if (Again) Walk(true, false); // first: a send may end the game
 	return Send(*Its, Line);
-}
-
-void TChats::Hold()
-{
-	if (WalksAgain) Walk(true, false);
-	TSending().WarnOfAccountData();
 }
 
 // ---- The keys ----
@@ -417,10 +407,9 @@ void TChats::UseHotkey(int Number)
 		return;
 	}
 	if (WalksAgain) Walk(true, false);
-	const std::optional<std::string> Rest = Send(Current(), Text);
+	const std::string Rest = Send(Current(), Text);
 	if (::GUI().MainWindow == nullptr || ::GUI().MainWindow->Chats.get() != this) return; // the send has ended the game
-	if (!Rest) return;
-	if (!Rest->empty()) WriteLine(*Rest);
+	if (!Rest.empty()) WriteLine(Rest);
 	if (!Text.empty()) LastHotkey = {LastHotkey.Number + 1, Text};
 }
 

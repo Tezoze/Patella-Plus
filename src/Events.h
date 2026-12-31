@@ -26,7 +26,6 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	MESSAGE_WAIT_DIALOG = 0x09,
 	MESSAGE_CHARACTER_LIST_DIALOG = 0x0a,
 	MESSAGE_LINK_COPY_WARNING = 0x0b,
-	MESSAGE_ACCOUNT_DATA_WARNING = 0x0c,
 	MESSAGE_MOVE_OBJECTS_DIALOG = 0x0d,
 	MESSAGE_TEXT_DIALOG = 0x0e,
 	MESSAGE_EDIT_LIST_DIALOG = 0x0f,
@@ -83,10 +82,10 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	MESSAGE_CONNECT_GAME_SERVER = 0x3e,
 	MESSAGE_RECONNECT = 0x3f, // now, or after the connection closes
 	// Patella-Plus: 8.60's. Param1 of the tutorial hint: its ID (ReceiveTutorialHint); the others have no parameters:
-	// the NPCs tab opened, the default tab shown (an event message on the tutorial island, ReceiveTextMessage).
+	// the NPCs tab opened, the server log shown (a tutorial hint, an event message on the tutorial island, ReceiveTextMessage).
 	MESSAGE_TUTORIAL_HINT = 0x40,
 	MESSAGE_OPEN_NPC_CHANNEL = 0x41,
-	MESSAGE_SHOW_DEFAULT_CHANNEL = 0x42,
+	MESSAGE_SHOW_SERVER_LOG = 0x42,
 	// Patella-Plus: 8.60's Report Offence wizard (message 0x40), Param1 the step (1-4; OpenReportOffence, Dialogs.h).
 	MESSAGE_REPORT_OFFENCE_DIALOG = 0x43,
 	// Patella-Plus: 8.60's NPC trade window (NpcTradeWindow.h): its list's context menu, at the mouse (message 0x4a),

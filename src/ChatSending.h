@@ -29,8 +29,6 @@ public:
 	IChatSending(const IChatSending &) = delete;
 	IChatSending &operator=(const IChatSending &) = delete;
 
-	virtual bool HoldsAccountData(std::string_view Text) = 0;
-	virtual void WarnOfAccountData() = 0;
 	virtual std::string MaskLinks(std::string Text) = 0; // unchanged where the version doesn't
 	virtual std::string OwnName() = 0;
 	virtual bool IsSameName(std::string_view One, std::string_view Other) = 0;
@@ -44,12 +42,7 @@ public:
 	virtual void Note(std::string_view Text, int Mode, std::optional<std::string_view> Name, int Channel) = 0; // shows the player's own line
 };
 
-struct TSentLine {
-	std::string Rest;    // what the field shows next: "*name* " after a private message
-	bool IsHeld = false; // it had the account's data in it: nothing was sent, and nothing may keep it
-};
-
-// Volume: TALK_SAY, TALK_WHISPER or TALK_YELL.
-[[nodiscard]] TSentLine SendChatLine(IChatSending &Client, const TChatTarget &Where, std::string_view Line, int Volume);
+// Volume: TALK_SAY, TALK_WHISPER or TALK_YELL. What the field shows next: "*name* " after a private message.
+[[nodiscard]] std::string SendChatLine(IChatSending &Client, const TChatTarget &Where, std::string_view Line, int Volume);
 
 } // namespace patella

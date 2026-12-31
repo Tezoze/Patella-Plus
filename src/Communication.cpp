@@ -26,11 +26,8 @@
 #include "platform/Platform.h"
 #include "compat/span.h"
 #include "platform/SystemInformation.h"
-#include "sysinc.h"
 #include "types/FixedString.h"
-#include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -93,18 +90,6 @@ int SentTalkMode(int Mode)
 	case TALK_CHANNEL_MESSAGE: return 8;
 	default: return Mode < TALK_PRIVATE_MESSAGE ? Mode : Mode + 3;
 	}
-}
-
-// Patella-Plus: the words that an NPC answers to, for the NPCs tab, and how long its answer may take, in ms.
-constexpr std::array NpcGreetings{"hi", "hello", "ashari", "djanni'hah", "hail emperor"};
-constexpr int NpcGreetingAnswer = 5000;
-
-bool IsNpcGreeting(const char *Text)
-{
-	return std::ranges::any_of(NpcGreetings, [Text](const char *Word) {
-		const std::size_t Length = std::strlen(Word);
-		return CompareStrings(Text, Word, static_cast<int>(Length)) == 0 && std::isalpha(static_cast<unsigned char>(Text[Length])) == 0;
-	});
 }
 
 } // namespace
@@ -520,7 +505,6 @@ void patella::TCommunication::SendTalk(int Mode, const char *Text)
 {
 	PATELLA_ASSERT_VALUES(Mode==TALK_SAY || Mode==TALK_WHISPER || Mode==TALK_YELL || Mode==TALK_GAMEMASTER_REQUEST || Mode==TALK_PLAYER_ANSWER || Mode==TALK_GAMEMASTER_BROADCAST || Mode==TALK_ANONYMOUS_BROADCAST || Mode==TALK_NPC_TO, Mode);
 	PATELLA_ASSERT(Text!=nullptr);
-	if (Mode == TALK_SAY && IsNpcGreeting(Text)) GreetingTime = GetMilliseconds(); // Patella-Plus
 	Network.BeginCommand(GAME_SEND_TALK);
 	Network.SendByte(SentTalkMode(Mode));
 	Network.SendString(Text);
@@ -2091,10 +2075,9 @@ void patella::TCommunication::ReceiveTalk()
 			if (Talk().GetTextBuffer(TALK_NPC_FROM, nullptr, TALK_NPC_CHANNEL) == nullptr) {
 				Talk().CreateTextBuffer(TALK_NPC_FROM, TALK_NPC_TO, nullptr, TALK_NPC_CHANNEL);
 				Interaction().AddMessage(MESSAGE_OPEN_NPC_CHANNEL, 0, 0);
-			} else if (GreetingTime && GetMilliseconds() - *GreetingTime < NpcGreetingAnswer) {
-				Interaction().AddMessage(MESSAGE_OPEN_NPC_CHANNEL, 1, 0); // only from the default tab
 			}
-			GreetingTime.reset();
+			// Each line brings the tab to the front, from any other one (Tibia.exe 8.60 FUN_00412480).
+			Interaction().AddMessage(MESSAGE_OPEN_NPC_CHANNEL, 1, 0);
 			TargetChannel = TALK_NPC_CHANNEL;
 		}
 		break;
@@ -2289,13 +2272,13 @@ void patella::TCommunication::ReceiveTextMessage()
 		Talk().SetStatusMessage(Text, false);
 	if (Mode != TALK_STATUS_ONLY_MESSAGE)
 		Talk().AddConsoleText(0, Text, Mode, nullptr, -1, 0);
-	// Patella-Plus: 8.60 shows the default tab for an event message on its tutorial island (Tibia.exe 8.60 FUN_00413a80,
+	// Patella-Plus: 8.60 shows the server log for an event message on its tutorial island (Tibia.exe 8.60 FUN_00413a80,
 	// FUN_004d76e0's area, message 0x39: FUN_00427ce0).
 	if (Mode == TALK_EVENT_MESSAGE && patella::UsesTalkModes860(Preferences().GetClientVersion())) {
 		int x, y, z;
 		Map.GetPosition(&x, &y, &z);
 		if (In(x, 0x7ce0, 0x7d67) && In(y, 0x7dfc, 0x7e2c) && In(z, 4, 9))
-			Interaction().AddMessage(MESSAGE_SHOW_DEFAULT_CHANNEL, 0, 0);
+			Interaction().AddMessage(MESSAGE_SHOW_SERVER_LOG, 0, 0);
 	}
 }
 

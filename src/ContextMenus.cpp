@@ -1067,7 +1067,7 @@ void TRequestContextMenu::HandleEvent(int Event)
 
 // --- TChannelContextMenu -------------------------------------------------------
 
-// The default channel cannot be closed; a private channel of the
+// The default channel and 8.60's "Server Log" cannot be closed; a private channel of the
 // player's own gets "Invite player" and "Exclude player".
 TChannelContextMenu::TChannelContextMenu(const std::string &_Key)
 {
@@ -1075,7 +1075,7 @@ TChannelContextMenu::TChannelContextMenu(const std::string &_Key)
 	const patella::TChats::TChat *Chat = Chats().Find(Key);
 	PATELLA_ASSERT(Chat!=nullptr);
 	TTalkBuffer *TextBuffer = Chat->Buffer;
-	if (!TextBuffer->IsDefault()) {
+	if (!TextBuffer->IsDefault() && !TextBuffer->IsServerLog()) {
 		if (TextBuffer->IsSelected() && TextBuffer->IsPrivateChannel()) {
 			AddEntry(EVENT_MENU_INVITE_PRIVATE, "Invite player", nullptr);
 			AddEntry(EVENT_MENU_EXCLUDE_PRIVATE, "Exclude player", nullptr);

@@ -217,7 +217,7 @@ const char *TPreferences::GetMessageOfTheDay() const
 
 void TPreferences::SetInfoMessages(bool Value)
 {
-	InfoMessages = Value;
+	(patella::HasConsoleOptions860(GetClientVersion()) ? InfoMessages860 : InfoMessages) = Value;
 }
 
 void TPreferences::SetEventMessages(bool Value)
@@ -227,12 +227,12 @@ void TPreferences::SetEventMessages(bool Value)
 
 void TPreferences::SetStatusMessages(bool Value)
 {
-	StatusMessages = Value;
+	(patella::HasConsoleOptions860(GetClientVersion()) ? StatusMessages860 : StatusMessages) = Value;
 }
 
 void TPreferences::SetTimeStamps(bool Value)
 {
-	TimeStamps = Value;
+	(patella::HasConsoleOptions860(GetClientVersion()) ? TimeStamps860 : TimeStamps) = Value;
 }
 
 void TPreferences::SetPrivateMessages(bool Value)
@@ -242,7 +242,7 @@ void TPreferences::SetPrivateMessages(bool Value)
 
 bool TPreferences::GetInfoMessages() const
 {
-	return patella::buildconfig::Enforce(patella::buildconfig::OptionInfoMessages, InfoMessages);
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionInfoMessages, patella::HasConsoleOptions860(GetClientVersion()) ? InfoMessages860 : InfoMessages);
 }
 
 bool TPreferences::GetEventMessages() const
@@ -252,12 +252,12 @@ bool TPreferences::GetEventMessages() const
 
 bool TPreferences::GetStatusMessages() const
 {
-	return patella::buildconfig::Enforce(patella::buildconfig::OptionStatusMessages, StatusMessages);
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionStatusMessages, patella::HasConsoleOptions860(GetClientVersion()) ? StatusMessages860 : StatusMessages);
 }
 
 bool TPreferences::GetTimeStamps() const
 {
-	return patella::buildconfig::Enforce(patella::buildconfig::OptionTimeStamps, TimeStamps);
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionTimeStamps, patella::HasConsoleOptions860(GetClientVersion()) ? TimeStamps860 : TimeStamps);
 }
 
 bool TPreferences::GetPrivateMessages() const
@@ -592,12 +592,12 @@ void TPreferences::SetExperienceBar(bool Value)
 
 bool TPreferences::GetLevelsInConsole() const
 {
-	return patella::buildconfig::Enforce(patella::buildconfig::OptionLevelsInConsole, LevelsInConsole);
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionLevelsInConsole, patella::HasConsoleOptions860(GetClientVersion()) ? LevelsInConsole : LevelsInConsole800);
 }
 
 void TPreferences::SetLevelsInConsole(bool Value)
 {
-	LevelsInConsole = Value;
+	(patella::HasConsoleOptions860(GetClientVersion()) ? LevelsInConsole : LevelsInConsole800) = Value;
 }
 
 int TPreferences::GetAmbientLight() const
@@ -748,9 +748,12 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	LastMotD = 0;
 	MotD = nullptr;
 	InfoMessages = false;
+	InfoMessages860 = true;
 	EventMessages = true;
 	StatusMessages = false;
+	StatusMessages860 = true;
 	TimeStamps = false;
+	TimeStamps860 = true;
 	PrivateMessages = true;
 	OpenChannels.clear();
 	ClassicControl = false;
@@ -784,6 +787,7 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	StaminaBar = true;
 	ExperienceBar = true; // Patella-Plus: 8.60
 	LevelsInConsole = true;
+	LevelsInConsole800 = false;
 	AmbientLight = 32;
 	SortOrderBuy = 0;  // Patella-Plus: 8.60's (Tibia.exe 8.60 FUN_00513970)
 	SortOrderSell = 2; // Patella-Plus: 8.60's
@@ -1275,9 +1279,12 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 		Values.OpenDialogs.push_back(OpenDialogs(i));
 	Values.LastMotD = LastMotD;
 	Values.InfoMessages = InfoMessages;
+	Values.InfoMessages860 = InfoMessages860;
 	Values.EventMessages = EventMessages;
 	Values.StatusMessages = StatusMessages;
+	Values.StatusMessages860 = StatusMessages860;
 	Values.TimeStamps = TimeStamps;
+	Values.TimeStamps860 = TimeStamps860;
 	Values.PrivateMessages = PrivateMessages;
 	Values.OpenChannels = OpenChannels;
 	Values.ClassicControl = ClassicControl;
@@ -1344,6 +1351,7 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.StaminaBar = StaminaBar;
 	Values.ExperienceBar = ExperienceBar; // Patella-Plus: 8.60
 	Values.LevelsInConsole = LevelsInConsole;
+	Values.LevelsInConsole800 = LevelsInConsole800;
 	Values.AmbientLight = AmbientLight;
 	Values.SortOrderBuy = SortOrderBuy; // Patella-Plus: 8.60
 	Values.SortOrderSell = SortOrderSell;
@@ -1410,9 +1418,12 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	}
 	LastMotD = Values.LastMotD;
 	InfoMessages = Values.InfoMessages;
+	InfoMessages860 = Values.InfoMessages860;
 	EventMessages = Values.EventMessages;
 	StatusMessages = Values.StatusMessages;
+	StatusMessages860 = Values.StatusMessages860;
 	TimeStamps = Values.TimeStamps;
+	TimeStamps860 = Values.TimeStamps860;
 	PrivateMessages = Values.PrivateMessages;
 	OpenChannels.insert(OpenChannels.end(), Values.OpenChannels.begin(), Values.OpenChannels.end());
 	ClassicControl = Values.ClassicControl;
@@ -1471,6 +1482,7 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	StaminaBar = Values.StaminaBar;
 	ExperienceBar = Values.ExperienceBar; // Patella-Plus: 8.60
 	LevelsInConsole = Values.LevelsInConsole;
+	LevelsInConsole800 = Values.LevelsInConsole800;
 	AmbientLight = std::clamp(Values.AmbientLight, 0, 128);
 	SortOrderBuy = std::clamp(Values.SortOrderBuy, 0, 2); // Patella-Plus: 8.60
 	SortOrderSell = std::clamp(Values.SortOrderSell, 0, 2);
@@ -1498,9 +1510,12 @@ void TPreferences::ApplyFixedOptions()
 	NoStretching = Enforce(OptionNoStretching, NoStretching);
 	BuddyHideOffline = Enforce(OptionBuddyHideOffline, BuddyHideOffline);
 	InfoMessages = Enforce(OptionInfoMessages, InfoMessages);
+	InfoMessages860 = Enforce(OptionInfoMessages, InfoMessages860);
 	EventMessages = Enforce(OptionEventMessages, EventMessages);
 	StatusMessages = Enforce(OptionStatusMessages, StatusMessages);
+	StatusMessages860 = Enforce(OptionStatusMessages, StatusMessages860);
 	TimeStamps = Enforce(OptionTimeStamps, TimeStamps);
+	TimeStamps860 = Enforce(OptionTimeStamps, TimeStamps860);
 	PrivateMessages = Enforce(OptionPrivateMessages, PrivateMessages);
 	ClassicControl = Enforce(OptionClassicControl, ClassicControl);
 	AutoChaseOff = Enforce(OptionAutoChaseOff, AutoChaseOff);
@@ -1548,6 +1563,7 @@ void TPreferences::ApplyFixedOptions()
 	StaminaBar = Enforce(OptionStaminaBar, StaminaBar);
 	ExperienceBar = Enforce(OptionExperienceBar, ExperienceBar); // Patella-Plus: 8.60
 	LevelsInConsole = Enforce(OptionLevelsInConsole, LevelsInConsole);
+	LevelsInConsole800 = Enforce(OptionLevelsInConsole, LevelsInConsole800);
 	AmbientLight = Enforce(OptionAmbientLight, AmbientLight);
 	SortOrderBuy = Enforce(OptionSortOrderBuy, SortOrderBuy); // Patella-Plus: 8.60
 	SortOrderSell = Enforce(OptionSortOrderSell, SortOrderSell);

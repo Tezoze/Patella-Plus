@@ -66,10 +66,8 @@ public:
 	void SetConnectionState(int State);
 	[[nodiscard]] int GetConnectionState() const;
 	[[nodiscard]] int GetAccountNumber() const;
-	[[nodiscard]] const char *GetAccountNumberString() const;
 	[[nodiscard]] const char *GetAccountName() const;
 	[[nodiscard]] const char *GetAccountPassword() const;
-	[[nodiscard]] bool HoldsAccountData(const char *Text) const; // Patella-Plus: a text that may not be sent
 	void SetAccountCharacters(int Number);
 	void SetPremiumDays(int Days);
 	[[nodiscard]] int GetAccountCharacters() const;
@@ -97,14 +95,13 @@ private:
 	std::unique_ptr<TCharacter[]> Characters;
 	int AccountCharacters{}; // name from an assertion
 	TFixedString<30> AccountPassword{};
-	TFixedString<12> AccountNumberString{};
 	int AccountNumber{};
 	// Patella-Plus: 8.60's account name (Tibia.exe 8.60 DAT_0079cf04, 31 bytes), empty with an account number.
 	TFixedString<31> AccountName{};
 	int ConnectionState{}; // see SetConnectionState
 
-	// SetAccount copies up to 30 bytes of the password and ends the number's text at its twelfth byte.
-	static_assert(sizeof(AccountPassword) == 30 && sizeof(AccountNumberString) == 12, "SetAccount's buffers");
+	// SetAccount copies up to 30 bytes of the password.
+	static_assert(sizeof(AccountPassword) == 30, "SetAccount's buffer");
 };
 
 // Status.cpp's user interaction: the globals that are not the session's are the members, with the same initial values

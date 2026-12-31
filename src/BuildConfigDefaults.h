@@ -147,10 +147,10 @@ inline constexpr std::optional<int> OptionNoStretching = optional;         // (c
 inline constexpr std::optional<bool> OptionWindowsMousepointer = optional; // (true)
 inline constexpr std::optional<bool> OptionAntialiasing = optional;        // (false) Patella-Plus
 // Console Options.
-inline constexpr std::optional<bool> OptionInfoMessages = optional;    // (false)
+inline constexpr std::optional<bool> OptionInfoMessages = optional;    // (false; true with 8.60)
 inline constexpr std::optional<bool> OptionEventMessages = optional;   // (true)
-inline constexpr std::optional<bool> OptionStatusMessages = optional;  // (false)
-inline constexpr std::optional<bool> OptionTimeStamps = optional;      // (false)
+inline constexpr std::optional<bool> OptionStatusMessages = optional;  // (false; true with 8.60)
+inline constexpr std::optional<bool> OptionTimeStamps = optional;      // (false; true with 8.60)
 inline constexpr std::optional<bool> OptionPrivateMessages = optional; // (true)
 // Network Options.
 inline constexpr std::optional<bool> OptionTestServerLogin = optional; // (false)
@@ -174,7 +174,7 @@ inline constexpr std::optional<bool> OptionMagLevelBar = optional;              
 inline constexpr std::optional<std::array<bool, 7>> OptionSkillBars = optional; // (all true)
 inline constexpr std::optional<bool> OptionStaminaBar = optional;               // (true) Patella-Plus: 8.00's stamina bar
 inline constexpr std::optional<bool> OptionExperienceBar = optional;            // (true) Patella-Plus: 8.60's experience bar
-inline constexpr std::optional<bool> OptionLevelsInConsole = optional;          // (true) Patella-Plus: 8.00's speaker levels
+inline constexpr std::optional<bool> OptionLevelsInConsole = optional;          // (true; false with 8.00) Patella-Plus: 8.00's speaker levels
 inline constexpr std::optional<int> OptionAmbientLight = optional;              // (32) Patella-Plus: 8.00's ambient light, 0-128
 // The VIP list's menu: "Hide offline VIPs".
 inline constexpr std::optional<bool> OptionBuddyHideOffline = optional; // (false)

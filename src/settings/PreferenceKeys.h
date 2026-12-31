@@ -16,6 +16,8 @@
 //	ContentWindow<n>=ID,Size              n 1, 2, ...: the side bar's window sizes, in their order
 //	BuddySortmethods=2,1,0
 //	BuddyHideOffline, InfoMessages, EventMessages, StatusMessages, TimeStamps, PrivateMessages
+//	InfoMessages860, StatusMessages860, TimeStamps860   Patella-Plus: the same options with 8.60 (yes)
+//	LevelsInConsole, LevelsInConsole800   Patella-Plus: the level behind a speaker's name, with 8.60 (yes) and with 8.00 (no)
 //	OpenDialogs=1,4                       the numbers, in their order (empty: none)
 //	OpenChannel=5,7                       the same
 //	ClassicControl, AutoChaseOff, SecureMode
@@ -168,6 +170,9 @@ struct TPreferenceValues {
 	bool EventMessages = true;
 	bool StatusMessages = false;
 	bool TimeStamps = false;
+	bool InfoMessages860 = true; // Patella-Plus: the same three with 8.60, whose original begins with them on
+	bool StatusMessages860 = true;
+	bool TimeStamps860 = true;
 	bool PrivateMessages = true;
 	std::vector<int> OpenChannels;
 	bool ClassicControl = false;
@@ -212,10 +217,11 @@ struct TPreferenceValues {
 	bool ShowNewHints = true;
 	bool LevelBar = true;
 	bool MagLevelBar = true;
-	bool StaminaBar = true;      // Patella-Plus: 8.00
-	bool ExperienceBar = true;   // Patella-Plus: 8.60
-	bool LevelsInConsole = true; // Patella-Plus: 8.00
-	int AmbientLight = 32;       // Patella-Plus: 8.00, 0-128
+	bool StaminaBar = true;          // Patella-Plus: 8.00
+	bool ExperienceBar = true;       // Patella-Plus: 8.60
+	bool LevelsInConsole = true;     // Patella-Plus: 8.60's
+	bool LevelsInConsole800 = false; // Patella-Plus: 8.00's, whose original begins with it off
+	int AmbientLight = 32;           // Patella-Plus: 8.00, 0-128
 	// Patella-Plus: 8.60's NPC trade window; the sort orders 0-2.
 	int SortOrderBuy = 0;
 	int SortOrderSell = 2;

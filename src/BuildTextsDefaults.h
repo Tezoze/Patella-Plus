@@ -46,11 +46,6 @@ inline constexpr const char *SettingsFileComment = "# Patella-Modern's settings"
 inline constexpr const char *HintsCaption = "Hints for Tibia";
 // The first check box of General Options (OptionClassicControl in BuildConfigDefaults.h).
 inline constexpr const char *ClassicControlLabel = "Tibia Classic Control";
-// The warning instead of a message that holds the account number or the password (the message is not sent).
-inline constexpr const char *NeverGiveAccountWarning = "Warning!\n"
-													   "Never give your account number or your password to anybody!\n"
-													   "Not even gamemasters or CipSoft members will need this data.\n"
-													   "People asking you for this information are trying to hack you!";
 
 // --- The help mode's bubbles ------------------------------------------------------------------------------------
 //

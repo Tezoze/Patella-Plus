@@ -319,10 +319,11 @@ private:
 	int WindowedHeight = 400;
 	std::array<bool, SKILLS> SkillBars{}; // "SkillBars = {...}"
 	bool MagLevelBar{};
-	bool StaminaBar{};      // Patella-Plus
-	bool ExperienceBar{};   // Patella-Plus: 8.60
-	bool LevelsInConsole{}; // Patella-Plus
-	int AmbientLight{};     // Patella-Plus
+	bool StaminaBar{};         // Patella-Plus
+	bool ExperienceBar{};      // Patella-Plus: 8.60
+	bool LevelsInConsole{};    // Patella-Plus
+	bool LevelsInConsole800{}; // Patella-Plus: 8.00's
+	int AmbientLight{};        // Patella-Plus
 	// Patella-Plus: 8.60's NPC trade window.
 	int SortOrderBuy{};
 	int SortOrderSell{};
@@ -374,9 +375,12 @@ private:
 	// NumberOfOpenChannels: OpenChannels.size().
 	bool PrivateMessages{};
 	bool TimeStamps{};
+	bool TimeStamps860{}; // Patella-Plus: 8.60's
 	bool StatusMessages{};
+	bool StatusMessages860{}; // Patella-Plus: 8.60's
 	bool EventMessages{};
 	bool InfoMessages{};
+	bool InfoMessages860{};    // Patella-Plus: 8.60's
 	char *MotD = nullptr;      // text of the message of the day
 	int LastMotD{};            // its number
 	int NumberOfOpenDialogs{}; // "OpenDialogs = ..."

@@ -145,7 +145,6 @@ static_assert(check::IsText(StartCorruptedText), "StartCorruptedText must be ASC
 static_assert(check::IsText(LeaveQuestion), "LeaveQuestion must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(HintsCaption), "HintsCaption must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(ClassicControlLabel), "ClassicControlLabel must be ASCII text that is not empty, with no control character but \n");
-static_assert(check::IsText(NeverGiveAccountWarning), "NeverGiveAccountWarning must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(HintTitleFirstLogin), "HintTitleFirstLogin must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(HintTitleNpcCipfried), "HintTitleNpcCipfried must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(HintTitleRookgaardCrossroad), "HintTitleRookgaardCrossroad must be ASCII text that is not empty, with no control character but \n");

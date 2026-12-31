@@ -385,8 +385,8 @@ public:
 	virtual std::string CloseChat(std::string_view Key) = 0;
 	virtual std::string SetServerMessages(std::string_view Key, bool IsOn) = 0;
 	virtual std::string ChatMenu(std::string_view Key) = 0; // as VipMenu
-	// As the console's line. Rest: what stands in it next; nothing: the text had the account's data in it, and isn't to be kept.
-	virtual std::string SendChat(std::string_view Key, std::string_view Text, std::optional<std::string> &Rest) = 0;
+	// As the console's line. Rest: what stands in it next.
+	virtual std::string SendChat(std::string_view Key, std::string_view Text, std::string &Rest) = 0;
 	virtual void SetVolume(std::string_view Volume) = 0; // of VolumeWords; "say" again after a line
 	virtual void OpenLine() = 0;                         // where the letters walk: they write until the line is sent
 	// Of what the client asks. Answer: a button's name, or the number of a menu's entry; what is wrong with the values, for the player to read, or

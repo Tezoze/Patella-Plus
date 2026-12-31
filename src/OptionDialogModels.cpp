@@ -488,11 +488,12 @@ std::vector<TSwitch> ConsoleSwitches()
 {
 	using namespace buildconfig;
 	const bool Is800 = UsesInterface800(VersionNow());
-	return {{"infoMessages", "Show Info Messages in Console", IsForced(OptionInfoMessages), &TPreferences::GetInfoMessages, &TPreferences::SetInfoMessages, true, "What you look at, and other information", Fresh().InfoMessages},
+	const bool Is860 = HasConsoleOptions860(VersionNow());
+	return {{"infoMessages", "Show Info Messages in Console", IsForced(OptionInfoMessages), &TPreferences::GetInfoMessages, &TPreferences::SetInfoMessages, true, "What you look at, and other information", Is860 ? Fresh().InfoMessages860 : Fresh().InfoMessages},
 		{"eventMessages", "Show Event Messages in Console", IsForced(OptionEventMessages), &TPreferences::GetEventMessages, &TPreferences::SetEventMessages, true, "Loot, damage and advances", Fresh().EventMessages},
-		{"statusMessages", "Show Status Messages in Console", IsForced(OptionStatusMessages), &TPreferences::GetStatusMessages, &TPreferences::SetStatusMessages, true, "The short white lines below the map", Fresh().StatusMessages},
-		{"timeStamps", Is800 ? "Show Timestamps in Console" : "Show Timestamp in Console", IsForced(OptionTimeStamps), &TPreferences::GetTimeStamps, &TPreferences::SetTimeStamps, true, "The time before each line", Fresh().TimeStamps},
-		{"levelsInConsole", "Show Levels in Console", IsForced(OptionLevelsInConsole) || !Is800, &TPreferences::GetLevelsInConsole, &TPreferences::SetLevelsInConsole, true, "The level behind the name of who speaks", Fresh().LevelsInConsole},
+		{"statusMessages", "Show Status Messages in Console", IsForced(OptionStatusMessages), &TPreferences::GetStatusMessages, &TPreferences::SetStatusMessages, true, "The short white lines below the map", Is860 ? Fresh().StatusMessages860 : Fresh().StatusMessages},
+		{"timeStamps", Is800 ? "Show Timestamps in Console" : "Show Timestamp in Console", IsForced(OptionTimeStamps), &TPreferences::GetTimeStamps, &TPreferences::SetTimeStamps, true, "The time before each line", Is860 ? Fresh().TimeStamps860 : Fresh().TimeStamps},
+		{"levelsInConsole", "Show Levels in Console", IsForced(OptionLevelsInConsole) || !Is800, &TPreferences::GetLevelsInConsole, &TPreferences::SetLevelsInConsole, true, "The level behind the name of who speaks", Is860 ? Fresh().LevelsInConsole : Fresh().LevelsInConsole800},
 		{"privateMessages", "Show Private Messages in Game Window", IsForced(OptionPrivateMessages), &TPreferences::GetPrivateMessages, &TPreferences::SetPrivateMessages, true, "Private messages also stand over the map", Fresh().PrivateMessages}};
 }
 
@@ -531,7 +532,7 @@ public:
 			const THotkey &Its = Hotkeys[static_cast<std::size_t>(Index)];
 			const char *const Row = Index < 12 ? "" : Index < 24 ? "Shift+"
 																 : "Control+";
-			All.push_back({TTable{{"key", Text(std::format("{}F{}", Row, Index % 12 + 1))}, {"text", Text(IsHidden(Its) ? "" : Its.Letters)}, {"isHidden", Flag(IsHidden(Its))}, {"isSent", Flag(Its.IsSent)}, {"object", Number(Its.Object)}, {"count", Number(Its.Data)},
+			All.push_back({TTable{{"key", Text(std::format("{}F{}", Row, Index % 12 + 1))}, {"text", Text(Its.Letters)}, {"isSent", Flag(Its.IsSent)}, {"object", Number(Its.Object)}, {"count", Number(Its.Data)},
 				{"use", Number(Its.Use)}, {"hasUse", Flag(Its.Object != 0 && ObjectTypes().GetObjectFlag(Its.Object, MULTIUSE))}}});
 		}
 		To.insert_or_assign("most", Number(MostLetters));
@@ -559,7 +560,7 @@ public:
 			if (NumberOf(To, "object", 0) != One.Object) One.Object = One.Data = One.Use = 0;
 			else if (const int Use = NumberOf(To, "use", One.Use); In(Use, HOTKEY_USE_CROSSHAIRS, HOTKEY_USE_YOURSELF)) One.Use = Use;
 			if (One.Object != 0) One.Letters.clear();
-			else if (!IsHidden(One) || !FlagOf(To, "isHidden")) One.Letters = TextOf(To, "text");
+			else One.Letters = TextOf(To, "text");
 			std::erase_if(One.Letters, [](char Letter) { return static_cast<unsigned char>(Letter) < ' '; });
 			One.IsSent = !One.Letters.empty() && FlagOf(To, "isSent");
 			Preferences().SetHotkey(static_cast<int>(Index), One.Letters.c_str(), One.IsSent);
@@ -583,8 +584,6 @@ private:
 		bool IsSent = false;
 		int Object = 0, Data = 0, Use = 0;
 	};
-	// The number or the password of the account: no module gets it, and it stays until the player writes something else.
-	[[nodiscard]] static bool IsHidden(const THotkey &Its) { return !Its.Letters.empty() && Session().HoldsAccountData(Its.Letters.c_str()); }
 
 	bool HasObjects;
 	int Chosen = 0;

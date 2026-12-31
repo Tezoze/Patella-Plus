@@ -114,8 +114,9 @@ public:
 	virtual void Remove(int lineNumber);
 	virtual void Clear();
 	// IsDefault: the console's assertion "GetTextBuffer()->IsDefault()==false".
-	virtual bool IsDefault(); // TTalk's DefaultTextBuffer (below)
-	virtual bool AcceptMessages() { return IsDefault(); }
+	virtual bool IsDefault();               // TTalk's DefaultTextBuffer (below)
+	[[nodiscard]] bool IsServerLog() const; // Patella-Plus: TTalk's ServerLogBuffer, a default one too
+	virtual bool AcceptMessages() { return IsDefault() || IsServerLog(); }
 	virtual bool IsRuleViolation() { return false; }
 	virtual bool IsRuleViolationChannel() { return false; }
 	virtual bool IsPrivateChannel() { return false; }
@@ -308,6 +309,9 @@ private:
 public:
 	// Public: MainWindow.cpp, the map's console (Client.cpp) and TTalkBuffer::IsDefault read it.
 	TTalkBuffer *DefaultTextBuffer{};
+	TTalkBuffer *ServerLogBuffer{}; // Patella-Plus: 8.60's second default buffer (Tibia.exe 8.60 DAT_007e07a4)
+	// Patella-Plus: the one of the two that gets the server's and the client's messages.
+	[[nodiscard]] TTalkBuffer *MessagesBuffer() const;
 
 private:
 	int TalkThrottle{};
@@ -328,4 +332,8 @@ patella::TTalk &Talk();
 inline bool TTalkBuffer::IsDefault()
 {
 	return this == Talk().DefaultTextBuffer;
+}
+inline bool TTalkBuffer::IsServerLog() const
+{
+	return this == Talk().ServerLogBuffer;
 }

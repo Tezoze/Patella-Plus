@@ -327,12 +327,6 @@ void TScreenWindow::TendLine()
 void TScreenWindow::PressLine(int Key, bool IsRepeat)
 {
 	if (!IsSeen() || !Page) return;
-	// The modules get the line with these keys, so the account's data goes before.
-	const int Code = Key & KEY_CODE_MASK;
-	if ((Code == KEY_RETURN || Code == KEY_UP || Code == KEY_DOWN) && Screen->IsTyping() && Session().HoldsAccountData(ToClient(Screen->IdleText()).c_str())) {
-		(void)Screen->SetIdleText("");
-		if (Code == KEY_RETURN) return GUI().MainWindow->Chats->Hold();
-	}
 	(void)Page->KeyPress(Key, IsRepeat);
 }
 

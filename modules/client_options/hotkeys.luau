@@ -4,7 +4,7 @@
 
 local corelib = modules.require("corelib")
 
-type Hotkey = { key: string, text: string, isHidden: boolean?, isSent: boolean, object: number, count: number, use: number, hasUse: boolean }
+type Hotkey = { key: string, text: string, isSent: boolean, object: number, count: number, use: number, hasUse: boolean }
 
 -- By use, from 0 on.
 local USES = {
@@ -15,7 +15,7 @@ local USES = {
 local BUTTONS = { { use = 2, y = 226, text = "Use on yourself" }, { use = 1, y = 259, text = "Use on target" }, { use = 0, y = 293, text = "With crosshairs" } }
 
 local function rowOf(its: Hotkey): any
-	local text, class = if its.isHidden then "(not shown)" else its.text, if its.isSent then "client-hotkey-sent" else "client-hotkey"
+	local text, class = its.text, if its.isSent then "client-hotkey-sent" else "client-hotkey"
 	if its.object ~= 0 then
 		local use = if its.hasUse then USES[its.use] else { text = "(use object)", class = "client-hotkey-use" }
 		text, class = use.text, use.class
@@ -51,7 +51,7 @@ return function(parent: Element, values: any, note: () -> (), pick: () -> ()): P
 		field.set(if isText then its.text else "")
 		field.setUsable(isText)
 		sent.set(isText and its.isSent)
-		sent.setUsable(isText and (its.text ~= "" or its.isHidden == true))
+		sent.setUsable(isText and its.text ~= "")
 		if isText and isSeen then
 			field.focus()
 		end
@@ -81,7 +81,7 @@ return function(parent: Element, values: any, note: () -> (), pick: () -> ()): P
 			note()
 		elseif name == "text" then
 			change(function(its)
-				its.text, its.isHidden = field.get(), nil
+				its.text = field.get()
 				its.isSent = its.isSent and its.text ~= ""
 			end)
 		elseif name == "isSent" then
@@ -109,7 +109,7 @@ return function(parent: Element, values: any, note: () -> (), pick: () -> ()): P
 			change(function(its)
 				if its.object ~= 0 then
 					its.object, its.count, its.use, its.hasUse = 0, 0, 0, false
-					its.text, its.isHidden, its.isSent = "", nil, false
+					its.text, its.isSent = "", false
 				end
 			end)
 		end })
@@ -141,14 +141,14 @@ return function(parent: Element, values: any, note: () -> (), pick: () -> ()): P
 		values = function()
 			local all = {}
 			for index, its in hotkeys do
-				all[index] = { text = its.text, isHidden = its.isHidden, isSent = its.isSent, object = its.object, use = its.use }
+				all[index] = { text = its.text, isSent = its.isSent, object = its.object, use = its.use }
 			end
 			return { chosen = list.selected(), hotkeys = all }
 		end,
 		fill = function(kept: any)
 			for index, its in hotkeys do
 				local own = kept.hotkeys[index]
-				its.text, its.isHidden, its.isSent = own.text, own.isHidden, own.isSent
+				its.text, its.isSent = own.text, own.isSent
 				if own.object == 0 then
 					its.object, its.count, its.hasUse = 0, 0, false
 				end

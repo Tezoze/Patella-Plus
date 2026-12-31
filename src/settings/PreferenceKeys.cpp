@@ -479,9 +479,12 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	Put(File, "OpenDialogs", Numbers(Values.OpenDialogs));
 	Put(File, "LastMotD", Number(Values.LastMotD));
 	Put(File, "InfoMessages", YesNo(Values.InfoMessages));
+	Put(File, "InfoMessages860", YesNo(Values.InfoMessages860));
 	Put(File, "EventMessages", YesNo(Values.EventMessages));
 	Put(File, "StatusMessages", YesNo(Values.StatusMessages));
+	Put(File, "StatusMessages860", YesNo(Values.StatusMessages860));
 	Put(File, "TimeStamps", YesNo(Values.TimeStamps));
+	Put(File, "TimeStamps860", YesNo(Values.TimeStamps860));
 	Put(File, "PrivateMessages", YesNo(Values.PrivateMessages));
 	Put(File, "OpenChannel", Numbers(Values.OpenChannels));
 	Put(File, "ClassicControl", YesNo(Values.ClassicControl));
@@ -551,6 +554,7 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	Put(File, "StaminaBar", YesNo(Values.StaminaBar));
 	Put(File, "ExperienceBar", YesNo(Values.ExperienceBar)); // Patella-Plus: 8.60
 	Put(File, "LevelsInConsole", YesNo(Values.LevelsInConsole));
+	Put(File, "LevelsInConsole800", YesNo(Values.LevelsInConsole800));
 	Put(File, "AmbientLight", Number(Values.AmbientLight));
 	Put(File, "SortOrderBuy", Number(Values.SortOrderBuy)); // Patella-Plus: 8.60
 	Put(File, "SortOrderSell", Number(Values.SortOrderSell));
@@ -683,9 +687,12 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 	}
 	Read.Number("LastMotD", Values.LastMotD);
 	Read.Flag("InfoMessages", Values.InfoMessages);
+	Read.Flag("InfoMessages860", Values.InfoMessages860);
 	Read.Flag("EventMessages", Values.EventMessages);
 	Read.Flag("StatusMessages", Values.StatusMessages);
+	Read.Flag("StatusMessages860", Values.StatusMessages860);
 	Read.Flag("TimeStamps", Values.TimeStamps);
+	Read.Flag("TimeStamps860", Values.TimeStamps860);
 	Read.Flag("PrivateMessages", Values.PrivateMessages);
 	Read.NumberList("OpenChannel", Values.OpenChannels);
 	Read.Flag("ClassicControl", Values.ClassicControl);
@@ -749,6 +756,7 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 	Read.Flag("StaminaBar", Values.StaminaBar);
 	Read.Flag("ExperienceBar", Values.ExperienceBar); // Patella-Plus: 8.60
 	Read.Flag("LevelsInConsole", Values.LevelsInConsole);
+	Read.Flag("LevelsInConsole800", Values.LevelsInConsole800);
 	Read.Number("AmbientLight", Values.AmbientLight);
 	Read.Number("SortOrderBuy", Values.SortOrderBuy); // Patella-Plus: 8.60
 	Read.Number("SortOrderSell", Values.SortOrderSell);

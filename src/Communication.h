@@ -13,7 +13,6 @@
 #include "Protocol.h" // the packet types of the Send functions and of ReceivePackets (Control.cpp), named
 #include <array>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -295,9 +294,6 @@ private:
 	// Patella-Plus: 8.60's sequence number of attack and follow (Tibia.exe 8.60 DAT_0063da40): one counter for both,
 	// raised before each SendAttack and SendFollow, never reset; 0xa3 cancels the attack only for 0 or the last number.
 	uint32 AttackSequence{};
-	// Patella-Plus: the player greeted an NPC aloud at this GetMilliseconds() time, none once an NPC answered. The answer
-	// brings an NPCs tab that is open already to the front, where the conversation goes on.
-	std::optional<int> GreetingTime;
 
 	TNetwork &Network;
 	// TMapState's objects.

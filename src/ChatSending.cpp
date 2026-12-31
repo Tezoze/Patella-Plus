@@ -39,7 +39,7 @@ int ModeOf(char Command, int Other)
 	}
 }
 
-// Its is what the line does without a command. The text keeps the blanks before it: what is looked at for the account's data has them.
+// Its is what the line does without a command. The text keeps the blanks before it.
 void Read(std::string_view Line, TRead &Its)
 {
 	Line.remove_prefix((std::min)(Line.find_first_not_of(Blanks), Line.size()));
@@ -100,7 +100,7 @@ void Send(IChatSending &Client, const TRead &Its, int Channel)
 
 } // namespace
 
-TSentLine SendChatLine(IChatSending &Client, const TChatTarget &Where, std::string_view Line, int Volume)
+std::string SendChatLine(IChatSending &Client, const TChatTarget &Where, std::string_view Line, int Volume)
 {
 	std::string Whole(Line.substr(0, Line.find('\0')).substr(0, MaxChatLine));
 	std::ranges::replace_if(Whole, [](char Letter) { return static_cast<unsigned char>(Letter) < ' '; }, ' '); // the field takes none
@@ -108,11 +108,6 @@ TSentLine SendChatLine(IChatSending &Client, const TChatTarget &Where, std::stri
 	Its.Mode = !Where.HasVolume ? Where.Mode : Volume == Whisper || Volume == Yell ? Volume
 																				   : Say;
 	Its.Name = Where.Name;
-	// All of it, also the name of the one who is to get it: more than the original looked at.
-	if (Client.HoldsAccountData(Whole)) {
-		Client.WarnOfAccountData();
-		return {.Rest = {}, .IsHeld = true};
-	}
 	Read(Whole, Its);
 	if (!Its.Text.empty()) {
 		Its.Text = Client.MaskLinks(std::move(Its.Text));
@@ -128,7 +123,7 @@ TSentLine SendChatLine(IChatSending &Client, const TChatTarget &Where, std::stri
 		Send(Client, Its, Where.Channel);
 	}
 	if (Its.Mode != Private || Its.Name.empty() || Client.IsSameName(Where.Name, Its.Name)) return {};
-	return {.Rest = std::format("*{}* ", std::string_view(Its.Name).substr(0, MostOfName))};
+	return std::format("*{}* ", std::string_view(Its.Name).substr(0, MostOfName));
 }
 
 } // namespace patella
