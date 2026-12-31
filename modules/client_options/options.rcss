@@ -16,3 +16,6 @@
 .client-hotkey-target, .corelib-list > .rows > .bar.client-hotkey-target { color: #ffb0b0; }
 .client-hotkey-yourself, .corelib-list > .rows > .bar.client-hotkey-yourself { color: #b0ffb0; }
 .client-hotkey-crosshairs, .corelib-list > .rows > .bar.client-hotkey-crosshairs { color: #c87d7d; }
+.client-options-page { position: absolute; top: 0; overflow: hidden auto; }
+.client-options-page > .inside { position: relative; }
+.client-option-found { position: absolute; box-sizing: border-box; border: 1px #ffffff; pointer-events: none; }

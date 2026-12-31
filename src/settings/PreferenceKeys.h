@@ -24,6 +24,14 @@
 //	FloatingWindows                       Patella-Plus, not in Tibia.cfg: the client's own windows can leave their column (yes)
 //	ActionBar                             Patella-Plus, not in Tibia.cfg: the slots between the map and the console (no)
 //	LeftSidePanel, RightSidePanel         Patella-Plus, not in Tibia.cfg: one more column of windows at that side (no)
+//	ActionBarLocked, ActionBarKeys        Patella-Plus: nothing on it can be changed (no); its slots show their keys (yes)
+//	HighlightMouse                        Patella-Plus: a frame round what is under the mouse (no)
+//	ManaBar                               Patella-Plus: the mana bar below the player's own health bar on the map (no)
+//	HealthCircle                          Patella-Plus: the health as an arc left of the player on the map (no)
+//	ManaCircle                            Patella-Plus: the mana as an arc right of the player on the map (no)
+//	ClassicClient                         Patella-Plus: the original's options windows, and nothing that Patella-Plus has added (no)
+//	ShowFramerate, ShowPing, VSync        Patella-Plus (no)
+//	ServerPing                            Patella-Plus: ShowPing asks the server too, which must know OTClient's ping (no)
 //	Antialiasing                          Patella-Plus, not in Tibia.cfg: stretched pictures are smoothed
 //	WasdWalking                           Patella-Plus, not in Tibia.cfg: W, A, S and D walk, Enter opens the console's line
 //	RememberLogin                         Patella-Plus, not in Tibia.cfg: the login window fills in the account
@@ -139,7 +147,7 @@ struct TPreferenceValues {
 	bool WindowsMousepointer = true;
 	bool LightEffects = true;
 	bool TextualEffects = true;
-	int CreatureInfo = 2;
+	int CreatureInfo = 2; // 0 nothing, 1 bars, 2 names and bars, 3 names (Patella-Plus)
 	bool NoStretching = false;
 	int ConfineFramerate = 0;
 	int Engine = -1;
@@ -169,6 +177,17 @@ struct TPreferenceValues {
 	bool ActionBar = false;
 	bool LeftSidePanel = false;
 	bool RightSidePanel = false;
+	bool ActionBarLocked = false;
+	bool ActionBarKeys = true;
+	bool HighlightMouse = false;
+	bool ManaBar = false;
+	bool HealthCircle = false;
+	bool ManaCircle = false;
+	bool ClassicClient = false;
+	bool ShowFramerate = false;
+	bool ShowPing = false;
+	bool ServerPing = false;
+	bool VSync = false;
 	bool Antialiasing = false;
 	bool WasdWalking = false;
 	bool RememberLogin = false;

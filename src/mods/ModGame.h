@@ -33,7 +33,7 @@ inline constexpr const char *CommandWords = "logout askLogout characterList opti
 											"channels ignoreList hotkeyOptions";
 inline constexpr const char *StartWords = "enterGame account options info exit"; // the buttons of the start screen
 inline constexpr const char *ToggleWords = "skills battle vip";
-inline constexpr const char *OptionWords = "experienceBar levelBar magicLevelBar staminaBar fistBar clubBar swordBar axeBar distanceBar shieldingBar fishingBar floatingWindows wasdWalking actionBar leftSidePanel rightSidePanel";
+inline constexpr const char *OptionWords = "experienceBar levelBar magicLevelBar staminaBar fistBar clubBar swordBar axeBar distanceBar shieldingBar fishingBar floatingWindows wasdWalking actionBar leftSidePanel rightSidePanel classicClient actionBarLocked actionBarKeys";
 
 inline constexpr const char *MenuWords = "creature player item vip"; // the client's menus that take entries of mods
 inline constexpr const char *VolumeWords = "say whisper yell";
@@ -295,8 +295,8 @@ inline constexpr TDialogKind DialogKinds[] = {
 	{"options-general", "client_options"},
 	{"options-graphics", "client_options"},
 	{"options-graphics-advanced", "client_options"},
+	{"options-menu", "client_options"},
 	{"options-network", "client_options"},
-	{"options-skins", "client_options"},
 	{"outfit", "game_outfit"},
 	{"quest", "game_questlog"},
 	{"question", "client_dialogs"},

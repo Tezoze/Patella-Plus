@@ -181,6 +181,7 @@ public:
 	bool LeftButtonDown(int x, int y, int Flags) override
 	{
 		Model->Pressed();
+		HadEscape = false;
 		if (TScreenWindow *const Page = FrontPage(); Page != nullptr && !IsMenu()) Page->FrontButtonDown(x + OffsetX, y + OffsetY, Flags);
 		return true;
 	}
@@ -219,6 +220,7 @@ public:
 		Model->Pressed();
 		TScreenWindow *const Page = FrontPage();
 		const bool IsEscape = (Key & KEY_CODE_MASK) == KEY_ESCAPE && !GUI().IsKeyRepeat();
+		if ((Key & KEY_CODE_MASK) != KEY_ESCAPE) HadEscape = false; // the one before has only ended a search
 		if (IsEscape && (Page == nullptr || IsMenu() || std::exchange(HadEscape, true))) Model->Cancel();
 		else if (Page != nullptr && !IsMenu()) Page->FrontKey(Key, GUI().IsKeyRepeat());
 	}

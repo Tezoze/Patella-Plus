@@ -104,6 +104,7 @@ public:
 	void SendGameLogin(uint32 AccountID, const char *Name, const char *Password, uint32 Timestamp = 0, uint8 Random = 0);
 	void SendLogout();
 	void SendPing();
+	void SendServerPing(); // Patella-Plus
 	void PrepareMovement();
 	void SendWalk();
 	void SendStopWalk();

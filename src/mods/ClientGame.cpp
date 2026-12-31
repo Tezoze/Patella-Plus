@@ -301,6 +301,7 @@ struct TOption {
 	bool IsForced;
 	bool (*Get)();
 	void (*Set)(bool Value);
+	bool IsAddition = false; // of Patella-Plus: the classic client has it off, and nobody can turn it on there
 };
 
 template <int Skill>
@@ -324,15 +325,20 @@ constexpr TOption Options[] = {
 	SkillOption<4>("distanceBar"),
 	SkillOption<5>("shieldingBar"),
 	SkillOption<6>("fishingBar"),
-	{"floatingWindows", buildconfig::IsForced(buildconfig::OptionFloatingWindows), [] { return ::Preferences().GetFloatingWindows(); }, [](bool Value) { ::Preferences().SetFloatingWindows(Value); }},
+	{"floatingWindows", buildconfig::IsForced(buildconfig::OptionFloatingWindows), [] { return ::Preferences().GetFloatingWindows(); }, [](bool Value) { ::Preferences().SetFloatingWindows(Value); }, true},
 	{"wasdWalking", buildconfig::IsForced(buildconfig::OptionWasdWalking), [] { return OpenChats() != nullptr ? OpenChats()->IsWalking() : ::Preferences().GetWasdWalking(); },
-		[](bool Value) { OpenChats() != nullptr ? OpenChats()->SetWalking(Value) : ::Preferences().SetWasdWalking(Value); }},
-	{"actionBar", buildconfig::IsForced(buildconfig::OptionActionBar), [] { return ::Preferences().GetActionBar(); }, [](bool Value) { ::Preferences().SetActionBar(Value); }},
-	{"leftSidePanel", buildconfig::IsForced(buildconfig::OptionLeftSidePanel), [] { return ::Preferences().GetLeftSidePanel(); }, [](bool Value) { ::Preferences().SetLeftSidePanel(Value); }},
-	{"rightSidePanel", buildconfig::IsForced(buildconfig::OptionRightSidePanel), [] { return ::Preferences().GetRightSidePanel(); }, [](bool Value) { ::Preferences().SetRightSidePanel(Value); }},
+		[](bool Value) { OpenChats() != nullptr ? OpenChats()->SetWalking(Value) : ::Preferences().SetWasdWalking(Value); }, true},
+	{"actionBar", buildconfig::IsForced(buildconfig::OptionActionBar), [] { return ::Preferences().GetActionBar(); }, [](bool Value) { ::Preferences().SetActionBar(Value); }, true},
+	{"leftSidePanel", buildconfig::IsForced(buildconfig::OptionLeftSidePanel), [] { return ::Preferences().GetLeftSidePanel(); }, [](bool Value) { ::Preferences().SetLeftSidePanel(Value); }, true},
+	{"rightSidePanel", buildconfig::IsForced(buildconfig::OptionRightSidePanel), [] { return ::Preferences().GetRightSidePanel(); }, [](bool Value) { ::Preferences().SetRightSidePanel(Value); }, true},
+	{"classicClient", buildconfig::IsForced(buildconfig::OptionClassicClient), [] { return ::Preferences().GetClassicClient(); }, [](bool Value) { OpenChats() != nullptr ? OpenChats()->SetClassicClient(Value) : ::Preferences().SetClassicClient(Value); }},
+	{"actionBarLocked", buildconfig::IsForced(buildconfig::OptionActionBarLocked), [] { return ::Preferences().GetActionBarLocked(); }, [](bool Value) { ::Preferences().SetActionBarLocked(Value); }, true},
+	{"actionBarKeys", buildconfig::IsForced(buildconfig::OptionActionBarKeys), [] { return ::Preferences().GetActionBarKeys(); }, [](bool Value) { ::Preferences().SetActionBarKeys(Value); }},
 };
 static_assert(std::size(Options) == WordCount(OptionWords));
 static_assert(std::ranges::all_of(Options, [](const TOption &Its) { return WordIndex(OptionWords, Its.Name) == static_cast<std::size_t>(&Its - Options); }));
+
+bool IsFixed(const TOption &Its) { return Its.IsForced || (Its.IsAddition && ::Preferences().GetClassicClient()); }
 
 const TOption *FindOption(std::string_view Name)
 {
@@ -847,13 +853,13 @@ public:
 	bool IsOptionForced(std::string_view Name) override
 	{
 		const TOption *const Its = FindOption(Name);
-		return Its != nullptr && Its->IsForced;
+		return Its != nullptr && IsFixed(*Its);
 	}
 
 	void SetOption(std::string_view Name, bool Value) override
 	{
 		const TOption *const Its = FindOption(Name);
-		if (Its == nullptr || Its->IsForced) return;
+		if (Its == nullptr || IsFixed(*Its)) return;
 		Its->Set(Value);
 	}
 
@@ -1299,7 +1305,7 @@ private:
 			const std::filesystem::path Folder = platform::SystemFileSystem().SettingsFolder();
 			Windows = MakeClientWindows(Game, Folder / "mod-data");
 			TModuleParts Parts{OwnFiles(), [this] { return Windows->MakeScreen(); }, [this](std::string_view Text) { return Windows->SetBaseStyle(Text); }, {}, {}, &ClientParts()};
-			if (::Preferences().GetSkinsAllowed()) {
+			if (buildconfig::Enforce(buildconfig::OptionSkins, true)) { // the classic client may end at any time
 				Parts.SetSkinStyle = [this](std::string_view Text) { return Windows->SetSkinStyle(Text); };
 				Parts.SetSkinPicture = [this](std::string_view Png) { return Windows->SetSkinPicture(Png); };
 			}

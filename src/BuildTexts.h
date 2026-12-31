@@ -142,7 +142,6 @@ static_assert(check::IsText(InternalErrorCaption), "InternalErrorCaption must be
 static_assert(check::IsText(InternalErrorText), "InternalErrorText must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(StartErrorCaption), "StartErrorCaption must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(StartCorruptedText), "StartCorruptedText must be ASCII text that is not empty, with no control character but \n");
-static_assert(check::IsText(StartAlreadyRunningText), "StartAlreadyRunningText must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(LeaveQuestion), "LeaveQuestion must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(HintsCaption), "HintsCaption must be ASCII text that is not empty, with no control character but \n");
 static_assert(check::IsText(ClassicControlLabel), "ClassicControlLabel must be ASCII text that is not empty, with no control character but \n");

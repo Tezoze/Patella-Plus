@@ -100,6 +100,9 @@ public:
 	// CAsyncSocket::Send and Receive (flags 0): the bytes sent or read, 0 at the end, SocketFailed (SOCKET_ERROR).
 	virtual int Send(TSocket *Connection, const void *Data, int Length) = 0;
 	virtual int Receive(TSocket *Connection, void *Buffer, int Length) = 0;
+	// Patella-Plus: how long the way to the peer and back takes, in milliseconds, as the system measures it for the connection by itself:
+	// nothing is sent for it. Negative: it isn't known.
+	[[nodiscard]] virtual int Ping(const TSocket *Connection) = 0;
 	// shutdown of the connection's socket.
 	virtual void Shutdown(TSocket *Connection, TShutdown How) = 0;
 	// CAsyncSocket::Close: no event of the connection after it.

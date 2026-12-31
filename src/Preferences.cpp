@@ -131,7 +131,8 @@ bool TPreferences::GetTextualEffects() const
 
 int TPreferences::GetCreatureInfo() const
 {
-	return patella::buildconfig::Enforce(patella::buildconfig::OptionCreatureInfo, CreatureInfo);
+	const int Info = patella::buildconfig::Enforce(patella::buildconfig::OptionCreatureInfo, CreatureInfo);
+	return Info == 3 && !patella::buildconfig::IsForced(patella::buildconfig::OptionCreatureInfo) && GetClassicClient() ? 2 : Info;
 }
 
 // "Not set yet" (2) reads as false.
@@ -298,7 +299,7 @@ void TPreferences::SetDragFullStacks(bool Value)
 // Patella-Plus, not in the original.
 bool TPreferences::GetDragFullStacks() const
 {
-	return patella::buildconfig::Enforce(patella::buildconfig::OptionDragFullStacks, DragFullStacks);
+	return Addition(patella::buildconfig::OptionDragFullStacks, DragFullStacks);
 }
 
 // Patella-Plus, not in the original: a held walking key walks on as soon as a step is over (TMainWindow::WalkHeldKey).
@@ -310,7 +311,7 @@ void TPreferences::SetHeldKeyWalking(bool Value)
 // Patella-Plus, not in the original.
 bool TPreferences::GetHeldKeyWalking() const
 {
-	return patella::buildconfig::Enforce(patella::buildconfig::OptionHeldKeyWalking, HeldKeyWalking);
+	return Addition(patella::buildconfig::OptionHeldKeyWalking, HeldKeyWalking);
 }
 
 // Patella-Plus, not in the original: the client's own windows can leave their column. The modules hear of it with their next turn.
@@ -322,16 +323,43 @@ void TPreferences::SetFloatingWindows(bool Value)
 // Patella-Plus, not in the original.
 bool TPreferences::GetFloatingWindows() const
 {
-	return patella::buildconfig::Enforce(patella::buildconfig::OptionFloatingWindows, FloatingWindows);
+	return Addition(patella::buildconfig::OptionFloatingWindows, FloatingWindows);
 }
 
 // Patella-Plus, not in the original: the slots below the map, and the other columns. The modules make them.
 void TPreferences::SetActionBar(bool Value) { ActionBar = Value; }
-bool TPreferences::GetActionBar() const { return patella::buildconfig::Enforce(patella::buildconfig::OptionActionBar, ActionBar); }
+bool TPreferences::GetActionBar() const { return Addition(patella::buildconfig::OptionActionBar, ActionBar); }
 void TPreferences::SetLeftSidePanel(bool Value) { LeftSidePanel = Value; }
-bool TPreferences::GetLeftSidePanel() const { return patella::buildconfig::Enforce(patella::buildconfig::OptionLeftSidePanel, LeftSidePanel); }
+bool TPreferences::GetLeftSidePanel() const { return Addition(patella::buildconfig::OptionLeftSidePanel, LeftSidePanel); }
 void TPreferences::SetRightSidePanel(bool Value) { RightSidePanel = Value; }
-bool TPreferences::GetRightSidePanel() const { return patella::buildconfig::Enforce(patella::buildconfig::OptionRightSidePanel, RightSidePanel); }
+bool TPreferences::GetRightSidePanel() const { return Addition(patella::buildconfig::OptionRightSidePanel, RightSidePanel); }
+
+// Patella-Plus, not in the original: the original's options windows and nothing that Patella-Plus has added. The getters of all that
+// (Addition) give then what the original does, and Patella.ini keeps the player's values.
+void TPreferences::SetClassicClient(bool Value) { ClassicClient = Value; }
+bool TPreferences::GetClassicClient() const { return patella::buildconfig::Enforce(patella::buildconfig::OptionClassicClient, ClassicClient); }
+
+// Patella-Plus, not in the original.
+void TPreferences::SetActionBarLocked(bool Value) { ActionBarLocked = Value; }
+bool TPreferences::GetActionBarLocked() const { return Addition(patella::buildconfig::OptionActionBarLocked, ActionBarLocked); }
+void TPreferences::SetActionBarKeys(bool Value) { ActionBarKeys = Value; }
+bool TPreferences::GetActionBarKeys() const { return patella::buildconfig::Enforce(patella::buildconfig::OptionActionBarKeys, ActionBarKeys); }
+void TPreferences::SetHighlightMouse(bool Value) { HighlightMouse = Value; }
+void TPreferences::SetManaBar(bool Value) { ManaBar = Value; }
+void TPreferences::SetHealthCircle(bool Value) { HealthCircle = Value; }
+void TPreferences::SetManaCircle(bool Value) { ManaCircle = Value; }
+bool TPreferences::GetHighlightMouse() const { return Addition(patella::buildconfig::OptionHighlightMouse, HighlightMouse); }
+bool TPreferences::GetManaBar() const { return Addition(patella::buildconfig::OptionManaBar, ManaBar); }
+bool TPreferences::GetHealthCircle() const { return Addition(patella::buildconfig::OptionHealthCircle, HealthCircle); }
+bool TPreferences::GetManaCircle() const { return Addition(patella::buildconfig::OptionManaCircle, ManaCircle); }
+void TPreferences::SetShowFramerate(bool Value) { ShowFramerate = Value; }
+void TPreferences::SetShowPing(bool Value) { ShowPing = Value; }
+void TPreferences::SetServerPing(bool Value) { ServerPing = Value; }
+bool TPreferences::GetShowFramerate() const { return Addition(patella::buildconfig::OptionShowFramerate, ShowFramerate); }
+bool TPreferences::GetShowPing() const { return Addition(patella::buildconfig::OptionShowPing, ShowPing); }
+bool TPreferences::GetServerPing() const { return Addition(patella::buildconfig::OptionServerPing, ServerPing); }
+void TPreferences::SetVSync(bool Value) { VSync = Value; }
+bool TPreferences::GetVSync() const { return Addition(patella::buildconfig::OptionVSync, VSync); }
 
 // Patella-Plus, not in the original: W, A, S and D walk and the console's edit line takes no keys.
 void TPreferences::SetWasdWalking(bool Value)
@@ -342,7 +370,7 @@ void TPreferences::SetWasdWalking(bool Value)
 // Patella-Plus, not in the original.
 bool TPreferences::GetWasdWalking() const
 {
-	return patella::buildconfig::Enforce(patella::buildconfig::OptionWasdWalking, WasdWalking);
+	return Addition(patella::buildconfig::OptionWasdWalking, WasdWalking);
 }
 
 // Patella-Plus, not in the original: the login window's "Remember account". Without Remember it is forgotten.
@@ -411,14 +439,14 @@ void TPreferences::SetAntialiasing(bool Value)
 // Patella-Plus, not in the original.
 bool TPreferences::GetAntialiasing() const
 {
-	return patella::buildconfig::Enforce(patella::buildconfig::OptionAntialiasing, Antialiasing);
+	return Addition(patella::buildconfig::OptionAntialiasing, Antialiasing);
 }
 
 // Patella-Plus, not in the original: the shortest time in milliseconds a walking creature shows each frame of its walk
 // (TCreature::GetAnimationPhase), 0 for the original's frames. Patella.ini's WalkFrameTime: no control sets it.
 int TPreferences::GetWalkFrameTime() const
 {
-	return patella::buildconfig::Enforce(patella::buildconfig::OptionWalkFrameTime, WalkFrameTime);
+	return Addition(patella::buildconfig::OptionWalkFrameTime, WalkFrameTime);
 }
 
 // Patella-Plus, not in the original.
@@ -633,10 +661,10 @@ void TPreferences::SetSellEquipped(bool Value)
 	SellEquipped = Value;
 }
 
-// Patella-Plus: the mods. That there are any is the developer's choice alone: Patella.ini has no key for it.
+// Patella-Plus: the mods. That there are any is the developer's choice, without a key in Patella.ini, and the classic client has none.
 bool TPreferences::GetModsAllowed() const
 {
-	return patella::buildconfig::Enforce(patella::buildconfig::OptionMods, true);
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionMods, true) && !GetClassicClient();
 }
 
 bool TPreferences::GetModDeveloper() const
@@ -671,7 +699,7 @@ bool TPreferences::GetModulesInFolder() const
 // As GetModsAllowed; the choice itself is Patella.ini's.
 bool TPreferences::GetSkinsAllowed() const
 {
-	return patella::buildconfig::Enforce(patella::buildconfig::OptionSkins, true);
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionSkins, true) && !GetClassicClient();
 }
 
 std::string TPreferences::GetSkin() const
@@ -729,6 +757,8 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	HeldKeyWalking = true;
 	FloatingWindows = true;
 	ActionBar = LeftSidePanel = RightSidePanel = false;
+	ActionBarLocked = HighlightMouse = ManaBar = HealthCircle = ManaCircle = ClassicClient = ShowFramerate = ShowPing = ServerPing = VSync = false;
+	ActionBarKeys = true;
 	Antialiasing = false;
 	WalkFrameTime = 0;
 	ClientVersion = patella::CLIENT_VERSION_772;
@@ -1255,6 +1285,17 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.ActionBar = ActionBar;
 	Values.LeftSidePanel = LeftSidePanel;
 	Values.RightSidePanel = RightSidePanel;
+	Values.ActionBarLocked = ActionBarLocked;
+	Values.ActionBarKeys = ActionBarKeys;
+	Values.HighlightMouse = HighlightMouse;
+	Values.ManaBar = ManaBar;
+	Values.HealthCircle = HealthCircle;
+	Values.ManaCircle = ManaCircle;
+	Values.ClassicClient = ClassicClient;
+	Values.ShowFramerate = ShowFramerate;
+	Values.ShowPing = ShowPing;
+	Values.ServerPing = ServerPing;
+	Values.VSync = VSync;
 	Values.Antialiasing = Antialiasing;
 	Values.WalkFrameTime = WalkFrameTime;
 	Values.ClientVersion = ClientVersion;
@@ -1378,6 +1419,17 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	ActionBar = Values.ActionBar;
 	LeftSidePanel = Values.LeftSidePanel;
 	RightSidePanel = Values.RightSidePanel;
+	ActionBarLocked = Values.ActionBarLocked;
+	ActionBarKeys = Values.ActionBarKeys;
+	HighlightMouse = Values.HighlightMouse;
+	ManaBar = Values.ManaBar;
+	HealthCircle = Values.HealthCircle;
+	ManaCircle = Values.ManaCircle;
+	ClassicClient = Values.ClassicClient;
+	ShowFramerate = Values.ShowFramerate;
+	ShowPing = Values.ShowPing;
+	ServerPing = Values.ServerPing;
+	VSync = Values.VSync;
 	Antialiasing = Values.Antialiasing;
 	// Patella-Plus: a WalkFrameTime outside 0 to MaxWalkFrameTime is taken as the nearer end.
 	WalkFrameTime = std::clamp(Values.WalkFrameTime, 0, patella::buildconfig::MaxWalkFrameTime);
@@ -1453,6 +1505,17 @@ void TPreferences::ApplyFixedOptions()
 	ActionBar = Enforce(OptionActionBar, ActionBar);
 	LeftSidePanel = Enforce(OptionLeftSidePanel, LeftSidePanel);
 	RightSidePanel = Enforce(OptionRightSidePanel, RightSidePanel);
+	ActionBarLocked = Enforce(OptionActionBarLocked, ActionBarLocked);
+	ActionBarKeys = Enforce(OptionActionBarKeys, ActionBarKeys);
+	HighlightMouse = Enforce(OptionHighlightMouse, HighlightMouse);
+	ManaBar = Enforce(OptionManaBar, ManaBar);
+	HealthCircle = Enforce(OptionHealthCircle, HealthCircle);
+	ManaCircle = Enforce(OptionManaCircle, ManaCircle);
+	ClassicClient = Enforce(OptionClassicClient, ClassicClient);
+	ShowFramerate = Enforce(OptionShowFramerate, ShowFramerate);
+	ShowPing = Enforce(OptionShowPing, ShowPing);
+	ServerPing = Enforce(OptionServerPing, ServerPing);
+	VSync = Enforce(OptionVSync, VSync);
 	Antialiasing = Enforce(OptionAntialiasing, Antialiasing);
 	WalkFrameTime = Enforce(OptionWalkFrameTime, WalkFrameTime);
 	ClientVersion = Enforce(OptionClientVersion, ClientVersion);

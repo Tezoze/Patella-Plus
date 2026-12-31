@@ -234,7 +234,7 @@ namespace {
 
 // Not in the original: InitInstance's steps after the command line on the SDL3 window (SdlFrame.h), in the same order
 // as the original's: the frame (CMainFrame's constructor and Create), the surfaces, the count of the Tibia windows and
-// its two boxes, the first Redraw, the window shown, the first mouse position. Its exceptions go to InitInstance's
+// its box, the first Redraw, the window shown, the first mouse position. Its exceptions go to InitInstance's
 // handlers. The icon is the window class's (SDL_RegisterApp with resource 128).
 BOOL InitSdlWindow(bool Gamemaster, const char *ClassName)
 {
@@ -258,12 +258,7 @@ BOOL InitSdlWindow(bool Gamemaster, const char *ClassName)
 			patella::sdlframe::ExitProgram();
 			return FALSE;
 		}
-		if (NumberOfTibiaWindows > 1) {
-			patella::platform::Platform().Window.ShowMessageBox(nullptr, patella::buildtexts::StartAlreadyRunningText,
-				patella::buildtexts::StartErrorCaption, patella::platform::TMessageBoxIcon::Warning); // MB_ICONEXCLAMATION
-			patella::sdlframe::ExitProgram();
-			return FALSE;
-		}
+		// Patella-Plus: the original refused to start beside another client ("A Tibia client is already running!").
 	}
 	Mods().Update(); // Patella-Plus: the modules' start screen is in the first picture
 	GUI().Redraw(false);
@@ -281,7 +276,7 @@ BOOL InitSdlWindow(bool Gamemaster, const char *ClassName)
 } // namespace
 
 // Registers the window class, parses the command line, creates the frame window and the surfaces,
-// and refuses to run twice (except for gamemasters). Odd behaviour kept: "host" and "port" are
+// and shows them. Odd behaviour kept: "host" and "port" are
 // recognised but their values are dropped (the test server is always BuildConfig.h's, by default
 // 127.0.0.1:7171), and after an error InitInstance still returns TRUE. A PROGRAM_ERROR shows its
 // code, any other error is turned into a TMyException for HandleException

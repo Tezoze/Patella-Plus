@@ -230,7 +230,7 @@ static_assert(check::IsFileName(ObjectTableFileName), "ObjectTableFileName must 
 static_assert(check::IsFileNameOrEmpty(ImportFileName), "ImportFileName must be empty or 1 to 63 letters, digits, '.', '-' or '_', not starting with '.'");
 static_assert(std::string_view(SettingsFileName) != std::string_view(ImportFileName), "SettingsFileName and ImportFileName must differ");
 
-static_assert(check::IsOption(OptionCreatureInfo, 0, 2) && OptionCreatureInfo != 1, "OptionCreatureInfo: a forced value must be 2 (names and bars) or 0 (none)");
+static_assert(check::IsOption(OptionCreatureInfo, 0, 3) && OptionCreatureInfo != 1, "OptionCreatureInfo: a forced value must be 2 (names and bars), 3 (names) or 0 (none)");
 static_assert(check::IsOption(OptionNoStretching, 0, 1), "OptionNoStretching: a forced value must be 1 (don't stretch) or 0 (stretch)");
 static_assert(check::IsOption(OptionAttackMode, 1, 3), "OptionAttackMode: a forced value must be 1 (offensive), 2 (balanced) or 3 (defensive)");
 static_assert(check::IsOption(OptionChaseMode, 0, 1), "OptionChaseMode: a forced value must be 0 (stand) or 1 (chase)");

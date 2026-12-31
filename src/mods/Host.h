@@ -363,6 +363,7 @@ private:
 	std::optional<double> LastRepair;              // of a screen that failed without a changed module
 	std::optional<double> NextRepair;              // where none runs, for its fault: when to try again
 	std::optional<std::string> Skin;               // the one that the player has chosen, once Patella.ini was read
+	bool HasSkins = false;                         // SkinsAllowed of the last pass
 	bool WantsSkin = false;                        // it is read again
 	TSkinFiles UsedSkin;                           // what is seen of it
 	std::string SkinProblem;                       // why nothing is

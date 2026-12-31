@@ -13,6 +13,7 @@
 #include "types/FixedString.h"
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -171,6 +172,28 @@ public:
 	[[nodiscard]] bool GetLeftSidePanel() const;
 	void SetRightSidePanel(bool Value);
 	[[nodiscard]] bool GetRightSidePanel() const;
+	void SetActionBarLocked(bool Value);
+	[[nodiscard]] bool GetActionBarLocked() const;
+	void SetActionBarKeys(bool Value);
+	[[nodiscard]] bool GetActionBarKeys() const;
+	void SetHighlightMouse(bool Value);
+	void SetManaBar(bool Value);
+	void SetHealthCircle(bool Value);
+	void SetManaCircle(bool Value);
+	[[nodiscard]] bool GetHighlightMouse() const;
+	[[nodiscard]] bool GetManaBar() const;
+	[[nodiscard]] bool GetHealthCircle() const;
+	[[nodiscard]] bool GetManaCircle() const;
+	void SetClassicClient(bool Value);
+	[[nodiscard]] bool GetClassicClient() const;
+	void SetShowFramerate(bool Value);
+	void SetShowPing(bool Value);
+	void SetServerPing(bool Value);
+	[[nodiscard]] bool GetShowFramerate() const;
+	[[nodiscard]] bool GetShowPing() const;
+	[[nodiscard]] bool GetServerPing() const;
+	void SetVSync(bool Value);
+	[[nodiscard]] bool GetVSync() const;
 	void SetWasdWalking(bool Value);
 	[[nodiscard]] bool GetWasdWalking() const;
 	void SetLogin(bool Remember, int Account);
@@ -281,6 +304,14 @@ public:
 	void Exit(TTalkLists &Lists);
 
 private:
+	// Patella-Plus: the value of what the original doesn't have: nothing in the classic client, unless the developer forces it.
+	template <typename T>
+	[[nodiscard]] T Addition(const std::optional<T> &Option, const T &Value) const
+	{
+		return Option ? *Option : GetClassicClient() ? T{}
+													 : Value;
+	}
+
 	int WindowedWidth = 600; // "WindowedMode = (x,y,Width,Height,Maximized)"
 	int WindowedHeight = 400;
 	std::array<bool, SKILLS> SkillBars{}; // "SkillBars = {...}"
@@ -313,10 +344,21 @@ private:
 	bool ActionBar{};           // Patella-Plus, not in the original
 	bool LeftSidePanel{};       // Patella-Plus, not in the original
 	bool RightSidePanel{};      // Patella-Plus, not in the original
-	bool WasdWalking{};         // Patella-Plus, not in the original: W, A, S and D walk, the console's line is off
-	bool Antialiasing{};        // Patella-Plus, not in the original: stretched pictures are smoothed
-	int WalkFrameTime{};        // Patella-Plus, not in the original: the shortest time a walking frame is shown (ms, 0: original)
-	int ClientVersion{};        // Patella-Plus, not in the original: 772 or 800 (ClientVersion.h)
+	bool ActionBarLocked{};     // Patella-Plus, not in the original, as the next five
+	bool ActionBarKeys{true};
+	bool HighlightMouse{};
+	bool ManaBar{};
+	bool HealthCircle{};
+	bool ManaCircle{};
+	bool ClassicClient{};
+	bool ShowFramerate{};
+	bool ShowPing{};
+	bool ServerPing{};
+	bool VSync{};
+	bool WasdWalking{};  // Patella-Plus, not in the original: W, A, S and D walk, the console's line is off
+	bool Antialiasing{}; // Patella-Plus, not in the original: stretched pictures are smoothed
+	int WalkFrameTime{}; // Patella-Plus, not in the original: the shortest time a walking frame is shown (ms, 0: original)
+	int ClientVersion{}; // Patella-Plus, not in the original: 772 or 800 (ClientVersion.h)
 	// Patella-Plus, not in the original: the login window's saved account (0 and empty without).
 	bool RememberLogin{};
 	int LoginAccount{};

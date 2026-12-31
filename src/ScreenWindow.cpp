@@ -10,6 +10,7 @@
 #include "Help.h"
 #include "ItemSlots.h"
 #include "MainWindow.h"
+#include "MapWindow.h"
 #include "Minimap.h"
 #include "Objects.h"
 #include "Preferences.h"
@@ -231,6 +232,7 @@ void TScreenWindow::Highlight(int x, int y)
 	const TCreature *const Its = CreatureAt(Interaction().GetMouseX() - x, Interaction().GetMouseY() - y);
 	if (Its != nullptr || HasHighlight) Creatures().SetHighlightID(Its != nullptr ? Its->CreatureID : 0);
 	HasHighlight = Its != nullptr;
+	if (const TMapFrame *const Map = GUI().MainWindow != nullptr ? GUI().MainWindow->MapFrame : nullptr; Map != nullptr) Map->MapWindow->IsUnderMouse = IsSeen() && PartAt(Interaction().GetMouseX() - x, Interaction().GetMouseY() - y) == Map;
 }
 
 // What all windows show that take part in it: the place under an item that is dragged, and 8.60's blinking hints of the tutorial.

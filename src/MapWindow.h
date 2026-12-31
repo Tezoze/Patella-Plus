@@ -86,7 +86,9 @@ public:
 	TCacheField *GetCacheField(int FieldX, int FieldY);
 	void AddLightSource(int posx, int posy, int z, int Brightness, TRGBColor Color);
 	void ArrangeTalkboxes();
-	void DrawModMarks(int Surface, int x, int y, int BorderX, int BorderY); // Patella-Plus
+	void DrawCircles(int Surface, int x, int y, int BorderX, int BorderY);   // Patella-Plus
+	void DrawHighlight(int Surface, int x, int y, int BorderX, int BorderY); // Patella-Plus
+	void DrawModMarks(int Surface, int x, int y, int BorderX, int BorderY);  // Patella-Plus
 	void GetField(int x, int y, int *FieldX, int *FieldY, int *FieldZ);
 	uint32 GetCreatureAt(int x, int y);
 	[[nodiscard]] bool CanSeeField(int FieldX, int FieldY) const; // Patella-Plus
@@ -115,6 +117,7 @@ public:
 	}
 	void AddAmbientLight(TRGBColor &Color) const; // Patella-Plus: 8.00's
 
+	bool IsUnderMouse = false; // Patella-Plus: and no window above it (ScreenWindow.cpp)
 	int NumberOfNames;
 	std::array<TCreatureName, CREATURES> Names;
 	int NumberOfTextualEffects;

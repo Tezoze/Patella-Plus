@@ -43,6 +43,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	// SendGameLogin.
 	GAME_SEND_LOGIN = 0x0a,
 	GAME_SEND_LOGOUT = 0x14,
+	GAME_SEND_SERVER_PING = 0x1d, // Patella-Plus: OTClient's question, which the server answers with GAME_RECEIVE_PING
 	GAME_SEND_PING = 0x1e,
 	// SendWalk: GAME_SEND_WALK for several steps (their number and directions follow), else the one step's direction.
 	GAME_SEND_WALK = 0x64,

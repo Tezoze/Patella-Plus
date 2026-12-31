@@ -1946,9 +1946,11 @@ void THost::FollowSkin()
 {
 	if (!Parts.SetSkinStyle || IsClosed || Abandoned) return;
 	try {
-		if (!Skin) {
-			Skin = Settings.SkinsAllowed() ? Settings.Skin() : std::string();
-			WantsSkin = !Skin->empty();
+		if (const bool May = Settings.SkinsAllowed(); !Skin || May != HasSkins) { // the classic client has none, and may end at any time
+			WantsSkin = Skin && !Skin->empty();
+			Skin = May ? Settings.Skin() : std::string();
+			WantsSkin = WantsSkin || !Skin->empty();
+			HasSkins = May;
 			SkinVersion = Game.Version();
 		}
 		const double Now = Game.Milliseconds();

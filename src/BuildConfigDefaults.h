@@ -110,7 +110,7 @@ inline constexpr const char *ImportFileName = "Tibia.cfg";
 inline constexpr std::optional<bool> OptionClassicControl = optional; // (false)
 inline constexpr std::optional<bool> OptionAutoChaseOff = optional;   // (true)
 inline constexpr std::optional<bool> OptionShowNewHints = optional;   // (true) "Show Hints"
-inline constexpr std::optional<int> OptionCreatureInfo = optional;    // (2) "Show Names of Creatures": 2 yes, 0 no; forced, its key does nothing
+inline constexpr std::optional<int> OptionCreatureInfo = optional;    // (2) names and bars of creatures: 2 both, 3 names, 0 neither; forced, their key does nothing
 inline constexpr std::optional<bool> OptionTextualEffects = optional; // (true)
 inline constexpr std::optional<bool> OptionDragFullStacks = optional; // (false) Patella-Plus
 // Patella-Plus: a held walking key walks on as soon as a step is over; off, only the keyboard's repeat walks on.
@@ -120,10 +120,26 @@ inline constexpr std::optional<bool> OptionHeldKeyWalking = optional; // (true)
 inline constexpr std::optional<bool> OptionFloatingWindows = optional; // (true)
 // Patella-Plus: a row of slots for items and texts between the map and the console, and one more column for windows at the left, and
 // at the right beside the first one.
-inline constexpr std::optional<bool> OptionActionBar = optional;      // (false)
-inline constexpr std::optional<bool> OptionLeftSidePanel = optional;  // (false)
-inline constexpr std::optional<bool> OptionRightSidePanel = optional; // (false)
+inline constexpr std::optional<bool> OptionActionBar = optional;       // (false)
+inline constexpr std::optional<bool> OptionLeftSidePanel = optional;   // (false)
+inline constexpr std::optional<bool> OptionRightSidePanel = optional;  // (false)
+inline constexpr std::optional<bool> OptionActionBarLocked = optional; // (false) nothing can be put on it, moved or taken away
+inline constexpr std::optional<bool> OptionActionBarKeys = optional;   // (true) its slots show their keys
+inline constexpr std::optional<bool> OptionHighlightMouse = optional;  // (false) Patella-Plus: a frame round what is under the mouse
+inline constexpr std::optional<bool> OptionManaBar = optional;         // (false) Patella-Plus: the mana bar below the player's own health bar on the map
+inline constexpr std::optional<bool> OptionHealthCircle = optional;    // (false) Patella-Plus: the health as an arc left of the player on the map
+inline constexpr std::optional<bool> OptionManaCircle = optional;      // (false) Patella-Plus: the mana as an arc right of the player on the map
+// Patella-Plus: the original's options windows, and none of what Patella-Plus has added to the game: no action bar, side panels, floating
+// windows, full stacks, held or WASD walking, anti-aliasing, mods or skins, nor the options that came with the new window. The player's
+// values for them stay. What you force elsewhere in this file holds here too. Forced, there is no switch and no way back.
+inline constexpr std::optional<bool> OptionClassicClient = optional; // (false)
 // Advanced Graphics.
+inline constexpr std::optional<bool> OptionShowFramerate = optional; // (false) Patella-Plus
+inline constexpr std::optional<bool> OptionShowPing = optional;      // (false) Patella-Plus: how long the way to the server and back takes
+// Patella-Plus: the ping asks the game server too, with OTClient's message (0x1d, answered with 0x1e). Only for servers that know it, as
+// TFS does; another may end the connection.
+inline constexpr std::optional<bool> OptionServerPing = optional;          // (false)
+inline constexpr std::optional<bool> OptionVSync = optional;               // (false) Patella-Plus
 inline constexpr std::optional<bool> OptionLightEffects = optional;        // (true) off: the original's dithered darkness
 inline constexpr std::optional<int> OptionNoStretching = optional;         // (chosen at the first start) 1 don't stretch the map, 0 stretch it
 inline constexpr std::optional<bool> OptionWindowsMousepointer = optional; // (true)

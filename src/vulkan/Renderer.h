@@ -124,8 +124,9 @@ public:
 	// WindowHeight; nothing is shown while that is 0, as for a minimised window); without one the
 	// frame's work is only submitted. Returns true when a picture was shown. Smooth (Patella-Plus, not in the
 	// original): a rectangle of another size than the window is filtered, otherwise its nearest pixels are shown.
+	// VSync (Patella-Plus): the picture waits for the display.
 	bool Present(int Image, int x, int y, int Width, int Height, uint32_t WindowWidth, uint32_t WindowHeight,
-		bool Smooth);
+		bool Smooth, bool VSync);
 
 private:
 	struct TState;

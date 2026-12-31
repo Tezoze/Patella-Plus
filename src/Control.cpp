@@ -55,6 +55,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <format>
 #include <optional>
 #include <string>
 #include <vector>
@@ -217,7 +218,7 @@ void patella::TGUI::Redraw(bool Force)
 		Graphics().PrintFormattedText(1, SkinProperties().TooltipBorder + x, SkinProperties().TooltipBorder + y,
 			SkinProperties().TooltipFont, Tooltip);
 	}
-	if (ShowFPS) {
+	if (ShowFPS || Preferences().GetShowFramerate()) {
 		const double FPS = GraphicsEngine().GetSurface()->GetFPS();
 		TFixedString<64> Text;
 		// Stays _snprintf: printf's %f and std::format's differ for NaN ("-nan(ind)"), and a rate with more
@@ -225,6 +226,28 @@ void patella::TGUI::Redraw(bool Force)
 		MsvcSnprintf(Text, 20, "DX9 %.02f fps", FPS);
 		const TRGBColor Color = {200, 200, 200};
 		Graphics().PrintText(1, 4, 4, FONT_BORDERED, Color, Text, 0);
+	}
+	// Patella-Plus: a new number each second, below the framerate where that is shown.
+	if (Preferences().GetShowPing() && MainWindow != nullptr) {
+		if (const int Now = GetMilliseconds(); PingTime == 0 || Now - PingTime >= 1000 || Now < PingTime) {
+			PingTime = Now;
+			Ping = Network.GetPing();
+			PingOfServer = -1;
+			// The dead are not answered.
+			if (Preferences().GetServerPing() && Session().GetConnectionState() == CONNECTION_IN_GAME && PlayerState().GetHealth() > 0) {
+				PingOfServer = ServerPing.Get(Now);
+				if (ServerPing.Ask(Now))
+					Communication.SendServerPing();
+			}
+		}
+		const int Shown = PingOfServer >= 0 ? PingOfServer : Ping;
+		const TRGBColor Color = Shown < 0 ? TRGBColor(200, 200, 200) : Shown < 150 ? TRGBColor(0, 192, 0)
+			: Shown < 300                                                          ? TRGBColor(192, 192, 0)
+																				   : TRGBColor(224, 64, 64);
+		std::string Text = Shown < 0 ? "Ping: ?" : std::format("Ping: {} ms", Shown);
+		if (PingOfServer >= 0 && Ping >= 0)
+			Text += std::format(" (network {})", Ping);
+		Graphics().PrintText(1, 4, ShowFPS || Preferences().GetShowFramerate() ? 4 + Graphics().GetFontHeight(FONT_BORDERED) : 4, FONT_BORDERED, Color, Text.c_str(), 0);
 	}
 	if (!Preferences().GetWindowsMousepointer()) {
 		const int Cursor = Interaction.GetMouseCursor();
@@ -277,6 +300,7 @@ void patella::TGUI::EnterGame()
 	if (ModalWindow == nullptr) {
 		Interaction.SetActionState(ACTIONSTATE_NONE);
 	}
+	ServerPing.Reset(); // Patella-Plus
 	Map().Clear();
 	Inventory().Init();
 	Creatures().Reset();
@@ -806,7 +830,10 @@ void patella::TGUI::ReceivePackets()
 			case GAME_RECEIVE_ERROR: Communication.ReceiveGameError(); break;
 			case GAME_RECEIVE_MESSAGE: Communication.ReceiveGameMessage(); break;
 			case GAME_RECEIVE_LOGIN_WAIT: Communication.ReceiveLoginWait(); break;
-			case GAME_RECEIVE_PING: Communication.ReceivePing(); break;
+			case GAME_RECEIVE_PING:
+				ServerPing.Answer(GetMilliseconds()); // Patella-Plus: answered all the same, it may be the server's own
+				Communication.ReceivePing();
+				break;
 			case GAME_RECEIVE_CHALLENGE: {
 				// Patella-Plus: 8.60's challenge (Tibia.exe 8.60 FUN_0045c370's case 0x1f): the game login answers it.
 				if (!patella::HasLoginChallenge(Preferences().GetClientVersion()))
@@ -1219,7 +1246,7 @@ void patella::TGUI::ProcessEvents()
 			ModalWindow = CreateHintsDialog();
 			break;
 		case MESSAGE_OPTIONS_DIALOG:
-			ModalWindow = CreateOptionsDialog();
+			ModalWindow = CreateOptionsDialog({URLCallback, DisplayModeCallback, MainWindow.get()});
 			break;
 		case MESSAGE_NETWORK_OPTIONS_DIALOG:
 			ModalWindow = CreateNetworkOptionsDialog(URLCallback);
@@ -1234,7 +1261,7 @@ void patella::TGUI::ProcessEvents()
 			ModalWindow = CreateConsoleOptionsDialog(URLCallback);
 			break;
 		case MESSAGE_HOTKEY_DIALOG:
-			ModalWindow = CreateHotkeyDialog((int)Param1, (int)Param2); // Patella-Plus: 8.00's picked object
+			ModalWindow = CreateHotkeyDialog({URLCallback, DisplayModeCallback, MainWindow.get()}, (int)Param1, (int)Param2); // Patella-Plus: 8.00's picked object
 			break;
 		case MESSAGE_GENERAL_OPTIONS_DIALOG:
 			ModalWindow = CreateGeneralOptionsDialog(URLCallback);
@@ -1362,9 +1389,6 @@ void patella::TGUI::ProcessEvents()
 			break;
 		case MESSAGE_MOD_SETTINGS_DIALOG: // Patella-Plus; it may not run any more
 			ModalWindow = CreateModSettingsDialog();
-			break;
-		case MESSAGE_SKINS_DIALOG: // Patella-Plus
-			ModalWindow = CreateSkinsDialog();
 			break;
 		case MESSAGE_MOD_DIALOG: // Patella-Plus; it may be gone again
 			ModalWindow = patella::CreateModDialog((int)Param1);

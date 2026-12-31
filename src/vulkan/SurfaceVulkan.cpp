@@ -490,7 +490,7 @@ void TSurfaceVulkan::FinishFrame()
 				PresentWindows.Fit();
 				if (From.Present(Image[SCREEN_SURFACE], x, y, ShownWidth, ShownHeight,
 						(uint32_t)(WindowRect.right - WindowRect.left), (uint32_t)(WindowRect.bottom - WindowRect.top),
-						Preferences().GetAntialiasing()))
+						Preferences().GetAntialiasing(), Preferences().GetVSync()))
 					PresentWindows.Presented();
 			});
 		}

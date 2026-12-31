@@ -35,10 +35,9 @@ inline constexpr const char *ClientVersion860 = "Patella\nVersion 8.60";
 inline constexpr const char *ErrorCaption = "Tibia Error";
 inline constexpr const char *InternalErrorCaption = "Tibia Error - Debug Assertion";
 inline constexpr const char *InternalErrorText = "The Tibia client encountered a critical error and had to be stopped.";
-// The boxes at the start: the caption of both, the window could not be found, another client is running.
+// The box at the start where the window could not be found: its caption and its text.
 inline constexpr const char *StartErrorCaption = "Tibia - Error";
 inline constexpr const char *StartCorruptedText = "Application is corrupted! Please re-install Tibia.";
-inline constexpr const char *StartAlreadyRunningText = "A Tibia client is already running!";
 // The question of the window's close button while a character is in the game.
 inline constexpr const char *LeaveQuestion = "Are you sure you want to leave Tibia?";
 // The first line of a settings file the client creates: a comment, so it starts with '#' or ';'.
