@@ -1,0 +1,6 @@
+{
+	"id": "game_questlog",
+	"name": "Quest log",
+	"api": 1,
+	"needs": ["corelib"]
+}

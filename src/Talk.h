@@ -71,6 +71,7 @@ struct TTalkLine {
 	TTalkLine *Previous, *Next;
 	TFixedString<30> Addressee;
 	char *WithoutTime, *Text;
+	int Id{}; // Patella-Plus: its number in its buffer, from 1; never used again there
 	TTalkLine(uint32 _StatementID, int _Mode, const char *_Line, int DiffTime);
 	// Level (Patella-Plus): 8.00's speaker level, shown as "Name [Level]: "; 0 shows none.
 	TTalkLine(uint32 _StatementID, int _Mode, const char *_Addressee, const char *_Line, int DiffTime, int Level = 0);
@@ -112,7 +113,7 @@ public:
 	virtual void Remove(TTalkLine *line);
 	virtual void Remove(int lineNumber);
 	virtual void Clear();
-	// IsDefault: ConsoleWindow.cpp's assertion "GetTextBuffer()->IsDefault()==false".
+	// IsDefault: the console's assertion "GetTextBuffer()->IsDefault()==false".
 	virtual bool IsDefault(); // TTalk's DefaultTextBuffer (below)
 	virtual bool AcceptMessages() { return IsDefault(); }
 	virtual bool IsRuleViolation() { return false; }
@@ -144,6 +145,7 @@ public:
 	bool Changed, Closed;
 	TTalkLine *first, *last, *cursor;
 	int lines, limit;
+	int LastId{}; // Patella-Plus: of all lines that came
 	bool ShowMessages, Enabled, Complete, LinesChanged, Locked, Selected;
 };
 class TPrivateTalkBuffer final : public TTalkBuffer {

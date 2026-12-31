@@ -1,0 +1,6 @@
+{
+	"id": "game_actionbar",
+	"name": "Action bar",
+	"api": 1,
+	"needs": ["game_interface", "game_console"]
+}

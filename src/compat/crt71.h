@@ -1,7 +1,7 @@
 // crt71.h: behaviour of MSVC 7.1's CRT (libcmt.lib, linked into Tibia.exe) that the CRT Patella.exe links
 // (the UCRT, or glibc) does differently and that reaches a file the client writes.
 //
-// ctime/asctime: the client writes ctime's text into saved channels (ConsoleWindow.cpp SaveChannel). MSVC 7.1's
+// ctime/asctime: the client writes ctime's text into saved channels (SaveChannel). MSVC 7.1's
 // asctime writes every number with two digits, the day of the month too (tm_mday / 10 + '0', tm_mday % 10 + '0'):
 // "Mon Nov 02 12:14:46 2026\n". The UCRT and glibc pad the day with a space, "Mon Nov  2 12:14:46 2026\n", as
 // the C standard asks. FormatCRT71Time writes MSVC 7.1's text itself.

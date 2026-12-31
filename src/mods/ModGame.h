@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "mods/Json.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -27,10 +29,14 @@ inline constexpr const char *DirectionWords = "north east south west";
 inline constexpr const char *FeatureWords = "soul stamina itemHotkeys quests npcTrade addons experienceBar reportOffence";
 // Of the client's own modules: the client's commands, the windows that a key or button opens and closes, and the player's
 // options that they show and set.
-inline constexpr const char *CommandWords = "logout askLogout characterList options quests fullscreen bugReport help helpMode tutorChannel report ruleViolation reportOffence";
+inline constexpr const char *CommandWords = "logout askLogout characterList options quests fullscreen bugReport help helpMode tutorChannel report ruleViolation reportOffence "
+											"channels ignoreList hotkeyOptions";
+inline constexpr const char *StartWords = "enterGame account options info exit"; // the buttons of the start screen
 inline constexpr const char *ToggleWords = "skills battle vip";
-inline constexpr const char *OptionWords = "experienceBar levelBar magicLevelBar staminaBar fistBar clubBar swordBar axeBar distanceBar shieldingBar fishingBar floatingWindows";
+inline constexpr const char *OptionWords = "experienceBar levelBar magicLevelBar staminaBar fistBar clubBar swordBar axeBar distanceBar shieldingBar fishingBar floatingWindows wasdWalking actionBar leftSidePanel rightSidePanel";
 
+inline constexpr const char *MenuWords = "creature player item vip"; // the client's menus that take entries of mods
+inline constexpr const char *VolumeWords = "say whisper yell";
 inline constexpr const char *SortBuyWords = "name price weight";
 inline constexpr const char *SortSellWords = "name price amount";
 inline constexpr const char *SideWords = "own partner"; // of a trade
@@ -146,6 +152,33 @@ struct TNpcTradeView {
 	bool operator==(const TNpcTradeView &) const = default;
 };
 
+// A channel of the console.
+struct TChatView {
+	std::string Key; // the same as long as it is open
+	std::string Title;
+	bool CanClose = false;            // not the first one
+	bool CanWrite = false;            // now
+	bool HasVolume = false;           // the player says, whispers or yells there
+	bool ShowsServerMessages = false; // besides its own
+	int Lines = 0;                    // so many have come in all
+	bool IsUnread = false;            // some of them while another one was in front
+	bool IsFlashing = false;          // the last of these a moment ago
+	bool operator==(const TChatView &) const = default;
+};
+// The text that a hotkey has sent last, for the lines sent before.
+struct THotkeyLine {
+	int Number = 0; // another one each time
+	std::string Sent;
+	bool operator==(const THotkeyLine &) const = default;
+};
+struct TChatsView {
+	std::vector<TChatView> All; // in the order of the tabs
+	std::string Current;        // the key of the one in front
+	std::string Volume;         // of VolumeWords
+	bool IsThrottled = false;   // the player has said too much
+	THotkeyLine Hotkey;
+};
+
 struct TContainerView {
 	int Number = 0;
 	std::string Name;
@@ -154,6 +187,21 @@ struct TContainerView {
 	int Icon = 0;       // the number of the container's own item
 	bool HasUp = false; // it lies in another one
 	int Opening = 0;    // another one each time the server opens it, also with the same number
+};
+
+// What a menu was opened for, or what the player has picked: each where there is one.
+struct TTarget {
+	std::optional<TCreatureView> Creature;
+	std::optional<TItem> Item;
+	std::optional<TPosition> Position; // none for what lies in a bag or is worn
+	std::string Name;                  // of a VIP
+};
+
+// A button that a mod has put into the panel.
+struct TModButtonView {
+	int Number = 0;
+	std::string Text, Tooltip, ModName;
+	bool operator==(const TModButtonView &) const = default;
 };
 
 // What the client shows beside the equipment: a condition, the skull or the guild war.
@@ -198,6 +246,73 @@ struct TMessageView {
 	std::optional<int> Level; // the speaker's, where the server tells it
 };
 
+// ---- What the client asks ----
+
+// A dialog, a menu or the help bubble that is open; there is one at a time.
+struct TDialogState {
+	int Number = 0;  // another one for each; 0: none is open
+	int Version = 0; // another one: its values have changed
+	bool operator==(const TDialogState &) const = default;
+};
+struct TDialogView {
+	TDialogState State;
+	std::string Kind; // of DialogKinds
+	TJson Values;     // a table
+};
+
+// The kinds, and the module that ships with the client for each. Such a module, or one in its place, always runs and claims them all.
+struct TDialogKind {
+	std::string_view Name, Module;
+	bool IsInFront = true; // false: the client's windows keep the mouse and the keys
+};
+inline constexpr TDialogKind DialogKinds[] = {
+	{"add-vip", "client_texts"},
+	{"bug-report", "client_texts"},
+	{"characters", "client_login"},
+	{"connecting", "client_dialogs"},
+	{"death", "client_dialogs"},
+	{"edit-list", "client_texts"},
+	{"edit-vip", "client_texts"},
+	{"exclude", "client_texts"},
+	{"formatted", "client_dialogs"},
+	{"help", "client_dialogs"},
+	{"help-bubble", "client_menus", false},
+	{"hints", "client_dialogs"},
+	{"hotkeys", "client_options"},
+	{"ignore-list", "client_texts"},
+	{"info", "client_dialogs"},
+	{"invite", "client_texts"},
+	{"login", "client_login"},
+	{"logout", "client_dialogs"},
+	{"mark", "client_texts"},
+	{"menu", "client_menus"},
+	{"message", "client_dialogs"},
+	{"mod-settings", "client_options"},
+	{"move-objects", "client_dialogs"},
+	{"new-channel", "client_texts"},
+	{"options", "client_options"},
+	{"options-console", "client_options"},
+	{"options-general", "client_options"},
+	{"options-graphics", "client_options"},
+	{"options-graphics-advanced", "client_options"},
+	{"options-network", "client_options"},
+	{"options-skins", "client_options"},
+	{"outfit", "game_outfit"},
+	{"quest", "game_questlog"},
+	{"question", "client_dialogs"},
+	{"quests", "game_questlog"},
+	{"reconnect", "client_dialogs"},
+	{"report-1", "game_reports"},
+	{"report-2", "game_reports"},
+	{"report-3", "game_reports"},
+	{"report-4", "game_reports"},
+	{"request", "client_texts"},
+	{"rule-violation", "game_reports"},
+	{"text", "client_texts"},
+	{"tutorial-hint", "client_dialogs"},
+	{"wait", "client_dialogs"},
+};
+
 // ---- The game ----
 
 // Every call is safe at any time, and gives nothing or false where the game has none.
@@ -221,6 +336,7 @@ public:
 	virtual std::vector<TVipView> Vips() = 0;      // as the VIP window lists them: in its order, without those that the player hides
 	virtual std::optional<TTradeView> Trade() = 0; // nothing: there is none
 	virtual std::optional<TNpcTradeView> NpcTrade() = 0;
+	virtual TChatsView Chats() = 0; // as long as there is the window; without any channel: there is none
 	virtual std::optional<std::vector<TItem>> Tile(TPosition Position) = 0;
 	virtual bool KeyTaken(int Code, bool IsModule) = 0;          // the client's, or an F-key with the player's hotkey; for a module Ctrl+L, Ctrl+Q and Escape are free
 	virtual void Print(std::string_view Text, bool IsError) = 0; // a line of the "Mods" tab
@@ -237,9 +353,13 @@ public:
 	virtual std::string Look(TPosition Position) = 0;
 	virtual std::string UseItem(int ItemId, std::string_view On) = 0; // On: "", "self", "target"
 	virtual std::string Crosshair(int ItemId) = 0;
+	virtual std::string UseInPlace(int ItemId) = 0; // as a click on it where the player has it
+	virtual bool NeedsTarget(int ItemId) = 0;       // it is used on something
+	virtual std::string PickTarget() = 0;           // the crosshair for IMods::Picked; answers as an action
 	virtual double Milliseconds() = 0;
 	// For the client's own modules.
 	virtual std::string Command(std::string_view Name) = 0; // of CommandWords; answers as an action
+	virtual std::string Start(std::string_view Name) = 0;   // of StartWords; answers as an action. Nothing happens while there is a connection
 	virtual bool RunOwnKey(int Code) = 0;                   // of the three keys of KeyTaken: does what the client's own does; false: it is none
 	virtual bool Option(std::string_view Name) = 0;         // of OptionWords
 	virtual bool IsOptionForced(std::string_view Name) = 0; // by who built the client: SetOption does nothing
@@ -256,7 +376,23 @@ public:
 	virtual std::string SellWare(int Id, int Data, int Amount) = 0;
 	virtual std::string NpcTradeMenu(bool IsBuying) = 0;                                           // as VipMenu; none where the builder has fixed all its entries
 	virtual std::string SetFightModes(std::string_view Attack, bool IsChasing, bool IsSecure) = 0; // Attack: of AttackWords; tells the server
-	virtual bool BlinkState() = 0;                                                                 // whether blinking marks are shown now
+	// Of a channel by its key. These answer as actions; only what goes to the server is one.
+	virtual std::string ShowChat(std::string_view Key) = 0;
+	virtual std::string MoveChat(std::string_view Key, int Index) = 0; // from 1; past the last: to the end
+	virtual std::string CloseChat(std::string_view Key) = 0;
+	virtual std::string SetServerMessages(std::string_view Key, bool IsOn) = 0;
+	virtual std::string ChatMenu(std::string_view Key) = 0; // as VipMenu
+	// As the console's line. Rest: what stands in it next; nothing: the text had the account's data in it, and isn't to be kept.
+	virtual std::string SendChat(std::string_view Key, std::string_view Text, std::optional<std::string> &Rest) = 0;
+	virtual void SetVolume(std::string_view Volume) = 0; // of VolumeWords; "say" again after a line
+	virtual void OpenLine() = 0;                         // where the letters walk: they write until the line is sent
+	// Of what the client asks. Answer: a button's name, or the number of a menu's entry; what is wrong with the values, for the player to read, or
+	// nothing: it is answered. One that isn't open any more does nothing. Note: what the player has chosen so far.
+	virtual TDialogState DialogState() = 0;
+	virtual std::optional<TDialogView> Dialog() = 0;
+	virtual std::string AnswerDialog(int Number, std::string_view Answer, const TJson &Values) = 0;
+	virtual void NoteDialog(int Number, const TJson &Values) = 0;
+	virtual bool BlinkState() = 0; // whether blinking marks are shown now
 
 	// Called inside a catch block: the text of the exception being handled when it is of the client's own kinds, which are
 	// no std::exception and whose types the mods' code doesn't know. Nothing for every other: it is passed on.

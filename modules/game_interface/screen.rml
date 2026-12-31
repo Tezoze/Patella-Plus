@@ -13,7 +13,10 @@
 			<!-- what the map leaves free above the splitter -->
 			<div id="gap"><div id="background"/></div>
 			<div id="splitter"/>
-			<part id="console" name="console"/>
+			<!-- a row of another module -->
+			<div id="under-map"/>
+			<!-- the console, of the module that makes it -->
+			<div id="console"/>
 		</div>
 		<div id="right">
 			<!-- the minimap, the bars, the inventory, the buttons and the rows of other modules: panel.luau -->

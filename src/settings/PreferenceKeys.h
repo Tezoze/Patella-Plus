@@ -22,13 +22,18 @@
 //	DragFullStacks                        Patella-Plus, not in Tibia.cfg
 //	HeldKeyWalking                        Patella-Plus, not in Tibia.cfg: a held walking key walks on at once (yes)
 //	FloatingWindows                       Patella-Plus, not in Tibia.cfg: the client's own windows can leave their column (yes)
+//	ActionBar                             Patella-Plus, not in Tibia.cfg: the slots between the map and the console (no)
+//	LeftSidePanel, RightSidePanel         Patella-Plus, not in Tibia.cfg: one more column of windows at that side (no)
 //	Antialiasing                          Patella-Plus, not in Tibia.cfg: stretched pictures are smoothed
 //	WasdWalking                           Patella-Plus, not in Tibia.cfg: W, A, S and D walk, Enter opens the console's line
-//	RememberLogin                         Patella-Plus, not in Tibia.cfg: the login dialog fills in the next two
+//	RememberLogin                         Patella-Plus, not in Tibia.cfg: the login window fills in the account
+//	RememberPassword                      Patella-Plus: and the password, which the system's password store has (src/LoginPasswords.h)
+//	ForgetPasswords=yes                   Patella-Plus: the store has not yet forgotten the passwords; else no line
 //	LoginAccount=123456                   Patella-Plus: the account number, a line only with RememberLogin
 //	LoginAccountName="text"               Patella-Plus: 8.60's account name, a line only with RememberLogin and a name
-//	LoginNamePassword="text"              Patella-Plus: 8.60's password as typed (not encrypted), with LoginAccountName
-//	LoginPassword="text"                  Patella-Plus: the password as typed (not encrypted), only with RememberLogin
+//	LoginNamePassword="text"              Patella-Plus: 8.60's password as typed, from a client before the password store. Read, and
+//	                                      kept only until the store has it
+//	LoginPassword="text"                  Patella-Plus: the same for the account number
 //	WalkFrameTime=0                       Patella-Plus, not in Tibia.cfg: the shortest time a walking frame is shown, in
 //	                                      ms, 0 to 1000 (0: the original); no control sets it, the user writes it
 //	Buddy<n>=CharacterID,Icon,"description",notify   n 1, 2, ...
@@ -42,8 +47,8 @@
 //	BuyWithBackpacks, IgnoreCapacity, SellEquipped   Patella-Plus: its other options
 //	Mods="id permission","id"             Patella-Plus: the mods that are on, each with what the player lets it do; no line
 //	                                      while there never was one
-//	ModulesOff="game_skills"              Patella-Plus: the client's modules that are off; no line while there never was one
 //	ModDeveloper=no                       Patella-Plus: a mod whose files change starts again by itself
+//	Skin="dark-skin"                      Patella-Plus: the folder in skins/ with the client's look; no line while there never was one
 //
 // A value is a list of fields separated by ',' (spaces and tabs around them dropped): a number (decimal,
 // 32 bits, optionally '-'), yes or no, or a text in double quotes. In a text `\\` is a backslash, `\"` a quote,
@@ -67,7 +72,7 @@
 //
 // Mods is not the client's text: its entries are the file's UTF-8, so one the client does not understand (an unknown mod
 // or permission, characters Windows-1252 does not have) is written back as it was. The line changes only with the list: one
-// that cannot be read counts as no mods and stays until the player switches a mod on. ModulesOff is as Mods.
+// that cannot be read counts as no mods and stays until the player switches a mod on.
 //
 // No platform header.
 
@@ -105,7 +110,7 @@ inline constexpr int PreferenceHotkeys = 36;
 inline constexpr int PreferenceSkills = 7;
 // The longest hotkey text (Preferences.h HOTKEY_LENGTH - 1).
 inline constexpr std::size_t PreferenceHotkeyLength = 255;
-// Patella-Plus: the longest value of Mods and of ModulesOff in the file, over a thousand mods: far below Settings.h's MaxFileSize, above
+// Patella-Plus: the longest value of Mods in the file, over a thousand mods: far below Settings.h's MaxFileSize, above
 // which none of the options could be read.
 inline constexpr std::size_t MaxModsLength = std::size_t{64} * 1024;
 
@@ -161,13 +166,18 @@ struct TPreferenceValues {
 	bool DragFullStacks = false;
 	bool HeldKeyWalking = true;
 	bool FloatingWindows = true;
+	bool ActionBar = false;
+	bool LeftSidePanel = false;
+	bool RightSidePanel = false;
 	bool Antialiasing = false;
 	bool WasdWalking = false;
 	bool RememberLogin = false;
 	int LoginAccount = 0;          // with RememberLogin
 	std::string LoginAccountName;  // with RememberLogin, 8.60's account
-	std::string LoginNamePassword; // with RememberLogin, 8.60's password
-	std::string LoginPassword;     // with RememberLogin
+	bool RememberPassword = false; // with RememberLogin
+	bool ForgetPasswords = false;
+	std::string LoginNamePassword; // 8.60's password that an earlier client left in the file
+	std::string LoginPassword;     // the account number's
 	int WalkFrameTime = 0;
 	int ClientVersion = 772; // Patella-Plus: ClientVersion.h's
 	int AttackMode = ATTACK_BALANCED;
@@ -192,9 +202,9 @@ struct TPreferenceValues {
 	bool IgnoreCapacity = false;
 	bool SellEquipped = false;
 	std::array<bool, PreferenceSkills> SkillBars{true, true, true, true, true, true, true};
-	std::vector<std::string> Mods;       // Patella-Plus: "id permission permission" each, in UTF-8
-	std::vector<std::string> ModulesOff; // Patella-Plus: ids
-	bool ModDeveloper = false;           // Patella-Plus
+	std::vector<std::string> Mods; // Patella-Plus: "id permission permission" each, in UTF-8
+	bool ModDeveloper = false;     // Patella-Plus
+	std::string Skin;              // Patella-Plus: an id
 
 	bool operator==(const TPreferenceValues &) const = default;
 };
@@ -230,6 +240,11 @@ void WriteServerValues(TSettingsFile &File, const TServerValues &Values);
 // lines stay.
 void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values);
 
+// Patella-Plus: writes into File, as it is now, what differs between Known, the file as this client last read or wrote it, and the
+// values; Known is so written then. What another client or the player has changed in the file since stays. A list with a line
+// for each entry (ContentWindow<n>, Buddy<n>) is written whole. A File without the options, or of version 1, gets everything.
+void UpdatePreferences(TSettingsFile &File, TSettingsFile &Known, const TPreferenceValues &Values, const TServerValues &Server);
+
 // Reads the options of File into Values, the texts in File's encoding (EncodingOf); an option without a line keeps
 // its value. Returns the problems: a line per value it could not read (that option kept as well), and one for a
 // PreferencesVersion other than 1 or 2 (read as 2).
@@ -239,7 +254,7 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 // in UTF-8 is left as it is. Its PreferencesVersion stays: WritePreferences sets it.
 void ConvertToUtf8(TSettingsFile &File);
 
-// Patella-Plus: the value of Mods or ModulesOff for a list; nothing for one that could not be read back: longer than
+// Patella-Plus: the value of Mods for a list; nothing for one that could not be read back: longer than
 // MaxModsLength, or with a NUL.
 [[nodiscard]] std::optional<std::string> ModsValue(const std::vector<std::string> &Mods);
 

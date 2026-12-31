@@ -1,0 +1,7 @@
+/* The styles of all modules are of one screen: each rule here begins with .client-start. */
+.client-start { display: none; position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.client-start part { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.client-start .panel { position: absolute; left: 60px; bottom: 70px; box-sizing: border-box; width: 116px; height: 170px; padding: 15px; decorator: skin(panel); }
+.client-start button { display: block; width: 86px; margin-bottom: 10px; padding: 3px 0; decorator: skin(large-button); }
+.client-start button:active { decorator: skin(large-button); padding: 3px 0; }
+.client-start button:active:hover { decorator: skin(large-button-down); padding: 4px 0 2px 1px; }

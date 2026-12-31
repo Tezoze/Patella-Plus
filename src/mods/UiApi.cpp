@@ -453,6 +453,16 @@ void RegisterUi(lua_State *L)
 	lua_setuserdatametatable(L, DataTag);
 }
 
+std::string ValueAt(lua_State *L, int Index, TValue &Out)
+{
+	luaL_checkstack(L, 1, "too many values");
+	TCopier Copier(L, MaxValueBytes);
+	lua_pushvalue(L, Index);
+	std::string Problem = Copier.Copy(Out);
+	lua_pop(L, 1);
+	return Copier.IsTooLarge() ? "is too large" : Problem;
+}
+
 void PushValue(lua_State *L, const TValue &Value)
 {
 	luaL_checkstack(L, 3, "the tables are too deep");
@@ -576,10 +586,11 @@ std::string PushData(lua_State *L, TModContext &Context, int Index)
 	return {};
 }
 
-TWindowRefusal PushWindow(lua_State *L, TModContext &Context, TWindowRequest::TKind Kind)
+TWindowRefusal PushWindow(lua_State *L, TModContext &Context, TWindowRequest::TKind Kind, std::string Replaces)
 {
 	TWindowWish Wish;
 	Wish.Kind = Kind;
+	Wish.Replaces = std::move(Replaces);
 	Wish.File = TextAt(L, 1);
 	Wish.Name = TextOption(L, "name");
 	if (Wish.Name.empty()) Wish.Name = NameOfFile(Wish.File);

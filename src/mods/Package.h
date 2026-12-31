@@ -30,6 +30,8 @@ struct TPackage {
 // Every folder of ModsFolder, sorted by the folder's name: the ones with a Problem too, with the reason. No folder, an
 // unreadable one, or a file in its place: empty. Never throws.
 [[nodiscard]] std::vector<TPackage> FindPackages(const std::filesystem::path &ModsFolder);
+// The same for the skins, whose file is skin.json, without permissions.
+[[nodiscard]] std::vector<TPackage> FindSkins(const std::filesystem::path &SkinsFolder);
 
 // True when Path, an entry found in a folder, leads somewhere else: a symbolic link or a Windows junction. Also true if that
 // cannot be told. Status is its symlink_status.

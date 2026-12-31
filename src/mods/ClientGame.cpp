@@ -7,10 +7,11 @@
 
 #include "BuildConfig.h"
 #include "ClientVersion.h"
+#include "Chats.h"
 #include "Communication.h"
-#include "ConsoleWindow.h"
 #include "ContextMenus.h"
 #include "Creatures.h"
+#include "DialogModels.h"
 #include "GUI.h"
 #include "Inventory.h"
 #include "MainWindow.h"
@@ -24,6 +25,7 @@
 #include "Talk.h"
 #include "Utils.h"
 #include "common.h"
+#include "mods/ClientHooks.h"
 #include "mods/ClientScreen.h"
 #include "mods/ClientStates.h"
 #include "mods/ClientWindows.h"
@@ -95,6 +97,7 @@ constexpr std::int64_t DeepStackBytes = std::int64_t{8} << 20;
 const char *const DialogIsOpen = "a dialog is open";
 const char *const NotInGame = "there is no character in the game";
 const char *const OutOfView = "this place is not in view on your floor";
+const char *const NotAtHand = "this item is not in your equipment or in an open container";
 const char *const NoSuchItem = "there is no item with this number";
 const char *const NoSuchCreature = "there is no such creature in view";
 const char *const ButtonIsHeld = "a mouse button is held";
@@ -102,6 +105,7 @@ const char *const NoPlayerName = "this is no player's name";
 const char *const NoTrade = "there is no trade";
 const char *const NoSuchWare = "the NPC has no such ware";
 const char *const OffersChanged = "the offers have changed";
+const char *const NoSuchChat = "there is no such channel";
 const char *const MenuIsOpen = "another menu or dialog is open";
 const char *const TooManyLines = "[Mods] the mods write too many lines: some are left out";
 
@@ -209,7 +213,7 @@ std::optional<TWareView> FindWare(int Id, int Data, int TWareView::*Most)
 bool IsMouseBusy()
 {
 	const int State = ::Interaction().GetActionState();
-	return State == ACTIONSTATE_DRAGGING || State == ACTIONSTATE_USE_WITH || State == ACTIONSTATE_TRADE_WITH || State == ACTIONSTATE_HOTKEY_OBJECT;
+	return State == ACTIONSTATE_DRAGGING || State == ACTIONSTATE_USE_WITH || State == ACTIONSTATE_TRADE_WITH || State == ACTIONSTATE_HOTKEY_OBJECT || State == ACTIONSTATE_MOD_TARGET;
 }
 
 TCreatureView CreatureView(const TCreature &Creature)
@@ -305,6 +309,9 @@ constexpr TOption SkillOption(std::string_view Name)
 	return {Name, buildconfig::IsForced(buildconfig::OptionSkillBars), [] { return ::Preferences().GetSkillBar(Skill); }, [](bool Value) { ::Preferences().SetSkillBar(Skill, Value); }};
 }
 
+// In the game it is the console's (Chats.h), which keeps it at the end.
+TChats *OpenChats() { return HasGameWindow() ? ::GUI().MainWindow->Chats.get() : nullptr; }
+
 constexpr TOption Options[] = {
 	{"experienceBar", buildconfig::IsForced(buildconfig::OptionExperienceBar), [] { return ::Preferences().GetExperienceBar(); }, [](bool Value) { ::Preferences().SetExperienceBar(Value); }},
 	{"levelBar", buildconfig::IsForced(buildconfig::OptionLevelBar), [] { return ::Preferences().GetLevelBar(); }, [](bool Value) { ::Preferences().SetLevelBar(Value); }},
@@ -318,6 +325,11 @@ constexpr TOption Options[] = {
 	SkillOption<5>("shieldingBar"),
 	SkillOption<6>("fishingBar"),
 	{"floatingWindows", buildconfig::IsForced(buildconfig::OptionFloatingWindows), [] { return ::Preferences().GetFloatingWindows(); }, [](bool Value) { ::Preferences().SetFloatingWindows(Value); }},
+	{"wasdWalking", buildconfig::IsForced(buildconfig::OptionWasdWalking), [] { return OpenChats() != nullptr ? OpenChats()->IsWalking() : ::Preferences().GetWasdWalking(); },
+		[](bool Value) { OpenChats() != nullptr ? OpenChats()->SetWalking(Value) : ::Preferences().SetWasdWalking(Value); }},
+	{"actionBar", buildconfig::IsForced(buildconfig::OptionActionBar), [] { return ::Preferences().GetActionBar(); }, [](bool Value) { ::Preferences().SetActionBar(Value); }},
+	{"leftSidePanel", buildconfig::IsForced(buildconfig::OptionLeftSidePanel), [] { return ::Preferences().GetLeftSidePanel(); }, [](bool Value) { ::Preferences().SetLeftSidePanel(Value); }},
+	{"rightSidePanel", buildconfig::IsForced(buildconfig::OptionRightSidePanel), [] { return ::Preferences().GetRightSidePanel(); }, [](bool Value) { ::Preferences().SetRightSidePanel(Value); }},
 };
 static_assert(std::size(Options) == WordCount(OptionWords));
 static_assert(std::ranges::all_of(Options, [](const TOption &Its) { return WordIndex(OptionWords, Its.Name) == static_cast<std::size_t>(&Its - Options); }));
@@ -330,7 +342,7 @@ const TOption *FindOption(std::string_view Name)
 
 // The main window's events, in the order of CommandWords.
 constexpr int CommandEvents[] = {EVENT_LOGOUT, EVENT_LEAVE_QUESTION, EVENT_CHARACTER_LIST, EVENT_OPTIONS, EVENT_QUESTS, EVENT_TOGGLE_FULLSCREEN, EVENT_BUG_REPORT, EVENT_HELP, EVENT_HELP_MODE, EVENT_TUTOR_HELP, EVENT_REPORT,
-	EVENT_RULE_VIOLATION, EVENT_REPORT_OFFENCE};
+	EVENT_RULE_VIOLATION, EVENT_REPORT_OFFENCE, EVENT_REQUEST_CHANNELS, EVENT_IGNORE_LIST, EVENT_OPTIONS_HOTKEYS};
 static_assert(std::size(CommandEvents) == WordCount(CommandWords));
 
 class TClientGame final : public IModGame {
@@ -468,6 +480,35 @@ public:
 		return View;
 	}
 
+	TChatsView Chats() override
+	{
+		TChatsView View;
+		TChats *const All = OpenChats();
+		if (All == nullptr) return View;
+		All->Look();
+		const TChats::TChat &Current = All->Current();
+		for (const TChats::TChat &Its : All->All()) {
+			TTalkBuffer &Buffer = *Its.Buffer;
+			TChatView &Chat = View.All.emplace_back();
+			Chat.Key = text::Cp1252ToUtf8(Its.Key);
+			Chat.Title = text::Cp1252ToUtf8(Its.Title);
+			Chat.CanClose = !Buffer.IsDefault();
+			Chat.CanWrite = Buffer.CanWrite();
+			Chat.HasVolume = Buffer.AcceptMessages();
+			Chat.ShowsServerMessages = Buffer.ShowMessages;
+			Chat.Lines = Buffer.LastId;
+			Chat.IsUnread = Its.IsUnread && &Its != &Current;
+			Chat.IsFlashing = Chat.IsUnread && Its.IsFlashing();
+		}
+		View.Current = text::Cp1252ToUtf8(Current.Key);
+		static_assert(TALK_SAY == 1 && TALK_WHISPER == 2 && TALK_YELL == 3); // VolumeWords
+		View.Volume = Word(VolumeWords, static_cast<std::size_t>(All->Volume() - TALK_SAY));
+		View.IsThrottled = ::Talk().IsThrottled();
+		const TChats::THotkey &Hotkey = All->Hotkey();
+		View.Hotkey = {Hotkey.Number, text::Cp1252ToUtf8(Hotkey.Sent)};
+		return View;
+	}
+
 	std::vector<TContainerView> Containers() override
 	{
 		std::vector<TContainerView> Views;
@@ -511,25 +552,19 @@ public:
 			for (const char Letter : {'A', 'C', 'V', 'X'}) // the edit line's
 				if (Code == (KEY_CONTROL | Letter)) return true;
 		}
-		const int Key = Code & KEY_CODE_MASK;
-		if (!In(Key, KEY_F1, KEY_F12)) return false;
-		// As TConsoleWindow::KeyPress numbers them.
-		int Number = Key - KEY_F1;
-		if ((Code & KEY_SHIFT) != 0)
-			Number += 12;
-		else if ((Code & KEY_CONTROL) != 0)
-			Number += 24;
+		const std::optional<int> Number = HotkeyNumber(Code);
+		if (!Number) return false;
 		bool AutoSend = false;
-		if (const char *Text = ::Preferences().GetHotkey(Number, &AutoSend); Text != nullptr && *Text != 0) return true;
+		if (const char *Text = ::Preferences().GetHotkey(*Number, &AutoSend); Text != nullptr && *Text != 0) return true;
 		if (!HasObjectHotkeys(Version())) return false;
 		int Type = 0, Data = 0, UseMode = 0;
-		::Preferences().GetHotkeyObject(Number, &Type, &Data, &UseMode);
+		::Preferences().GetHotkeyObject(*Number, &Type, &Data, &UseMode);
 		return Type != 0;
 	}
 
 	void Print(std::string_view Text, bool IsError) override
 	{
-		TConsoleWindow *Console = ConsoleForLine(IsError);
+		TChats *const Console = ConsoleForLine(IsError);
 		if (Console != nullptr && Console->AddModsLine(ConsoleLine(Text).c_str(), IsError)) ++Lines;
 	}
 
@@ -697,24 +732,53 @@ public:
 		return {};
 	}
 
+	// As UseSlot's click (ItemSlots.cpp): what opens on the body gets a window of its own, what is in a bag opens in that bag's window.
+	std::string UseInPlace(int ItemId) override
+	{
+		if (const char *Reason = Obstacle()) return Reason;
+		if (!IsItem(ItemId)) return NoSuchItem;
+		if (NeedsTarget(ItemId)) return "this item needs a target: use act.useOn or act.crosshair";
+		const std::optional<TPlace> Place = FindItem(ItemId);
+		if (!Place) return NotAtHand;
+		const bool IsInBag = Place->Y >= POSITION_CONTAINER_BASE;
+		::Communication().SendUseObject(Place->X, Place->Y, Place->Z, ItemId, Place->Index, IsInBag ? Place->Y - POSITION_CONTAINER_BASE : ::Inventory().GetFreeContainer());
+		return {};
+	}
+
+	bool NeedsTarget(int ItemId) override { return IsItem(ItemId) && ::ObjectTypes().GetObjectFlag(ItemId, MULTIUSE); }
+
+	// Letting go of a button would choose the target at once, wherever the mouse is. The left one may be down in every state: it went
+	// down in a dialog that a key has closed. The pending action knows it.
+	static std::string CrosshairProblem(int Own)
+	{
+		const int State = ::Interaction().GetActionState();
+		if (In(State, ACTIONSTATE_LEFT_BUTTON_DOWN, ACTIONSTATE_DRAGGING) || ::Interaction().GetPendingActionNumber() != 0
+			|| ::GUI().MainWindow->GetCapture() != nullptr)
+			return ButtonIsHeld;
+		return State == ACTIONSTATE_NONE || State == Own ? "" : "you are choosing something else with the mouse";
+	}
+
+	std::string PickTarget() override
+	{
+		if (!HasGameWindow()) return NotInGame;
+		if (::GUI().ModalWindow != nullptr) return DialogIsOpen;
+		std::string Problem = CrosshairProblem(ACTIONSTATE_MOD_TARGET);
+		if (Problem.empty()) ::Interaction().SetActionState(ACTIONSTATE_MOD_TARGET);
+		return Problem;
+	}
+
 	std::string Crosshair(int ItemId) override
 	{
 		if (const char *Reason = Obstacle()) return Reason;
 		if (::GUI().ModalWindow != nullptr) return DialogIsOpen; // it has the mouse
 		if (!IsItem(ItemId)) return NoSuchItem;
 		if (!::ObjectTypes().GetObjectFlag(ItemId, MULTIUSE)) return "this item needs no target";
-		// Letting go of the button would use the item at once, wherever the mouse is. The left one may be down in every state:
-		// it went down in a dialog that a key has closed. The pending action knows it.
-		const int State = ::Interaction().GetActionState();
-		if (In(State, ACTIONSTATE_LEFT_BUTTON_DOWN, ACTIONSTATE_DRAGGING) || ::Interaction().GetPendingActionNumber() != 0
-			|| ::GUI().MainWindow->GetCapture() != nullptr)
-			return ButtonIsHeld;
-		if (State != ACTIONSTATE_NONE && State != ACTIONSTATE_USE_WITH) return "you are choosing something else with the mouse";
+		if (std::string Problem = CrosshairProblem(ACTIONSTATE_USE_WITH); !Problem.empty()) return Problem;
 		if (HasObjectHotkeys(Version())) {
 			::Interaction().SetUseObject(TObject{ItemId, ItemData(ItemId)}, 0, POSITION_NOT_ON_MAP, 0, 0);
 		} else {
 			const std::optional<TPlace> Place = FindItem(ItemId);
-			if (!Place) return "this item is not in your equipment or in an open container";
+			if (!Place) return NotAtHand;
 			::Interaction().SetUseObject(Place->Object, Place->Index, Place->X, Place->Y, Place->Z);
 		}
 		// Not MESSAGE_USE_WITH, which would come later: a button may be down by then.
@@ -732,6 +796,21 @@ public:
 			WantsFullscreen = true;
 		else
 			::GUI().MainWindow->HandleEvent(CommandEvents[*Index]);
+		return {};
+	}
+
+	std::string Start(std::string_view Name) override
+	{
+		if (HasGameWindow()) return "only outside of the game";
+		if (::GUI().ModalWindow != nullptr) return DialogIsOpen;
+		if (Session().GetConnectionState() != CONNECTION_OFFLINE) return {};
+		constexpr int Messages[] = {MESSAGE_LOGIN_DIALOG, 0, MESSAGE_OPTIONS_DIALOG, MESSAGE_INFO_DIALOG, 0};
+		static_assert(std::size(Messages) == WordCount(StartWords) && Word(StartWords, 1) == "account" && Word(StartWords, 4) == "exit");
+		const std::optional<std::size_t> Index = WordIndex(StartWords, Name);
+		if (!Index) return "there is no such button";
+		if (Name == "account") ::GUI().OpenURLCallback(buildconfig::LinkAccount);
+		else if (Name == "exit") ::GUI().ExitProgramCallback();
+		else Interaction().AddMessage(Messages[*Index], 0, 0);
 		return {};
 	}
 
@@ -882,6 +961,74 @@ public:
 		return {};
 	}
 
+	std::string ShowChat(std::string_view Key) override
+	{
+		return WithChat(Key, [](TChats &All, const std::string &Its) {
+			All.Show(Its);
+			return std::string();
+		});
+	}
+	std::string MoveChat(std::string_view Key, int Index) override
+	{
+		return WithChat(Key, [Index](TChats &All, const std::string &Its) {
+			All.Move(Its, (std::max)(Index, 1) - 1);
+			return std::string();
+		});
+	}
+	std::string CloseChat(std::string_view Key) override
+	{
+		return WithChat(Key, [](TChats &All, const std::string &Its) -> std::string {
+			if (All.Find(Its)->Buffer->IsDefault()) return "this channel can't be closed";
+			if (const char *Reason = Obstacle()) return Reason;
+			All.Close(Its);
+			return {};
+		});
+	}
+	std::string SetServerMessages(std::string_view Key, bool IsOn) override
+	{
+		return WithChat(Key, [IsOn](const TChats &All, const std::string &Its) -> std::string {
+			TTalkBuffer &Buffer = *All.Find(Its)->Buffer;
+			if (Buffer.IsDefault()) return "this channel always has them";
+			Buffer.ShowMessages = IsOn;
+			return {};
+		});
+	}
+	std::string ChatMenu(std::string_view Key) override
+	{
+		return WithChat(Key, [](TChats &All, const std::string &Its) -> std::string {
+			if (::GUI().ModalWindow != nullptr || ::Interaction().PeekMessageType() != 0) return MenuIsOpen;
+			All.MenuKey = Its;
+			::Interaction().AddMessage(MESSAGE_CHANNEL_MENU, 0, 0);
+			return {};
+		});
+	}
+	std::string SendChat(std::string_view Key, std::string_view Text, std::optional<std::string> &Rest) override
+	{
+		return WithChat(Key, [&](TChats &All, const std::string &Its) -> std::string {
+			if (const char *Reason = Obstacle()) return Reason;
+			const std::string Line = text::Utf8ToCp1252(Text);
+			if (Line.size() > MaxText) return "the text is longer than 255 characters";
+			if (std::ranges::any_of(Line, IsControl)) return "the text has a line break or another control character";
+			if (!Line.empty() && !All.Find(Its)->Buffer->CanWrite()) return "nobody can write in this channel now";
+			Rest = All.Return(Its, Line);
+			if (Rest) Rest = text::Cp1252ToUtf8(*Rest);
+			return {};
+		});
+	}
+	void SetVolume(std::string_view Volume) override
+	{
+		TChats *const All = OpenChats();
+		if (const std::optional<std::size_t> Its = WordIndex(VolumeWords, Volume); All != nullptr && Its) All->SetVolume(TALK_SAY + static_cast<int>(*Its));
+	}
+	void OpenLine() override
+	{
+		if (TChats *const All = OpenChats(); All != nullptr) All->OpenLine();
+	}
+
+	TDialogState DialogState() override { return DialogStateNow(); }
+	std::optional<TDialogView> Dialog() override { return DialogNow(); }
+	std::string AnswerDialog(int Number, std::string_view Answer, const TJson &Values) override { return patella::AnswerDialog(Number, Answer, Values); }
+	void NoteDialog(int Number, const TJson &Values) override { patella::NoteDialog(Number, Values); }
 	bool BlinkState() override { return ::Interaction().GetBlinkState(); }
 
 	std::optional<std::string> CaughtException() override
@@ -907,6 +1054,14 @@ private:
 	bool WantsFullscreen = false;
 	std::optional<std::string> GameWorld; // while a character is in the game
 
+	template <typename TJob> static std::string WithChat(std::string_view Key, const TJob &Job)
+	{
+		TChats *const All = OpenChats();
+		if (All == nullptr) return NotInGame;
+		const std::string Its = text::Utf8ToCp1252(Key);
+		return All->Find(Its) == nullptr ? std::string(NoSuchChat) : Job(*All, Its);
+	}
+
 	static std::string CharacterWorld()
 	{
 		const int Character = ::Session().GetActiveCharacter();
@@ -916,9 +1071,9 @@ private:
 	}
 
 	// The console, where it may have one more line in this second.
-	TConsoleWindow *ConsoleForLine(bool IsError)
+	TChats *ConsoleForLine(bool IsError)
 	{
-		TConsoleWindow *Console = ::GUI().MainWindow == nullptr ? nullptr : ::GUI().MainWindow->Console;
+		TChats *const Console = OpenChats();
 		if (Console == nullptr) return nullptr;
 		const double Now = Milliseconds();
 		if (Now - Second >= 1000) {
@@ -977,11 +1132,12 @@ public:
 	}
 
 	bool OwnModulesOnly() override { return !::Preferences().GetModulesInFolder() || platform::HasArgument("--own-modules"); }
-	std::vector<std::string> ModulesOff() override { return ::Preferences().GetModulesOff(); }
+	bool SkinsAllowed() override { return ::Preferences().GetSkinsAllowed(); }
+	std::string Skin() override { return platform::HasArgument("--own-modules") ? std::string() : ::Preferences().GetSkin(); }
 
-	void SetModulesOff(const std::vector<std::string> &Ids) override
+	void SetSkin(const std::string &Id) override
 	{
-		if (!::Preferences().SetModulesOff(Ids)) throw std::runtime_error("Patella.ini can't hold this list of modules");
+		::Preferences().SetSkin(Id);
 		Save();
 	}
 
@@ -1071,6 +1227,7 @@ public:
 	}
 	bool TakeKey(int Code, bool Repeat) override { return Host && Host->TakeKey(Code, Repeat); }
 	bool TakeModuleKey(int Code, bool Repeat) override { return Host && Host->TakeModuleKey(Code, Repeat); }
+	bool TakeNextKey(int Code) override { return Host && Host->TakeNextKey(Code); }
 	void Talk(int Mode, const char *Speaker, int Level, int Channel, const char *Text) override
 	{
 		if (Host) Host->Talk(Mode, Speaker, Level, Channel, Text);
@@ -1101,9 +1258,31 @@ public:
 	{
 		if (Host) Host->ShowWindows(Id);
 	}
-	void Restore(const std::string &Id) override
+	std::vector<TModEntry> MenuEntries(std::string_view Menu) override { return Host ? Host->MenuEntries(Menu) : std::vector<TModEntry>(); }
+	void ChooseEntry(int Number, TTarget Target) override
 	{
-		if (THost *Used = MakeHost()) Used->Restore(Id);
+		if (Host) Host->ChooseEntry(Number, std::move(Target));
+	}
+	void Picked(TTarget Target) override
+	{
+		if (Host) Host->Picked(std::move(Target));
+	}
+	const std::vector<TMark> &Marks() override
+	{
+		static const std::vector<TMark> None;
+		return Host ? Host->Marks() : None;
+	}
+	unsigned MarksVersion() override { return Host ? Host->MarksVersion() : 0; }
+	std::optional<TJson> SettingsOf(const std::string &Id) override { return Host ? Host->SettingsOf(Id) : std::nullopt; }
+	std::string ChangeSettings(const std::string &Id, const TJson &Values) override { return Host ? Host->ChangeSettings(Id, Values) : std::string(); }
+	TSkinList Skins() override
+	{
+		THost *Used = MakeHost();
+		return Used == nullptr ? TSkinList() : Used->Skins();
+	}
+	void SelectSkin(const std::string &Id) override
+	{
+		if (THost *Used = MakeHost()) Used->SelectSkin(Id);
 	}
 
 private:
@@ -1119,8 +1298,12 @@ private:
 		try {
 			const std::filesystem::path Folder = platform::SystemFileSystem().SettingsFolder();
 			Windows = MakeClientWindows(Game, Folder / "mod-data");
-			TModuleParts Parts{OwnFiles(), [this] { return Windows->MakeScreen(); }, [this](std::string_view Text) { return Windows->SetBaseStyle(Text); }, &ClientParts()};
-			Host = std::make_unique<THost>(Game, *Windows, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data", Folder / "modules"}, Settings, std::move(Parts));
+			TModuleParts Parts{OwnFiles(), [this] { return Windows->MakeScreen(); }, [this](std::string_view Text) { return Windows->SetBaseStyle(Text); }, {}, {}, &ClientParts()};
+			if (::Preferences().GetSkinsAllowed()) {
+				Parts.SetSkinStyle = [this](std::string_view Text) { return Windows->SetSkinStyle(Text); };
+				Parts.SetSkinPicture = [this](std::string_view Png) { return Windows->SetSkinPicture(Png); };
+			}
+			Host = std::make_unique<THost>(Game, *Windows, RunOnDeepStack, THostFolders{Folder / "mods", Folder / "mod-data", Folder / "modules", Folder / "skins"}, Settings, std::move(Parts));
 		} catch (...) {
 			return nullptr; // no memory: the next pass tries again
 		}
@@ -1129,6 +1312,24 @@ private:
 };
 
 } // namespace
+
+std::optional<TTarget> TargetOfCreature(std::uint32_t Id)
+{
+	const TCreature *const Its = ::Creatures().SeenCreature(Id); // the client still knows those that have left
+	if (Its == nullptr) return std::nullopt;
+	TTarget Target;
+	Target.Creature = CreatureView(*Its);
+	Target.Position = Target.Creature->Position;
+	return Target;
+}
+
+TTarget TargetOfObject(const TObject &Object, int x, int y, int z)
+{
+	TTarget Target;
+	if (Object.Type != 0 && Object.Type != CREATURE) Target.Item = ItemView(Object);
+	if (x != POSITION_NOT_ON_MAP) Target.Position = TPosition{x, y, z};
+	return Target;
+}
 
 } // namespace patella::mods
 

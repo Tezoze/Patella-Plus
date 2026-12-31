@@ -149,7 +149,7 @@ int patella::TInteraction::GetMouseCursor() const
 		return CURSOR_MAGNIFIER;
 	if (ActionState == ACTIONSTATE_DRAGGING)
 		return CURSOR_DRAG;
-	if (ActionState == ACTIONSTATE_USE_WITH || ActionState == ACTIONSTATE_TRADE_WITH || ActionState == ACTIONSTATE_HOTKEY_OBJECT)
+	if (ActionState == ACTIONSTATE_USE_WITH || ActionState == ACTIONSTATE_TRADE_WITH || ActionState == ACTIONSTATE_HOTKEY_OBJECT || ActionState == ACTIONSTATE_MOD_TARGET)
 		return CURSOR_CROSSHAIR;
 	return MouseCursor;
 }
@@ -318,7 +318,7 @@ const char *patella::TSession::GetAccountPassword() const
 	return AccountPassword;
 }
 
-// Patella-Plus: the console's check of what the player writes (TConsoleWindow::ParseInput), for the mods too: the account
+// Patella-Plus: the console's check of what the player writes (ChatSending.cpp), for the mods too: the account
 // number or the password, if one is set. 8.60 checks the password alone (Tibia.exe 8.60 FUN_004244a0).
 bool patella::TSession::HoldsAccountData(const char *Text) const
 {

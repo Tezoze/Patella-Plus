@@ -325,7 +325,15 @@ bool TPreferences::GetFloatingWindows() const
 	return patella::buildconfig::Enforce(patella::buildconfig::OptionFloatingWindows, FloatingWindows);
 }
 
-// Patella-Plus, not in the original: W, A, S and D walk and the console's edit line takes no keys (ConsoleWindow.cpp).
+// Patella-Plus, not in the original: the slots below the map, and the other columns. The modules make them.
+void TPreferences::SetActionBar(bool Value) { ActionBar = Value; }
+bool TPreferences::GetActionBar() const { return patella::buildconfig::Enforce(patella::buildconfig::OptionActionBar, ActionBar); }
+void TPreferences::SetLeftSidePanel(bool Value) { LeftSidePanel = Value; }
+bool TPreferences::GetLeftSidePanel() const { return patella::buildconfig::Enforce(patella::buildconfig::OptionLeftSidePanel, LeftSidePanel); }
+void TPreferences::SetRightSidePanel(bool Value) { RightSidePanel = Value; }
+bool TPreferences::GetRightSidePanel() const { return patella::buildconfig::Enforce(patella::buildconfig::OptionRightSidePanel, RightSidePanel); }
+
+// Patella-Plus, not in the original: W, A, S and D walk and the console's edit line takes no keys.
 void TPreferences::SetWasdWalking(bool Value)
 {
 	WasdWalking = Value;
@@ -337,30 +345,43 @@ bool TPreferences::GetWasdWalking() const
 	return patella::buildconfig::Enforce(patella::buildconfig::OptionWasdWalking, WasdWalking);
 }
 
-// Patella-Plus, not in the original: the login dialog's "Remember login". Without Remember the account
-// and password are forgotten.
-void TPreferences::SetLogin(bool Remember, int Account, const char *Password)
+// Patella-Plus, not in the original: the login window's "Remember account". Without Remember it is forgotten.
+void TPreferences::SetLogin(bool Remember, int Account)
 {
 	RememberLogin = Remember;
 	LoginAccount = Remember ? Account : 0;
-	if (!Remember) {
+	if (!Remember)
 		LoginAccountName.clear();
-		LoginNamePassword.clear();
-	}
-	LoginPassword = Remember ? Password : "";
 }
 
 // Patella-Plus, not in the original: SetLogin for 8.60's account name. The account number of 7.72 and 8.00 stays as
 // it is, so that switching the version mangles neither.
-void TPreferences::SetLoginName(bool Remember, const char *AccountName, const char *Password)
+void TPreferences::SetLoginName(bool Remember, const char *AccountName)
 {
 	RememberLogin = Remember;
-	if (!Remember) {
+	if (!Remember)
 		LoginAccount = 0;
-		LoginPassword.clear();
-	}
 	LoginAccountName = Remember ? AccountName : "";
-	LoginNamePassword = Remember ? Password : "";
+}
+
+// Patella-Plus, not in the original.
+void TPreferences::SetRememberPassword(bool Value)
+{
+	RememberPassword = Value;
+}
+
+// Patella-Plus, not in the original: only with the account.
+bool TPreferences::GetRememberPassword() const
+{
+	return GetRememberLogin() && patella::buildconfig::Enforce(patella::buildconfig::OptionRememberPassword, RememberPassword);
+}
+
+// Patella-Plus, not in the original.
+void TPreferences::DropOldPassword(bool IsOfName)
+{
+	std::string &Its = IsOfName ? LoginNamePassword : LoginPassword;
+	std::fill(Its.begin(), Its.end(), '\0');
+	Its.clear();
 }
 
 // Patella-Plus, not in the original: empty when none is saved.
@@ -379,18 +400,6 @@ bool TPreferences::GetRememberLogin() const
 int TPreferences::GetLoginAccount() const
 {
 	return GetRememberLogin() ? LoginAccount : 0;
-}
-
-// Patella-Plus, not in the original: empty when none is saved.
-const char *TPreferences::GetLoginPassword() const
-{
-	return GetRememberLogin() ? LoginPassword.c_str() : "";
-}
-
-// Patella-Plus, not in the original: the password of 8.60's account name, kept apart from LoginPassword.
-const char *TPreferences::GetLoginNamePassword() const
-{
-	return GetRememberLogin() ? LoginNamePassword.c_str() : "";
 }
 
 // Patella-Plus, not in the original: the engine smooths what it stretches (the original always does).
@@ -659,18 +668,20 @@ bool TPreferences::GetModulesInFolder() const
 	return patella::buildconfig::Enforce(patella::buildconfig::OptionModules, true);
 }
 
-const std::vector<std::string> &TPreferences::GetModulesOff() const
+// As GetModsAllowed; the choice itself is Patella.ini's.
+bool TPreferences::GetSkinsAllowed() const
 {
-	static const std::vector<std::string> None;
-	return GetModulesInFolder() ? ModulesOff : None; // the page doesn't show them then
+	return patella::buildconfig::Enforce(patella::buildconfig::OptionSkins, true);
 }
 
-bool TPreferences::SetModulesOff(std::vector<std::string> Value)
+std::string TPreferences::GetSkin() const
 {
-	if (!patella::settings::ModsValue(Value))
-		return false;
-	ModulesOff = std::move(Value);
-	return true;
+	return GetSkinsAllowed() ? Skin : std::string();
+}
+
+void TPreferences::SetSkin(std::string Value)
+{
+	Skin = std::move(Value);
 }
 
 void TPreferences::SetMagLevelBar(bool Value)
@@ -717,6 +728,7 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	DragFullStacks = false;
 	HeldKeyWalking = true;
 	FloatingWindows = true;
+	ActionBar = LeftSidePanel = RightSidePanel = false;
 	Antialiasing = false;
 	WalkFrameTime = 0;
 	ClientVersion = patella::CLIENT_VERSION_772;
@@ -724,6 +736,7 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	RememberLogin = false;
 	LoginAccount = 0;
 	LoginAccountName.clear();
+	RememberPassword = ForgetPasswords = false;
 	LoginNamePassword.clear();
 	LoginPassword.clear();
 	AttackMode = ATTACK_BALANCED;
@@ -745,7 +758,7 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	IgnoreCapacity = false;
 	SellEquipped = false;
 	Mods.clear(); // Patella-Plus
-	ModulesOff.clear();
+	Skin.clear();
 	ModDeveloper = false;
 	for (int i = 0; i < SKILLS; i++)
 		SkillBars[i] = true;
@@ -1239,6 +1252,9 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.DragFullStacks = DragFullStacks;
 	Values.HeldKeyWalking = HeldKeyWalking;
 	Values.FloatingWindows = FloatingWindows;
+	Values.ActionBar = ActionBar;
+	Values.LeftSidePanel = LeftSidePanel;
+	Values.RightSidePanel = RightSidePanel;
 	Values.Antialiasing = Antialiasing;
 	Values.WalkFrameTime = WalkFrameTime;
 	Values.ClientVersion = ClientVersion;
@@ -1246,6 +1262,8 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.RememberLogin = RememberLogin;
 	Values.LoginAccount = LoginAccount;
 	Values.LoginAccountName = LoginAccountName;
+	Values.RememberPassword = RememberPassword;
+	Values.ForgetPasswords = ForgetPasswords;
 	Values.LoginNamePassword = LoginNamePassword;
 	Values.LoginPassword = LoginPassword;
 	Values.AttackMode = AttackMode;
@@ -1288,8 +1306,8 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.IgnoreCapacity = IgnoreCapacity;
 	Values.SellEquipped = SellEquipped;
 	Values.Mods = Mods; // Patella-Plus
-	Values.ModulesOff = ModulesOff;
 	Values.ModDeveloper = ModDeveloper;
+	Values.Skin = Skin;
 	for (std::size_t i = 0; i < SKILLS; i++)
 		Values.SkillBars[i] = SkillBars[i];
 	return Values;
@@ -1357,6 +1375,9 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	DragFullStacks = Values.DragFullStacks;
 	HeldKeyWalking = Values.HeldKeyWalking;
 	FloatingWindows = Values.FloatingWindows;
+	ActionBar = Values.ActionBar;
+	LeftSidePanel = Values.LeftSidePanel;
+	RightSidePanel = Values.RightSidePanel;
 	Antialiasing = Values.Antialiasing;
 	// Patella-Plus: a WalkFrameTime outside 0 to MaxWalkFrameTime is taken as the nearer end.
 	WalkFrameTime = std::clamp(Values.WalkFrameTime, 0, patella::buildconfig::MaxWalkFrameTime);
@@ -1366,6 +1387,8 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	RememberLogin = Values.RememberLogin;
 	LoginAccount = RememberLogin ? Values.LoginAccount : 0;
 	LoginAccountName = RememberLogin ? Values.LoginAccountName : std::string();
+	RememberPassword = Values.RememberPassword;
+	ForgetPasswords = Values.ForgetPasswords;
 	LoginNamePassword = RememberLogin ? Values.LoginNamePassword : std::string();
 	LoginPassword = RememberLogin ? Values.LoginPassword : std::string();
 	AttackMode = Values.AttackMode;
@@ -1398,8 +1421,8 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	IgnoreCapacity = Values.IgnoreCapacity;
 	SellEquipped = Values.SellEquipped;
 	Mods = Values.Mods; // Patella-Plus
-	ModulesOff = Values.ModulesOff;
 	ModDeveloper = Values.ModDeveloper;
+	Skin = Values.Skin;
 	for (std::size_t i = 0; i < SKILLS; i++)
 		SkillBars[i] = Values.SkillBars[i];
 }
@@ -1427,6 +1450,9 @@ void TPreferences::ApplyFixedOptions()
 	DragFullStacks = Enforce(OptionDragFullStacks, DragFullStacks);
 	HeldKeyWalking = Enforce(OptionHeldKeyWalking, HeldKeyWalking);
 	FloatingWindows = Enforce(OptionFloatingWindows, FloatingWindows);
+	ActionBar = Enforce(OptionActionBar, ActionBar);
+	LeftSidePanel = Enforce(OptionLeftSidePanel, LeftSidePanel);
+	RightSidePanel = Enforce(OptionRightSidePanel, RightSidePanel);
 	Antialiasing = Enforce(OptionAntialiasing, Antialiasing);
 	WalkFrameTime = Enforce(OptionWalkFrameTime, WalkFrameTime);
 	ClientVersion = Enforce(OptionClientVersion, ClientVersion);
@@ -1435,8 +1461,13 @@ void TPreferences::ApplyFixedOptions()
 	if (!RememberLogin) {
 		LoginAccount = 0;
 		LoginAccountName.clear();
-		LoginNamePassword.clear();
-		LoginPassword.clear();
+	}
+	const bool MaySavePasswords = RememberLogin && Enforce(OptionRememberPassword, true);
+	ForgetPasswords = ForgetPasswords || (RememberPassword && !MaySavePasswords);
+	RememberPassword = GetRememberPassword();
+	if (!MaySavePasswords) {
+		DropOldPassword(true);
+		DropOldPassword(false);
 	}
 	AttackMode = Enforce(OptionAttackMode, AttackMode);
 	ChaseMode = Enforce(OptionChaseMode, ChaseMode);
@@ -1471,6 +1502,7 @@ void TPreferences::Init(TTalkLists &Lists)
 	const std::optional<TSettingsFile> File = Load(FileSystem, FileName, NewFileNewline);
 	// Patella-Plus, not in the original. Before the options: a file written by hand may hold only these keys.
 	if (File) {
+		KnownFile = *File;
 		for (const std::string &Problem : ReadServerValues(*File, ServerValues))
 			patella::log::Warn("{}: {}", FileName, Problem);
 	}
@@ -1514,10 +1546,13 @@ bool TPreferences::SavePreferences(TTalkLists &Lists)
 		patella::log::Warn("{} cannot be read: the options are not saved", FileName);
 		return false;
 	}
-	WritePreferences(*File, GetValues(Lists));
-	WriteServerValues(*File, ServerValues); // Patella-Plus
-	if (Save(FileSystem, FileName, *File))
+	// Patella-Plus: only what this client has changed: another client's changes and the player's own stay.
+	TSettingsFile Known = KnownFile;
+	UpdatePreferences(*File, Known, GetValues(Lists), ServerValues);
+	if (Save(FileSystem, FileName, *File)) {
+		KnownFile = std::move(Known);
 		return true;
+	}
 	patella::log::Warn("{} cannot be written: the options are not saved", FileName);
 	return false;
 }

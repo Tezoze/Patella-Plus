@@ -31,13 +31,16 @@ namespace patella::mods {
 
 // Makes the screen: it, or the module in its place, always runs.
 inline constexpr std::string_view ScreenModule = "game_interface";
+inline constexpr std::string_view StartModule = "client_start"; // what is seen before the game
 
 // What the client gives for its modules, and a test instead of it. Without MakeScreen there are no modules.
 struct TModuleParts {
 	std::span<const TOwnFile> Own; // OwnFiles(); outlives the host
 	std::function<std::expected<std::unique_ptr<ui::IScreen>, std::string>()> MakeScreen = {};
-	std::function<std::string(std::string_view)> SetBaseStyle = {}; // ui::SetBaseStyle; none: all pages do without
-	IClientParts *Client = nullptr;                                 // outlives the host; nullptr: no part is open, and nobody hears of the modules' wishes
+	std::function<std::string(std::string_view)> SetBaseStyle = {};   // ui::SetBaseStyle; none: all pages do without
+	std::function<std::string(std::string_view)> SetSkinStyle = {};   // ui::SetSkinStyle; none: there are no skins
+	std::function<std::string(std::string_view)> SetSkinPicture = {}; // the bytes of a PNG, or empty for none; the answer is what is wrong
+	IClientParts *Client = nullptr;                                   // outlives the host; nullptr: no part is open, and nobody hears of the modules' wishes
 };
 
 // The ids in the order in which the modules start: what one needs comes before it, else they go by name. The error is a text for
@@ -105,7 +108,6 @@ public:
 
 	// Brings the folder up to date. OwnOnly: nothing in it is ever touched, and the client's copies run.
 	void Open(bool OwnOnly);
-	void SetOff(std::vector<std::string> Ids) { Off = std::set<std::string, std::less<>>(Ids.begin(), Ids.end()); }
 
 	// What has changed since the last look or start. A folder that can't be read now counts as it was.
 	[[nodiscard]] TNews Look();
@@ -135,23 +137,17 @@ public:
 	// After the pages have read them again: what was wrong with them.
 	void Restyled(const std::vector<std::string> &Problems, std::vector<TLine> &Lines);
 
-	// The player wants it to run again, whatever it did.
-	void Forgive(const std::string &Id) { Refused.erase(Id); }
+	// All may run again, whatever they did.
 	void ForgiveAll() { Refused.clear(); }
-	// Not empty: why not.
-	[[nodiscard]] std::string Restore(const std::string &Id);
 
-	// For the Mods page.
 	struct TShown {
 		TPackage Package;
-		std::string State, Remark;
-		bool IsOn = false, CanRestore = false;
-		bool IsOwn = false;    // the client has one of this name
-		bool IsAbsent = false; // the player removed it, or the folder is no module's: nothing to switch
-		bool IsError = false;  // it is on, but doesn't run as the player saved it
+		std::string State;
+		bool IsOwn = false;   // the client has one of this name
+		bool IsError = false; // it doesn't run as the player saved it
 	};
 	[[nodiscard]] std::vector<TShown> List() const;
-	// Whether any set runs; else each module that is on has the same State, which says why.
+	// Whether any set runs; else each module has the same State, which says why.
 	[[nodiscard]] bool AnyRuns() const { return IsRunning; }
 	// modules/ is there, but could not be read at the last start.
 	[[nodiscard]] bool IsFolderLocked() const;
@@ -181,9 +177,6 @@ private:
 	std::filesystem::path Folder;
 	std::span<const TOwnFile> Own;
 	bool OwnOnly = false, IsOpen = false;
-	std::set<std::string, std::less<>> Off;
-	std::set<std::string, std::less<>> OffThen;              // at the last Begin that was true
-	std::set<std::string, std::less<>> Waiting;              // the player's choice for them, until modules/ can be read
 	std::set<std::string, std::less<>> Unwritable;           // the client could not bring them up to date
 	std::map<std::string, TModuleState, std::less<>> States; // at the last Begin
 	bool HasFolder = true;                                   // at the last Begin
@@ -191,16 +184,33 @@ private:
 	TStamps Taken;                                           // what runs was made of
 	std::map<std::string, int, std::less<>> Locked;          // folders that can't be read, and how often in a row
 	std::set<std::string, std::less<>> ToldLocked;
-	std::set<std::string, std::less<>> WereThere; // folders that any look has found
 	TRefusals Refused;
 	TRefusals Before; // Refused, as it was when the start began
 	TWhy Why = TWhy::Asked;
 	TModulePlan Accepted;
-	std::map<std::string, std::string, std::less<>> NotTaken;   // by id: what is wrong with files that were saved since
-	std::map<std::string, std::string, std::less<>> Unrestored; // by id: why the last Restore could not
-	std::string Ended = "waits to start";                       // why nothing runs
-	bool HasFailed = false;                                     // Ended is an error
+	std::map<std::string, std::string, std::less<>> NotTaken; // by id: what is wrong with files that were saved since
+	std::string Ended = "waits to start";                     // why nothing runs
+	bool HasFailed = false;                                   // Ended is an error
 	bool IsRunning = false;
+};
+
+// What one set of modules shows of what the client asks (ModGame.h).
+class TSetDialogs {
+public:
+	struct TClaim {
+		TModContext *Owner;
+		int Handler; // a reference
+	};
+	// The last claim of a kind counts. With a problem Handler is the caller's.
+	[[nodiscard]] std::string Claim(TModContext &Owner, std::string_view Kind, int Handler);
+	[[nodiscard]] const TClaim *Find(std::string_view Kind) const;
+
+	TDialogState Told; // Number 0: nothing that is open
+	std::string Kind;  // of Told
+
+private:
+	std::map<std::string, TClaim, std::less<>> Claims;
+	int Changes = 0;
 };
 
 // One set of modules: a machine and a screen, and what is common to those in them. Each module's own things are the host's.
@@ -232,6 +242,7 @@ public:
 	std::map<std::string, std::string, std::less<>> Replaced;
 	std::unique_ptr<ui::IScreen> Screen;
 	TSetParts Parts;
+	TSetDialogs Dialogs;
 	bool IsStarting = true; // nothing of it may be seen outside
 	bool IsInside = false;  // the game: its onEnter handlers were or are being called
 	bool IsLeaving = false;

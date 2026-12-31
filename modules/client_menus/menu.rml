@@ -1,0 +1,9 @@
+<rml>
+<head>
+	<title>Menus</title>
+	<link type="text/rcss" href="menu.rcss"/>
+</head>
+<body>
+	<div class="client-menus"/>
+</body>
+</rml>

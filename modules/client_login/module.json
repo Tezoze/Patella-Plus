@@ -1,0 +1,6 @@
+{
+	"id": "client_login",
+	"name": "Login and characters",
+	"api": 1,
+	"needs": ["corelib", "client_dialogs"]
+}

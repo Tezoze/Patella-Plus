@@ -1,6 +1,6 @@
 --!strict
 -- The row of small buttons in the panel. The client's four are in the table below; other modules add more with add, which come under
--- them, four in a row. The page is buttons.rml.
+-- them, four in a row; those of mods stand last. The page is buttons.rml.
 
 local interface: any = modules.require("game_interface")
 
@@ -36,8 +36,20 @@ table.insert(buttons, {
 local data = ui.data({ buttons = {} })
 local row: { setHeight: (height: number) -> (), remove: () -> () }? = nil -- while the game is open
 
+local ofMods: { Button } = {} -- in this game
+
 local function height(): number
-	return HEIGHT + ((#buttons + 3) // 4 - 1) * LINE
+	return HEIGHT + ((#buttons + #ofMods + 3) // 4 - 1) * LINE
+end
+
+local function askMods()
+	ofMods = {}
+	for index, its in if game.isInside then ui.modButtons() else {} do
+		ofMods[index] = {
+			id = `mod {its.number}`, text = its.text, tooltip = if its.tooltip == "" then its.mod else `{its.tooltip} ({its.mod})`, isPressed = false,
+			onClick = function() ui.pressModButton(its.number) end,
+		}
+	end
 end
 
 -- The page has it all anew: that happens only when the player or a module does something.
@@ -46,8 +58,9 @@ local function refresh()
 		its.button.isPressed = client.isOpen(its.name)
 		its.button.tooltip = if its.button.isPressed then its.close else its.open
 	end
-	local shown = {}
-	for index, its in buttons do
+	local all, shown = table.clone(buttons), {}
+	table.move(ofMods, 1, #ofMods, #all + 1, all)
+	for index, its in all do
 		shown[index] = {
 			id = its.id, text = its.text, tooltip = its.tooltip, isPressed = its.isPressed,
 			isWide = its.id == "logout", left = LEFT[(index - 1) % 4 + 1], top = TOP + (index - 1) // 4 * LINE,
@@ -76,9 +89,18 @@ local actions = {
 		pressed = id
 	end,
 	click = function(id: string)
+		if id ~= pressed then
+			return
+		end
 		local index = find(id)
-		if index and id == pressed then
+		if index then
 			modules.call(buttons[index].onClick) -- a mistake in it is told as its module's
+			return
+		end
+		for _, its in ofMods do
+			if its.id == id then
+				its.onClick()
+			end
 		end
 	end,
 }
@@ -92,6 +114,7 @@ if hasPlace then
 			row = nil
 		end
 		if isOpen then
+			askMods()
 			refresh()
 			local element = ui.load("buttons.rml", { parent = interface.panelRows, data = data, actions = actions })
 			row = interface.addPanelRow({ name = NAME, element = element, height = height() })
@@ -102,6 +125,10 @@ else
 end
 
 client.onOpenChange(refresh)
+ui.onModButtons(function()
+	askMods()
+	refresh()
+end)
 
 -- ---- For the other modules ----
 

@@ -225,7 +225,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	SKIN_SCROLL_RIGHT_BUTTON_UP = 167,
 	SKIN_SCROLL_RIGHT_BUTTON_DOWN = 168,
 
-	// The console. TConsole's frame, around a channel's text.
+	// The console: the frame around a channel's text.
 	SKIN_CONSOLETEXT_CORNER_TOPLEFT = 169,
 	SKIN_CONSOLETEXT_CORNER_TOPRIGHT = 170, // the original's name
 	SKIN_CONSOLETEXT_CORNER_BOTTOMLEFT = 171,
@@ -234,7 +234,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	SKIN_CONSOLETEXT_EDGE_RIGHT = 174,
 	SKIN_CONSOLETEXT_EDGE_TOP = 175,
 	SKIN_CONSOLETEXT_EDGE_BOTTOM = 176,
-	// TConsoleWindow's frame.
+	// The frame around all of it.
 	SKIN_CONSOLE_CORNER_TOPLEFT = 177,
 	SKIN_CONSOLE_CORNER_TOPRIGHT = 178,
 	SKIN_CONSOLE_CORNER_BOTTOMLEFT = 179,
@@ -400,20 +400,6 @@ struct TGUIPoint {
 // what it does with the value. Some TRects hold two positions (x, y and width, height):
 // their comments say which.
 
-// The start window's buttons (MainWindow.cpp): the size of
-// their panel, its position and the positions of "Enter Game", "Options",
-// "Info", "Exit Game" and "Access Account" in it.
-struct TStartWindowProperties {
-	int PanelWidth;
-	int PanelHeight;
-	TGUIPoint FramePosition;       // the position of the frame around the panel (SetChildPosition)
-	TGUIPoint EnterGameButton;     // "Enter Game"
-	TGUIPoint OptionsButton;       // "Options"
-	TGUIPoint InfoButton;          // "Info"
-	TGUIPoint ExitGameButton;      // "Exit Game"
-	TGUIPoint AccessAccountButton; // "Access Account"
-};
-
 // The frame of a sub window, which the modules draw.
 struct TSubWindowProperties {
 	TRect Icon; // the icon's area
@@ -453,39 +439,6 @@ struct TListBoxProperties {
 	int TextMargin;
 	TRGBColor SelectedBackground;
 	TFont SelectedFont;
-};
-
-// The console: its minimum height, the areas
-// of the tab bar, the edit line and the text, the button positions, the text
-// window's area in its TConsole, the selection colour and the font of the
-// channels other than the default.
-struct TConsoleWindowProperties {
-	int MinimumHeight;              // the console's minimum height
-	TRect TabBar;                   // the tab bar (SetChildArea)
-	TRect Input;                    // the edit line
-	TRect CurrentConsole;           // the current channel (TConsole)
-	TGUIPoint MoveRightButton;      // the button "Move channels to the right"
-	TGUIPoint MoveLeftButton;       // "Move channels to the left"
-	TGUIPoint VolumeButton;         // "Adjust volume"
-	TGUIPoint CloseButton;          // "Close this Channel"
-	TGUIPoint ServerMessagesButton; // the server messages button
-	TGUIPoint IgnoreButton;         // the ignore button
-	TGUIPoint NewChannelButton;     // "Open new channel"
-	TRect TextWindow;               // the text window in its TConsole
-	TRGBColor SelectionColor;       // the selection
-	TFont InputFont;                // the edit line's font in a channel that accepts no messages (TConsoleWindow, ConsoleWindow.cpp)
-};
-
-// A tab of the console (TTab, ConsoleWindow.cpp).
-struct TTabProperties {
-	int Width;
-	int Height;
-	TGUIPoint Caption;
-	int CaptionMargin; // left and right of the caption, for shortening it (TTab's constructor)
-	TFont ActiveFont;
-	TFont InactiveFont;
-	TFont UnreadFont;
-	TFont BlinkingFont; // an unread tab while it blinks
 };
 
 // The frame of a dialog (TDialog, Dialogs.cpp), and the font of the texts and labels in the dialogs.
@@ -645,12 +598,10 @@ struct TSkinProperties {
 	int MenuSeparatorHeight;           // the height of a menu separator
 	TRGBColor MenuHighlightBackground; // the background of the menu entry under the mouse
 	int MenuTextMargin;                // the space around a menu entry's text
-	TStartWindowProperties StartWindow;
-	int StartWindowBorder;      // the border of the start window's frame
-	int SplitterHeight;         // the height of the bar between the map and the console
-	int MapFrameBorder;         // the border of the map's frame (TMapFrame, MapWindow.cpp)
-	TRect MapHintButton;        // the area of the map window's hint button (TMapWindow::Arrange)
-	int HelpBubbleMinimumWidth; // the help bubble's minimum width and height (ContextMenus.cpp)
+	int SplitterHeight;                // the height of the bar between the map and the console
+	int MapFrameBorder;                // the border of the map's frame (TMapFrame, MapWindow.cpp)
+	TRect MapHintButton;               // the area of the map window's hint button (TMapWindow::Arrange)
+	int HelpBubbleMinimumWidth;        // the help bubble's minimum width and height (ContextMenus.cpp)
 	int HelpBubbleMinimumHeight;
 	int HelpBubbleMaximumWidth; // its maximum width and height
 	int HelpBubbleMaximumHeight;
@@ -678,22 +629,8 @@ struct TSkinProperties {
 	int EditLineTextMargin;
 	TListBoxProperties ListBox;
 	int ListBoxSelectionMargin; // the selected line's background is larger than its text by this
-	TConsoleWindowProperties ConsoleWindow;
-	TTabProperties Tab;
 	TDialogProperties Dialog;
-	int LoginDialogWidth;
-	int LoginDialogHeight;
-	TRect LoginDialogAccountLabel;
-	TRect LoginDialogAccount; // the login dialog's account number
-	TRect LoginDialogPasswordLabel;
-	TRect LoginDialogPassword;  // its password
-	TRect LoginDialogLink;      // its link
 	int ReconnectWindowSpacing; // between the reconnect window's text, bar and time (TReconnectWindow)
-	int CharacterListDialogWidth;
-	int CharacterListDialogHeight;
-	TRect CharacterListDialogLabel;  // the character list's label
-	TRect CharacterListDialogList;   // its list
-	TRect CharacterListDialogStatus; // its account status
 	int MoveObjectsDialogWidth;
 	int MoveObjectsDialogHeight;
 	TRect MoveObjectsDialogScrollBar; // the move dialog's scroll bar

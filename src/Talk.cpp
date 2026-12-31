@@ -750,7 +750,7 @@ void patella::TTalk::DeleteTextBuffer(TTalkBuffer *TextBuffer)
 		}
 	}
 }
-// The player owns a private channel (the selected one; ConsoleWindow.cpp's
+// The player owns a private channel (the selected one; ChatSending.cpp's
 // "#I"/"#X" commands work only then).
 bool patella::TTalk::HasOwnPrivateChannel()
 {
@@ -795,6 +795,7 @@ void TTalkBuffer::Append(TTalkLine *line)
 		return;
 	}
 	PATELLA_ASSERT(line!=nullptr);
+	line->Id = ++LastId; // Patella-Plus
 	if (last == nullptr && first == nullptr) {
 		last = first = line;
 		line->Next = line->Previous = nullptr;

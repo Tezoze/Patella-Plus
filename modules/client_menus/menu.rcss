@@ -1,0 +1,13 @@
+/* The styles of all modules are of one screen: each rule here begins with .client-menu, .client-menus or .client-help. */
+.client-menus { position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 101; pointer-events: none; }
+
+.client-menu { position: absolute; padding: 4px 4px 3px 4px; decorator: skin(menu); pointer-events: auto; }
+.client-menu .entry { display: flex; justify-content: space-between; padding: 1px 2px 2px 2px; border-bottom: 2px transparent; font-family: bordered; color: #e0e0e0; white-space: pre; }
+.client-menu .entry:last-child { border-bottom-width: 0; }
+.client-menu .shortcut { margin-left: 40px; }
+.client-menu .entry:hover { background-color: #808080; }
+.client-menu .line { height: 8px; padding-top: 2px; box-sizing: border-box; }
+.client-menu .line .inside { height: 2px; decorator: skin(line); }
+
+.client-help { position: absolute; decorator: skin(panel); }
+.client-help .text { position: absolute; left: 4px; top: 4px; }

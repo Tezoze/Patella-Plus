@@ -6,6 +6,7 @@
 
 #include "mods/ClientParts.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <deque>
 #include <map>
@@ -96,6 +97,10 @@ public:
 	[[nodiscard]] std::string Toggle(std::string_view Name); // of ToggleWords
 	[[nodiscard]] bool IsOpen(std::string_view Name) const;  // as its button shows it
 	void SetRoom(int Pixels);
+	// A mod makes this window now, or no longer: the module isn't told of it, and what it says of it isn't heard. False: it is so already.
+	bool SetReplaced(std::string_view Name, bool Is);
+	[[nodiscard]] bool IsReplaced(std::string_view Name) const { return std::ranges::contains(Replaced, Name); }
+	void CloseReplaced(std::string_view Name);
 	void OpeningFailed(std::string_view Name); // of a claimed one: a trade without a window would never end
 
 	[[nodiscard]] THearing Hear(const TPartsBook::TNews &News);
@@ -124,6 +129,7 @@ private:
 	[[nodiscard]] THeard *Find(std::string_view Name);
 	[[nodiscard]] TClaim *FindClaim(std::string_view Name); // of a window
 	[[nodiscard]] const TClaim *FindClaim(std::string_view Name) const;
+	[[nodiscard]] std::vector<std::string> ClaimNames() const; // and what mods have replaced: that opens without a module, too
 	void TellClaims(const std::vector<std::string> &Names);
 	[[nodiscard]] std::deque<TPartsBook::TNews> NewsWith(const TClaim &Its);
 	void Take(TClaim &Its, std::deque<TPartsBook::TNews> &News) noexcept; // these news, which it takes
@@ -132,6 +138,7 @@ private:
 
 	std::vector<THeard> Heard; // and not heard that they are closed
 	std::vector<TClaim> Claims;
+	std::vector<std::string> Replaced;
 	std::map<std::string, TPartPlace, std::less<>> Places; // while it starts
 	std::optional<int> Room;
 	IClientParts *Client = nullptr; // from the take-over on, where there is one

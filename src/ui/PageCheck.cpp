@@ -18,8 +18,8 @@ namespace patella::ui {
 namespace {
 
 constexpr std::array<std::string_view, 4> Functions{"format", "round", "to_lower", "to_upper"};
-constexpr std::array<std::string_view, 43> Events{"animationend", "blur", "bothclick", "change", "click", "dblclick", "drag", "dragdrop", "dragend", "dragmove", "dragout", "dragover", "dragstart", "focus", "handledrag",
-	"hide", "keydown", "keyup", "load", "mousedown", "mousemove", "mouseout", "mouseover", "mousescroll", "mouseup", "rebuild", "resize", "rightclick", "scroll", "scrollchange", "show", "submit", "tabchange", "textinput",
+constexpr std::array<std::string_view, 44> Events{"animationend", "blur", "bothclick", "change", "click", "dblclick", "drag", "dragdrop", "dragend", "dragmove", "dragout", "dragover", "dragstart", "focus", "handledrag",
+	"hide", "itemdrop", "keydown", "keyup", "load", "mousedown", "mousemove", "mouseout", "mouseover", "mousescroll", "mouseup", "rebuild", "resize", "rightclick", "scroll", "scrollchange", "show", "submit", "tabchange", "textinput",
 	"touchcancel", "touchend", "touchmove", "touchstart", "transitionend", "unload", "rowadd", "rowremove", "rowupdate"};
 
 constexpr std::size_t MostNames = 20; // in one message
@@ -98,6 +98,7 @@ public:
 		};
 		if (Tag == "link" && Rml::StringUtilities::ToLower(Text("type")) == "text/template") Report("<link type=\"text/template\"> isn't allowed in a page");
 		if (Tag == "input" && Rml::StringUtilities::ToLower(Text("type")) == "password") Report("<input type=\"password\">: a page has no password fields");
+		if (Tag == "secret" && !Check.IsScreen) Report("<secret>: only the client's own modules have such a field, and it gives them nothing of what is typed");
 		if (const std::string Source = Text("src"); !Source.empty()) {
 			if (const std::string Problem = Check.Picture(Source); !Problem.empty()) Report(Problem);
 		}

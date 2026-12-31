@@ -25,7 +25,7 @@ namespace patella::ui {
 
 using TValue = mods::TJson; // text, number, boolean, list, table
 
-inline constexpr std::size_t MaxPageText = 4096; // bytes of one text that is shown or typed
+inline constexpr std::size_t MaxPageText = 16384; // bytes of one text that is shown or typed
 
 // One ui.data; may be shown by more than one page. The kind of a field is fixed when it is made; an empty list may also stand for
 // an empty table.
@@ -138,6 +138,21 @@ struct TMinimapState {
 	bool operator==(const TMinimapState &) const = default;
 };
 
+// A line of one of the console's channels.
+struct TChatLine {
+	int Id = 0; // a later one has a higher number
+	std::string Text;
+	std::string Kind;    // what gives it its colour: mods/ClientWindows.cpp has the words
+	bool IsFlat = false; // its second line isn't moved to the right
+};
+// Which lines there are.
+struct TChatState {
+	int First = 0, Last = 0; // the numbers of the oldest one and the newest
+	int Count = 0;
+	unsigned Version = 0; // another one: all lines are others, or look so
+	bool operator==(const TChatState &) const = default;
+};
+
 // The client's pictures and what else the pages need of it. False: there is none.
 class IPictures {
 public:
@@ -158,10 +173,30 @@ public:
 	virtual bool Creature(std::uint32_t Id, TThing &Out) = 0; // only one that a mod may see
 	// Out is drawn anew where State isn't that of now any more, and State is then. False: there is no map.
 	virtual bool Minimap(const TMinimapView &View, int Width, int Height, TMinimapState &State, TPixels &Out) = 0;
+	// Out: the lines after State.Last; all of them where State's Version isn't that of now. State is then that of now. False: there is
+	// no such channel.
+	virtual bool ChatLines(std::string_view Channel, TChatState &State, std::vector<TChatLine> &Out) = 0;
 	virtual bool Png(std::string_view Bytes, TPixels &Out) = 0;
 	virtual std::string ClipboardText() = 0;
 	virtual void SetClipboardText(std::string_view Text) = 0;
 };
+
+// What the player types into a <secret/> of the modules' screen: the account and the password, and the server that gets them. It is
+// the client's own memory, and no module sees more of it than whether it is empty, or changes it.
+class ISecrets {
+public:
+	ISecrets() = default;
+	ISecrets(const ISecrets &) = delete;
+	ISecrets &operator=(const ISecrets &) = delete;
+	virtual ~ISecrets() = default;
+
+	virtual std::string *Text(std::string_view Name) = 0; // Windows-1252; nullptr: nobody asks for it now
+	virtual int Most(std::string_view Name) = 0;          // letters
+	virtual bool TakesDigitsOnly(std::string_view Name) = 0;
+	virtual bool IsReadable(std::string_view Name) = 0; // by the player: letters, and no stars
+	[[nodiscard]] virtual unsigned Changes() const = 0; // another number: not by the player's keys
+};
+void Wipe(std::string &Its) noexcept; // its letters, too, and not only its length
 
 // TSurface's functions for the pages.
 class IPainter {
@@ -243,6 +278,9 @@ public:
 	// The second of both buttons was let go: data-event-bothclick, wherever they went down. A left button that is held ends without
 	// a click.
 	virtual void BothButtonsUp(int x, int y) = 0;
+	// An item was dragged here and let go: data-event-itemdrop, a press as a click is. ev.item is its id, ev.count how many lie there.
+	virtual void DropItem([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Id, [[maybe_unused]] int Count) {}
+	virtual bool Click(int x, int y) = 0;                     // the event "click" without a press before; the keyboard stays where it is
 	virtual bool MouseWheel(int x, int y, int Direction) = 0; // above 0: down
 	virtual void MouseLeave() = 0;                            // also ends a held button, without a click
 	// The nearest tooltip="..." around that place, at most 255 characters; empty: none.
@@ -252,6 +290,7 @@ public:
 	virtual void KeyPress(TPageKey Key, bool Shift, bool Control) = 0;
 	virtual void Text(std::string_view Utf8) = 0;
 	virtual void LeaveText() = 0;
+	virtual void EnterText() {} // gives the keyboard to the text field with the attribute "autofocus", if there is one
 
 	[[nodiscard]] virtual std::vector<TPageAction> TakeActions() = 0;  // in order
 	[[nodiscard]] virtual std::vector<std::string> TakeMessages() = 0; // mistakes that only show in use, a few of each page
@@ -268,6 +307,8 @@ inline constexpr std::string_view BaseStyleFile = "corelib/style.rcss";
 // from their making or their next Restyle on. It has the limits of a page's own styles. Not empty: what is wrong, and all stays as
 // it was. Without memory, too, but that is no fault of the text: std::bad_alloc.
 [[nodiscard]] std::string SetBaseStyle(std::string_view Text);
+// The same for a skin's, which comes last on every page; empty: none. Pages that are there have it after their Restyle.
+[[nodiscard]] std::string SetSkinStyle(std::string_view Text);
 
 [[nodiscard]] std::expected<std::unique_ptr<IPage>, std::string> LoadPage(const TPageSource &Source, std::string_view ModName);
 

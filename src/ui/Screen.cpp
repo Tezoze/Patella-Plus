@@ -1,18 +1,23 @@
 #include "ui/Screen.h"
 
+#include "ui/ChatElement.h"
 #include "ui/MinimapElement.h"
 #include "ui/PageCheck.h"
 #include "ui/RmlPage.h"
+#include "ui/SecretElement.h"
 
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/ElementText.h>
 #include <RmlUi/Core/ElementUtilities.h>
+#include <RmlUi/Core/Elements/ElementFormControlInput.h>
+#include <RmlUi/Core/Elements/ElementFormControlTextArea.h>
 #include <RmlUi/Core/EventListener.h>
 #include <RmlUi/Core/Math.h>
 #include <RmlUi/Core/PropertyDefinition.h>
 #include <RmlUi/Core/StreamMemory.h>
 #include <RmlUi/Core/StringUtilities.h>
 #include <RmlUi/Core/StyleSheetSpecification.h>
+#include <RmlUi/Core/SystemInterface.h>
 
 #include <algorithm>
 #include <array>
@@ -51,14 +56,15 @@ namespace {
 constexpr const char *Gone = "the element is gone";
 constexpr const char *NoMemory = "no memory";
 constexpr std::size_t MaxEvents = 1000; // not taken yet
+constexpr int MaxSelection = 1 << 20;   // behind the last letter of any text
 constexpr std::size_t MaxWrongs = 100;  // problems of what had waited; not taken yet
 
 // The events that a script can listen to, and RmlUi's names for them.
 struct TKind {
 	std::string_view Name, Its;
 };
-constexpr std::array<TKind, 15> Kinds{{{"click", "click"}, {"rightclick", "rightclick"}, {"bothclick", "bothclick"}, {"doubleclick", "dblclick"}, {"mousedown", "mousedown"}, {"mouseup", "mouseup"}, {"mouseover", "mouseover"},
-	{"mouseout", "mouseout"}, {"dragstart", "dragstart"}, {"drag", "drag"}, {"dragend", "dragend"}, {"partpress", "partpress"}, {"resize", ""}, {"move", ""}, {"change", "change"}}}; // RmlUi tells a new box to documents only
+constexpr std::array<TKind, 16> Kinds{{{"click", "click"}, {"rightclick", "rightclick"}, {"bothclick", "bothclick"}, {"doubleclick", "dblclick"}, {"mousedown", "mousedown"}, {"mouseup", "mouseup"}, {"mouseover", "mouseover"},
+	{"mouseout", "mouseout"}, {"dragstart", "dragstart"}, {"drag", "drag"}, {"dragend", "dragend"}, {"partpress", "partpress"}, {"resize", ""}, {"move", ""}, {"change", "change"}, {"key", "key"}}}; // RmlUi tells a new box to documents only
 
 std::string KindOf(const Rml::Event &Event)
 {
@@ -143,6 +149,12 @@ public:
 	void Abandon() { Waiting.clear(); }
 	[[nodiscard]] TNode NextNode() { return ++LastNode; }
 
+	ISecrets *GetSecrets() override { return Secrets; }
+	void SetSecrets(ISecrets *Its)
+	{
+		Secrets = Its;
+		Do([] {});
+	}
 	void SetParts(IParts &Its)
 	{
 		Parts = &Its;
@@ -155,12 +167,14 @@ public:
 	std::string SetClass(TNode Node, const std::string &Class, bool On);
 	std::string SetStyle(TNode Node, const std::string &Style, const std::string &Value);
 	std::string SetAttribute(TNode Node, const std::string &Attribute, const std::string &Value);
+	std::string RemoveAttribute(TNode Node, const std::string &Attribute);
 	std::string Listen(TNode Node, std::string_view Kind);
 	std::string ToFront(TNode Node);
+	std::string ScrollTo(TNode Node, int y, int Height);
 	[[nodiscard]] TNode Find(TNode Inside, std::string_view Id);
 	[[nodiscard]] TNode Parent(TNode Node);
 	[[nodiscard]] bool IsThere(TNode Node) const { return ElementOf(Node) != nullptr; }
-	[[nodiscard]] bool HasMap() const { return !PartIsThere("map").empty(); }
+	[[nodiscard]] bool HasPart(std::string_view Its) const { return !PartIsThere(std::string(Its)).empty(); }
 	[[nodiscard]] std::optional<TArea> Box(TNode Node) const;
 	[[nodiscard]] std::string PartAt(int x, int y, bool IsBelowGrip);
 	[[nodiscard]] std::optional<THelpArea> HelpAt(int x, int y);
@@ -168,6 +182,12 @@ public:
 	[[nodiscard]] std::optional<std::uint32_t> CreatureAt(int x, int y);
 	[[nodiscard]] std::string SlotAt(int x, int y, bool IsBelowGrip);
 	[[nodiscard]] std::optional<TMinimapAt> MinimapAt(int x, int y, bool IsBelowGrip);
+	[[nodiscard]] std::optional<TChatAt> ChatAt(int x, int y, bool IsBelowGrip) { return TChatInstancer::At(TopAt(x, y, IsBelowGrip), x, y); }
+	[[nodiscard]] std::string SelectedChat(std::string_view Channel) const { return Context == nullptr ? std::string() : PageChats().Selected(*Context, Channel); }
+	void SelectChat(std::string_view Channel)
+	{
+		Do([&] { PageChats().SelectAll(*Context, Channel); });
+	}
 	[[nodiscard]] Rml::Element *TopAt(int x, int y, bool IsBelowGrip)
 	{
 		Rml::Element *const Top = ElementAt(x, y);
@@ -177,6 +197,22 @@ public:
 	[[nodiscard]] int TextWidth(TNode Node, std::string_view Text) const;
 	[[nodiscard]] std::string Cursor() const { return CursorName; }
 	void PartPressed(int x, int y);
+	std::string SetFront(TNode Node);
+	[[nodiscard]] bool HasFront() const { return Front.get() != nullptr; }
+	std::string Focus(TNode Node, bool IsAll);
+	void Text(std::string_view Utf8) override;
+	void SetIdleKeys(bool IsOn)
+	{
+		HasIdleKeys = IsOn;
+		TendIdleField();
+	}
+	[[nodiscard]] bool IsTyping() const { return Idle && TextField() == Idle.get(); }
+	[[nodiscard]] Rml::ElementFormControlInput *IdleField() const { return rmlui_dynamic_cast<Rml::ElementFormControlInput *>(Idle.get()); }
+	[[nodiscard]] std::string IdleText() const { return IdleField() == nullptr ? std::string() : IdleField()->GetValue(); }
+	bool SetIdleText(const std::string &Text);
+	[[nodiscard]] std::optional<bool> IdleFieldAt(int x, int y);
+	[[nodiscard]] bool HasTextFocus() const override { return TextField() != nullptr && !IsTyping(); }
+	void KeyPress(TPageKey Key, bool Shift, bool Control) override;
 	std::vector<TNodeEvent> TakeNodeEvents() { return std::exchange(Events, {}); }
 	std::vector<std::string> TakeMessages() override;
 
@@ -258,14 +294,27 @@ private:
 	void Report(std::string Wrong);
 	void AddEvent(TNodeEvent Its);
 
+	void SendKey(Rml::Element &To, const std::string &Word);
+	void FrontKey(TPageKey Key, bool Shift, bool Control);
+	[[nodiscard]] bool AsksForSecrets();
+	void NextField(bool IsBack);
+	void TendIdleField();
+	[[nodiscard]] bool ChatKey(TPageKey Key);
 	void Settled() override;
 	void Answer(const TPageFile &File, const std::string &Action, Rml::Event &Event, const Rml::VariantList &Arguments) override;
 	void ProcessEvent(Rml::Event &Event) override;
 
 	IParts *Parts;
+	ISecrets *Secrets = nullptr;
+	unsigned SecretsSeen = 0;
 	bool IsAnew = false;                                                      // Parts is new: it knows nothing yet
 	std::map<std::string, Rml::ObserverPtr<Rml::Element>, std::less<>> Named; // the parts by their names
 	std::map<std::string, std::optional<TArea>, std::less<>> Told;            // to Parts
+
+	Rml::ObserverPtr<Rml::Element> Idle; // the field with "idle-keys"
+	bool HasIdleKeys = false;
+	bool IsCaretLate = false; // a field that has had no layout has no place for it
+	[[nodiscard]] bool IsIdleChange(const Rml::Event &Event) const { return Event.GetId() == Rml::EventId::Change && Idle && Event.GetTargetElement() == Idle.get(); }
 
 	TNode LastNode = 0;
 	std::map<TNode, TNodeEntry> Nodes;
@@ -359,7 +408,7 @@ std::string TScreenCore::PartAt(int x, int y, bool IsBelowGrip)
 
 std::optional<THelpArea> TScreenCore::HelpAt(int x, int y)
 {
-	for (Rml::Element *Its = BelowGrip(ElementAt(x, y), x, y); Its != nullptr; Its = Its->GetParentNode()) {
+	for (Rml::Element *Its = BelowGrip(ElementAt(x, y, true), x, y); Its != nullptr; Its = Its->GetParentNode()) {
 		if (!Its->HasAttribute("help")) continue;
 		const std::optional<TArea> Area = AreaOf(*Its, Rml::BoxArea::Border);
 		return Area ? std::optional(THelpArea{Its->GetAttribute<Rml::String>("help", ""), *Area}) : std::nullopt;
@@ -422,6 +471,170 @@ void TScreenCore::PartPressed(int x, int y)
 	Do([&] {
 		Rml::Element *const Its = Context->GetElementAtPoint({static_cast<float>(x), static_cast<float>(y)});
 		if (Its != nullptr && (IsPart(*Its) || SlotAround(Its) != nullptr || MinimapOf(*Its))) (void)Its->DispatchEvent("partpress", {{"mouse_x", Rml::Variant(x)}, {"mouse_y", Rml::Variant(y)}});
+	});
+}
+
+// ---- The keyboard ----
+
+// After every click and with every update: it has the keyboard where nothing else wants it.
+void TScreenCore::TendIdleField()
+{
+	if (HasFront()) { // what is selected in it stays under a menu, which may be for that
+		if (Idle && !HasIdleKeys && Context->GetFocusElement() == Idle.get()) Do([&] { Idle->Blur(); });
+		return;
+	}
+	Rml::Element *const Field = Idle.get(), *const Now = TextField();
+	if (Field == nullptr || (Now != nullptr && Now != Field)) return;
+	const bool Wants = HasIdleKeys && !Field->HasAttribute("disabled") && Field->IsVisible(true);
+	if (Wants == (Now == Field)) return;
+	Do([&] {
+		if (!Wants) return Field->Blur();
+		(void)Field->Focus();
+		if (auto *const Its = std::exchange(IsCaretLate, false) ? IdleField() : nullptr) Its->SetSelectionRange(MaxSelection, MaxSelection);
+	});
+}
+
+bool TScreenCore::SetIdleText(const std::string &Text)
+{
+	Rml::ElementFormControlInput *const Field = IdleField();
+	if (Field == nullptr) return false;
+	Do([&] {
+		Field->SetValue(Text);
+		Field->SetSelectionRange(MaxSelection, MaxSelection);
+		IsCaretLate = Field != TextField();
+	});
+	return true;
+}
+
+std::optional<bool> TScreenCore::IdleFieldAt(int x, int y)
+{
+	const Rml::Element *Its = ElementAt(x, y);
+	while (Its != nullptr && Its != Idle.get()) Its = Its->GetParentNode();
+	auto *const Field = Its == nullptr ? nullptr : rmlui_dynamic_cast<Rml::ElementFormControlInput *>(Idle.get());
+	if (Field == nullptr || Field->HasAttribute("disabled")) return std::nullopt;
+	Rml::String Selected;
+	Field->GetSelection(nullptr, nullptr, &Selected);
+	return !Selected.empty();
+}
+
+// Ctrl+A, C and X: whether they were for the lines of the chat. They are where something of them is selected, or the field is empty.
+bool TScreenCore::ChatKey(TPageKey Key)
+{
+	if (Key == TPageKey::A) {
+		const auto *const Field = rmlui_dynamic_cast<Rml::ElementFormControlInput *>(Idle.get());
+		const bool IsEmpty = !IsTyping() || Field == nullptr || Field->GetValue().empty();
+		Do([&] {
+			PageChats().ClearSelections(*Context);
+			if (IsEmpty) PageChats().SelectShown(*Context);
+		});
+		return IsEmpty;
+	}
+	if ((Key != TPageKey::C && Key != TPageKey::X) || Context == nullptr) return false;
+	const std::string Text = PageChats().Selected(*Context);
+	if (!Text.empty() && Key == TPageKey::C) Rml::GetSystemInterface()->SetClipboardText(Text);
+	return !Text.empty();
+}
+
+std::string TScreenCore::SetFront(TNode Node)
+{
+	Rml::Element *const Its = ElementOf(Node);
+	if (Node != 0 && Its == nullptr) return Gone;
+	if (Its == Front.get()) return {};
+	Do([&] {
+		EndMouse();
+		Front = Its != nullptr ? Its->GetObserverPtr() : Rml::ObserverPtr<Rml::Element>();
+		Rml::Element *const Now = Context->GetFocusElement();
+		if (Its != nullptr && Now != nullptr && Now != Document && Now != Idle.get() && !IsInFront(Now)) Now->Blur();
+	});
+	TendIdleField();
+	return Problem;
+}
+
+std::string TScreenCore::Focus(TNode Node, bool IsAll)
+{
+	return Change(Node, [&](Rml::Element &Its) -> std::string {
+		if (!IsInFront(&Its)) return "something else is in front";
+		(void)Its.Focus();
+		if (TextField() != &Its) return "it is no text field that can have the keyboard";
+		if (IsSecret(Its)) EndSecret(Its);
+		const auto Put = [IsAll](auto &Field) { Field.SetSelectionRange(IsAll ? 0 : MaxSelection, MaxSelection); };
+		if (auto *const Field = rmlui_dynamic_cast<Rml::ElementFormControlInput *>(&Its)) Put(*Field);
+		if (auto *const Field = rmlui_dynamic_cast<Rml::ElementFormControlTextArea *>(&Its)) Put(*Field);
+		return {};
+	});
+}
+
+void TScreenCore::SendKey(Rml::Element &To, const std::string &Word)
+{
+	Do([&] {
+		BeginPress();
+		(void)To.DispatchEvent("key", {{"value", Rml::Variant(Rml::String(Word))}});
+	});
+}
+
+// The rest of the page has no keys: not with RmlUi's own Tab, which also stops at buttons.
+void TScreenCore::NextField(bool IsBack)
+{
+	std::vector<Rml::Element *> Fields;
+	(void)FirstIn(*Front.get(), [&](Rml::Element &Its) {
+		const bool IsField = Its.GetTagName() == "textarea" || IsSecret(Its) || (Its.GetTagName() == "input" && Its.IsClassSet("text"));
+		if (IsField && !Its.HasAttribute("disabled") && Its.IsVisible(true)) Fields.push_back(&Its);
+		return false;
+	});
+	const auto Now = std::ranges::find(Fields, TextField());
+	if (Now == Fields.end()) return;
+	const auto Place = static_cast<std::size_t>(Now - Fields.begin());
+	Do([&] { (void)Fields[(Place + (IsBack ? Fields.size() - 1 : 1)) % Fields.size()]->Focus(); });
+}
+
+void TScreenCore::FrontKey(TPageKey Key, bool Shift, bool Control)
+{
+	constexpr std::array Words{"Escape", "Return", "", "Tab", "Backspace", "Delete", "Left", "Right", "Up", "Down", "Home", "End", "PageUp", "PageDown"};
+	constexpr std::array OfTheFront{TPageKey::Escape, TPageKey::Return, TPageKey::Up, TPageKey::Down, TPageKey::PageUp, TPageKey::PageDown};
+	Rml::Element *Field = TextField();
+	if (Field != nullptr && Key == TPageKey::Tab) return NextField(Shift);
+	if (Field != nullptr && AsksForSecrets() && !IsSecret(*Field)) Field = nullptr; // it gets nothing of a paste, either
+	const bool IsFields = Field != nullptr && (Field->GetTagName() == "textarea" && !Field->HasAttribute("readonly") ? Key != TPageKey::Escape : !std::ranges::contains(OfTheFront, Key));
+	if (IsFields) return TRmlPage::KeyPress(Key, Shift, Control);
+	const auto Index = static_cast<std::size_t>(Key);
+	if (Control || Index >= Words.size() || Key == TPageKey::HeldReturn) return;
+	SendKey(*Front.get(), Key == TPageKey::Tab && Shift ? "Shift+Tab" : Words[Index]);
+}
+
+// While the client asks for the password, letters go nowhere else: the player may take any field for the one that asks.
+bool TScreenCore::AsksForSecrets() { return GetSecrets() != nullptr && GetSecrets()->Text("password") != nullptr; }
+
+void TScreenCore::Text(std::string_view Utf8)
+{
+	if (AsksForSecrets() && (TextField() == nullptr || !IsSecret(*TextField()))) return;
+	if (HasFront() && TextField() == nullptr) return SendKey(*Front.get(), std::string(Utf8));
+	TRmlPage::Text(Utf8);
+}
+
+void TScreenCore::KeyPress(TPageKey Key, bool Shift, bool Control)
+{
+	if (!HasFront() && AsksForSecrets()) return;
+	if (HasFront()) return FrontKey(Key, Shift, Control);
+	Rml::Element *const Field = Idle.get();
+	if (HasTextFocus() || Field == nullptr || !Field->IsVisible(true)) return TRmlPage::KeyPress(Key, Shift, Control);
+	if (Control && ChatKey(Key)) return;
+	const char *const Word = Key == TPageKey::Tab ? (Shift ? "Shift+Tab" : "Tab") : !IsTyping() ? nullptr
+		: Key == TPageKey::Return                                                               ? "Return"
+		: Key == TPageKey::Up                                                                   ? "Up"
+		: Key == TPageKey::Down                                                                 ? "Down"
+																								: nullptr;
+	if (Word == nullptr) return TRmlPage::KeyPress(Key, Shift, Control);
+	Do([&] {
+		if (Key == TPageKey::Return) BeginPress();
+		Rml::Dictionary Sent{{"value", Rml::Variant(Rml::String(Word))}};
+		if (Key != TPageKey::Tab) {
+			std::string Text = IdleText();
+			std::erase(Text, '\x7F'); // a paste may bring it
+			Sent["text"] = Rml::Variant(Rml::String(Text));
+		}
+		(void)Field->DispatchEvent("key", Sent);
+		// At once, and not when a module has heard of it: the next letter may come before.
+		if (auto *const Its = Key == TPageKey::Return ? IdleField() : nullptr) Its->SetValue("");
 	});
 }
 
@@ -563,6 +776,8 @@ std::string TScreenCore::Put(const std::shared_ptr<TPageFile> &File, const std::
 	if (!Wrong.empty()) return std::format("{}: {}", FileName, Wrong);
 	for (const auto &[Part, Element] : Found.Parts) Named.insert_or_assign(Part, Element->GetObserverPtr());
 	Loads.emplace(File->Number, Give(*First, Number));
+	for (Rml::Element *const One : ElementsOf(*File, Into))
+		if (Rml::Element *const Field = FirstIn(*One, [](const Rml::Element &Its) { return Its.HasAttribute("idle-keys"); })) Idle = Field->GetObserverPtr();
 	return {};
 }
 
@@ -671,13 +886,24 @@ std::string TScreenCore::Remove(TNode Node)
 	});
 }
 
+// RmlUi reads "&amp;" also in a text that is no RML.
+static std::string Shown(const std::string &Text)
+{
+	std::string Its;
+	for (const char Letter : CutText(Text)) {
+		Its.push_back(Letter);
+		if (Letter == '&') Its += "amp;";
+	}
+	return Its;
+}
+
 std::string TScreenCore::SetText(TNode Node, const std::string &Text)
 {
 	return Change(Node, [&](Rml::Element &Its) -> std::string {
 		// Most texts are changed again and again.
 		auto *Only = Its.GetNumChildren() == 1 ? rmlui_dynamic_cast<Rml::ElementText *>(Its.GetChild(0)) : nullptr;
 		if (Only != nullptr && !Only->HasAttribute("data-text") && !Text.empty()) {
-			Only->SetText(CutText(Text));
+			Only->SetText(Shown(Text));
 			return {};
 		}
 		if (Count.Elements > Count.MostElements()) return Count.TooManyElements();
@@ -686,7 +912,7 @@ std::string TScreenCore::SetText(TNode Node, const std::string &Text)
 			while (Its.GetNumChildren() > 0) (void)Its.RemoveChild(Its.GetChild(0));
 			Sweep();
 		}
-		if (!Text.empty()) (void)Its.AppendChild(Document->CreateTextNode(CutText(Text)));
+		if (!Text.empty()) (void)Its.AppendChild(Document->CreateTextNode(Shown(Text)));
 		return {};
 	});
 }
@@ -712,12 +938,17 @@ std::string TScreenCore::SetStyle(TNode Node, const std::string &Style, const st
 	return Result;
 }
 
+// RmlUi reads them only when the element comes to its parent, or they would run something. The type of an outfit is its number.
+static bool IsOfFile(const Rml::Element &Its, const std::string &Attribute)
+{
+	return Attribute.starts_with("data-") || Attribute.starts_with("on") || (Attribute == "type" && Its.GetTagName() != "outfit");
+}
+
 std::string TScreenCore::SetAttribute(TNode Node, const std::string &Attribute, const std::string &Value)
 {
 	return Change(Node, [&](Rml::Element &Its) -> std::string {
 		if (Attribute.empty()) return "an attribute has a name";
-		// RmlUi reads them only when the element comes to its parent, or they would run something.
-		if (Attribute.starts_with("data-") || Attribute.starts_with("on") || Attribute == "type") return std::format("{} can only be in a file", Attribute);
+		if (IsOfFile(Its, Attribute)) return std::format("{} can only be in a file", Attribute);
 		const bool IsName = Attribute == "name" && Its.GetTagName() == "part";
 		if (IsName) {
 			if (std::string Wrong = PartIsThere(Value, &Its); !Wrong.empty()) return Wrong;
@@ -727,6 +958,17 @@ std::string TScreenCore::SetAttribute(TNode Node, const std::string &Attribute, 
 			if (Old != Value) Named.erase(Old);
 		}
 		Its.SetAttribute(Attribute, Value);
+		if (auto *const Field = rmlui_dynamic_cast<Rml::ElementFormControlInput *>(&Its); Field != nullptr && Attribute == "value" && &Its == Idle.get()) Field->SetSelectionRange(MaxSelection, MaxSelection); // the caret to its end
+		return {};
+	});
+}
+
+std::string TScreenCore::RemoveAttribute(TNode Node, const std::string &Attribute)
+{
+	if (Attribute == "name") return SetAttribute(Node, Attribute, {});
+	return Change(Node, [&](Rml::Element &Its) -> std::string {
+		if (IsOfFile(Its, Attribute)) return std::format("{} can only be in a file", Attribute);
+		Its.RemoveAttribute(Attribute);
 		return {};
 	});
 }
@@ -760,6 +1002,20 @@ std::string TScreenCore::ToFront(TNode Node)
 	});
 }
 
+std::string TScreenCore::ScrollTo(TNode Node, int y, int Height)
+{
+	return Change(Node, [&](Rml::Element &Its) {
+		Document->UpdateDocument(); // what was put into it just now counts, too
+		const float Top = Its.GetScrollTop(), Seen = Its.GetClientHeight();
+		const auto First = static_cast<float>(y), End = static_cast<float>(y + Height);
+		if (First < Top)
+			Its.SetScrollTop(First);
+		else if (End > Top + Seen)
+			Its.SetScrollTop(End - Seen);
+		return std::string();
+	});
+}
+
 // ---- Events. They are written down while RmlUi runs, and read later. ----
 
 void TScreenCore::AddEvent(TNodeEvent Its)
@@ -773,7 +1029,7 @@ void TScreenCore::AddEvent(TNodeEvent Its)
 void TScreenCore::Answer(const TPageFile &File, const std::string &Action, Rml::Event &Event, const Rml::VariantList &Arguments)
 {
 	const auto Load = Loads.find(File.Number);
-	if (IsRemoving || Load == Loads.end()) return;
+	if (IsRemoving || Load == Loads.end() || IsIdleChange(Event)) return;
 	const Rml::Element *const For = Event.GetTargetElement(), *const By = Event.GetCurrentElement();
 	if (AnsweredIn == Calls && AnsweredFor == For && Answered == Event.GetId() && AnsweredBy != By) return;
 	AnsweredIn = Calls;
@@ -791,13 +1047,14 @@ void TScreenCore::ProcessEvent(Rml::Event &Event)
 {
 	try {
 		const TNode Node = Known(Event.GetCurrentElement());
-		if (IsRemoving || Node == 0) return;
+		if (IsRemoving || Node == 0 || IsIdleChange(Event)) return;
 		const Rml::EventId Id = Event.GetId();
 		// The mouse is still over it when it goes to another element inside; and what is dragged inside, such as a scroll bar, isn't it.
 		constexpr std::array OfOneAlone{Rml::EventId::Mouseover, Rml::EventId::Mouseout, Rml::EventId::Dragstart, Rml::EventId::Drag, Rml::EventId::Dragend};
 		if (std::ranges::contains(OfOneAlone, Id) && Event.GetTargetElement() != Event.GetCurrentElement()) return;
 		TNodeEvent Its{Node, KindOf(Event), Event.GetParameter<int>("mouse_x", 0), Event.GetParameter<int>("mouse_y", 0), {}, HeldIn(Event)};
-		if (const auto Value = Event.GetParameters().find("value"); Id == Rml::EventId::Change && Value != Event.GetParameters().end()) Its.Action.Arguments.push_back(FromVariant(Value->second));
+		if (const auto Value = Event.GetParameters().find("value"); (Id == Rml::EventId::Change || Event.GetType() == "key") && Value != Event.GetParameters().end()) Its.Action.Arguments.push_back(FromVariant(Value->second));
+		if (const auto Text = Event.GetParameters().find("text"); Event.GetType() == "key" && Text != Event.GetParameters().end()) Its.Action.Arguments.push_back(FromVariant(Text->second));
 		MarkPress(Its.Action, Event);
 		AddEvent(std::move(Its));
 	} catch (...) {
@@ -904,6 +1161,8 @@ std::string TScreenCore::Update()
 {
 	if (Busy) return {};
 	if (IsAnew) Pending = 2;
+	TendIdleField();
+	if (Secrets != nullptr && std::exchange(SecretsSeen, Secrets->Changes()) != Secrets->Changes()) Do([] {}); // other stars
 	const std::string Result = TRmlPage::Update();
 	RunWaiting();
 	return Result.empty() ? Problem : Result;
@@ -1013,9 +1272,17 @@ public:
 	{
 		return Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.RightButtonUp(x, y, Held); });
 	}
+	bool Click(int x, int y) override
+	{
+		return Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.Click(x, y); });
+	}
 	void BothButtonsUp(int x, int y) override
 	{
 		(void)Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.BothButtonsUp(x, y), true; });
+	}
+	void DropItem(int x, int y, int Id, int Count) override
+	{
+		(void)Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.DropItem(x, y, Id, Count), true; });
 	}
 	bool MouseWheel(int x, int y, int Direction) override
 	{
@@ -1046,6 +1313,7 @@ public:
 	double TakeSpentMs() override { return Core->TakeSpentMs(); }
 
 	void SetParts(IParts &Parts) override { Core->SetParts(Parts); }
+	void SetSecrets(ISecrets *Secrets) override { Core->SetSecrets(Secrets); }
 	std::expected<TNode, std::string> Load(const TPageSource &Source, TNode Parent) override
 	{
 		return Make([Parent](TScreenCore &Its, const TPageSource &File, TNode Number) { return Its.Load(File, Parent, Number); }, Source);
@@ -1074,9 +1342,17 @@ public:
 	{
 		return Ask<std::string>([=](TScreenCore &Its, TText Attribute, TText What) { return Its.SetAttribute(Node, Attribute, What); }, Name, Value);
 	}
+	std::string RemoveAttribute(TNode Node, std::string_view Name) override
+	{
+		return Ask<std::string>([=](TScreenCore &Its, TText Attribute, TText) { return Its.RemoveAttribute(Node, Attribute); }, Name);
+	}
 	std::string Listen(TNode Node, std::string_view Kind) override
 	{
 		return Ask<std::string>([=](TScreenCore &Its, TText Event, TText) { return Its.Listen(Node, Event); }, Kind);
+	}
+	std::string ScrollTo(TNode Node, int y, int Height) override
+	{
+		return Ask<std::string>([=](TScreenCore &Its, TText, TText) { return Its.ScrollTo(Node, y, Height); });
 	}
 	std::string ToFront(TNode Node) override
 	{
@@ -1091,7 +1367,7 @@ public:
 		return Look<TNode>([=](TScreenCore &Its) { return Its.Parent(Node); });
 	}
 	bool IsThere(TNode Node) override { return Core->IsThere(Node); }
-	[[nodiscard]] bool HasMap() const override { return Core->HasMap(); }
+	[[nodiscard]] bool HasPart(std::string_view Name) const override { return Core->HasPart(Name); }
 	std::optional<TArea> Box(TNode Node) override
 	{
 		return Look<std::optional<TArea>>([=](TScreenCore &Its) { return Its.Box(Node); });
@@ -1124,6 +1400,18 @@ public:
 	{
 		return Look<std::optional<TMinimapAt>>([=](TScreenCore &Its) { return Its.MinimapAt(x, y, IsBelowGrip); });
 	}
+	std::optional<TChatAt> ChatAt(int x, int y, bool IsBelowGrip) override
+	{
+		return Look<std::optional<TChatAt>>([=](TScreenCore &Its) { return Its.ChatAt(x, y, IsBelowGrip); });
+	}
+	std::string SelectedChat(std::string_view Channel) override
+	{
+		return Look<std::string>([=](TScreenCore &Its) { return Its.SelectedChat(Channel); });
+	}
+	void SelectChat(std::string_view Channel) override
+	{
+		(void)Ask<bool>([](TScreenCore &Its, TText Which, TText) { return Its.SelectChat(Which), true; }, Channel);
+	}
 	void SetState(std::string_view Class, bool On) override
 	{
 		(void)Ask<bool>([On](TScreenCore &Its, TText Name, TText) { return Its.SetState(Name, On), true; }, Class);
@@ -1139,6 +1427,29 @@ public:
 	void PartPressed(int x, int y) override
 	{
 		(void)Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.PartPressed(x, y), true; });
+	}
+	std::string SetFront(TNode Node) override
+	{
+		return Ask<std::string>([=](TScreenCore &Its, TText, TText) { return Its.SetFront(Node); });
+	}
+	bool HasFront() override { return Core->HasFront(); }
+	std::string Focus(TNode Node, bool IsAll) override
+	{
+		return Ask<std::string>([=](TScreenCore &Its, TText, TText) { return Its.Focus(Node, IsAll); });
+	}
+	void SetIdleKeys(bool IsOn) override
+	{
+		(void)Ask<bool>([=](TScreenCore &Its, TText, TText) { return Its.SetIdleKeys(IsOn), true; });
+	}
+	bool IsTyping() override { return Core->IsTyping(); }
+	std::string IdleText() override { return Core->IdleText(); }
+	bool SetIdleText(std::string_view Text) override
+	{
+		return Ask<bool>([](TScreenCore &Its, TText First, TText) { return Its.SetIdleText(First); }, Text);
+	}
+	std::optional<bool> IdleFieldAt(int x, int y) override
+	{
+		return Look<std::optional<bool>>([=](TScreenCore &Its) { return Its.IdleFieldAt(x, y); });
 	}
 	std::vector<TNodeEvent> TakeNodeEvents() override { return Core->TakeNodeEvents(); }
 

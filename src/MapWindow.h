@@ -86,8 +86,10 @@ public:
 	TCacheField *GetCacheField(int FieldX, int FieldY);
 	void AddLightSource(int posx, int posy, int z, int Brightness, TRGBColor Color);
 	void ArrangeTalkboxes();
+	void DrawModMarks(int Surface, int x, int y, int BorderX, int BorderY); // Patella-Plus
 	void GetField(int x, int y, int *FieldX, int *FieldY, int *FieldZ);
 	uint32 GetCreatureAt(int x, int y);
+	[[nodiscard]] bool CanSeeField(int FieldX, int FieldY) const; // Patella-Plus
 
 	// A sprite at Level shows on a field unless a ground above Level covers
 	// it.

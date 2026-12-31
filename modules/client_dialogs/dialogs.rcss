@@ -1,0 +1,20 @@
+/* The styles of all modules are of one screen: each rule here begins with .client-dialog, or it would be for the other windows, too. */
+.client-dialog { position: relative; height: 100%; }
+.client-dialog.is-text { height: auto; }
+.client-dialog .message { position: relative; white-space: pre-wrap; }
+.client-dialog .message.lines { top: -2px; }
+
+.client-dialog .message.time { padding-right: 18px; } /* the number may get longer */
+.client-dialog .progress { position: relative; height: 11px; min-width: 215px; margin: 13px 0; decorator: skin(progress); }
+.client-dialog .progress .filled { position: absolute; left: 0; top: 0; height: 11px; decorator: skin(progress-filled); }
+
+.client-dialog .moved { position: absolute; left: 0; top: 0; width: 32px; height: 32px; }
+
+.client-dialog .frame { position: absolute; left: 0; top: 0; right: 0; bottom: 0; decorator: skin(frame); color: #b0b0b0; }
+.client-dialog .version { text-align: center; }
+
+.client-parts .part { position: absolute; white-space: pre; }
+.client-parts .font-smooth { font-family: smooth; }
+.client-parts .font-sharp { font-family: sharp; }
+.client-parts .font-bordered { font-family: bordered; }
+.client-parts .font-small { font-family: small; }

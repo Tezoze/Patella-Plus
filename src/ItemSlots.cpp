@@ -11,7 +11,9 @@
 #include "Status.h"
 #include "Talk.h"
 #include "common.h"
+#include "mods/ClientHooks.h"
 #include "mods/ModGame.h"
+#include "mods/Mods.h"
 
 #include <charconv>
 #include <cstddef>
@@ -103,6 +105,9 @@ void ReleaseOnSlot(TItemSlot Slot, int Flags)
 	case ACTIONSTATE_TRADE_WITH: Talk().SetStatusMessage("Select a player to trade with.", false); return;
 	case ACTIONSTATE_HOTKEY_OBJECT: // 8.00's: the hotkey options again, with it
 		if (Its.Type != 0) Interaction().AddMessage(MESSAGE_HOTKEY_DIALOG, Its.Type, Its.Data);
+		return;
+	case ACTIONSTATE_MOD_TARGET:
+		if (Its.Type != 0) Mods().Picked(mods::TargetOfObject(Its, POSITION_NOT_ON_MAP, Slot.y, Slot.z));
 		return;
 	case ACTIONSTATE_DRAGGING: DropInto(Slot, Flags); return;
 	default:

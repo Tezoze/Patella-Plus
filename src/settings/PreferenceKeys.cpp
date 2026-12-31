@@ -141,7 +141,8 @@ public:
 		std::optional<std::vector<TField>> Result = ParseFields(*Value, Encoding);
 		if (Result && Matches(*Result, Pattern))
 			return Result;
-		Problems.push_back(std::string(Key) + "=" + ClientText(File, *Value) + ": not " + Describe(Pattern) + "; kept as it was");
+		const bool IsPassword = std::find(OldPasswordKeys.begin(), OldPasswordKeys.end(), Key) != OldPasswordKeys.end(); // the log has none
+		Problems.push_back(std::string(Key) + "=" + (IsPassword ? "..." : ClientText(File, *Value)) + ": not " + Describe(Pattern) + "; kept as it was");
 		return std::nullopt;
 	}
 
@@ -222,7 +223,7 @@ private:
 	TEncoding Encoding;
 };
 
-// Patella-Plus: the entries of the file's Mods or ModulesOff, in UTF-8; nothing for a value that is not a list of them. TEncoding::Cp1252
+// Patella-Plus: the entries of the file's Mods, in UTF-8; nothing for a value that is not a list of them. TEncoding::Cp1252
 // here and in ModsValue: the texts' bytes as they are, which the client's own encoding would lose.
 std::optional<std::vector<std::string>> ModsOf(std::string_view Value, TEncoding Encoding)
 {
@@ -488,24 +489,32 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	Put(File, "DragFullStacks", YesNo(Values.DragFullStacks));
 	Put(File, "HeldKeyWalking", YesNo(Values.HeldKeyWalking));
 	Put(File, "FloatingWindows", YesNo(Values.FloatingWindows));
+	Put(File, "ActionBar", YesNo(Values.ActionBar));
+	Put(File, "LeftSidePanel", YesNo(Values.LeftSidePanel));
+	Put(File, "RightSidePanel", YesNo(Values.RightSidePanel));
 	Put(File, "Antialiasing", YesNo(Values.Antialiasing));
 	Put(File, "WasdWalking", YesNo(Values.WasdWalking));
 	Put(File, "RememberLogin", YesNo(Values.RememberLogin));
 	if (Values.RememberLogin) {
 		Put(File, "LoginAccount", Number(Values.LoginAccount));
-		if (Values.LoginAccountName.empty()) {
+		if (Values.LoginAccountName.empty())
 			File.Remove("LoginAccountName");
-			File.Remove("LoginNamePassword");
-		} else {
+		else
 			Put(File, "LoginAccountName", QuoteText(Values.LoginAccountName));
-			Put(File, "LoginNamePassword", QuoteText(Values.LoginNamePassword));
-		}
-		Put(File, "LoginPassword", QuoteText(Values.LoginPassword));
 	} else {
 		File.Remove("LoginAccount");
 		File.Remove("LoginAccountName");
-		File.Remove("LoginNamePassword");
-		File.Remove("LoginPassword");
+	}
+	Put(File, "RememberPassword", YesNo(Values.RememberPassword));
+	if (Values.ForgetPasswords)
+		Put(File, "ForgetPasswords", YesNo(true));
+	else
+		File.Remove("ForgetPasswords");
+	for (const auto &[Key, Text] : {std::pair{"LoginPassword", &Values.LoginPassword}, std::pair{"LoginNamePassword", &Values.LoginNamePassword}}) {
+		if (Text->empty() || !Values.RememberLogin)
+			File.Remove(Key);
+		else
+			Put(File, Key, QuoteText(*Text));
 	}
 	Put(File, "WalkFrameTime", Number(Values.WalkFrameTime));
 	Put(File, "ClientVersion", Number(Values.ClientVersion));
@@ -536,15 +545,12 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	Put(File, "IgnoreCapacity", YesNo(Values.IgnoreCapacity));
 	Put(File, "SellEquipped", YesNo(Values.SellEquipped));
 	// Patella-Plus: a list that did not change keeps its line as the player wrote it, a damaged one too.
-	const auto PutMods = [&File](const char *Key, const std::vector<std::string> &Mods) {
-		if (ModsOf(File.Get(Key).value_or(""), TEncoding::Utf8).value_or(std::vector<std::string>()) == Mods)
-			return;
-		if (const std::optional<std::string> Value = ModsValue(Mods))
-			Put(File, Key, *Value);
-	};
-	PutMods("Mods", Values.Mods);
-	PutMods("ModulesOff", Values.ModulesOff);
+	if (ModsOf(File.Get("Mods").value_or(""), TEncoding::Utf8).value_or(std::vector<std::string>()) != Values.Mods)
+		if (const std::optional<std::string> Value = ModsValue(Values.Mods))
+			Put(File, "Mods", *Value);
+	File.Remove("ModulesOff"); // an earlier client's: the modules are always on
 	Put(File, "ModDeveloper", YesNo(Values.ModDeveloper));
+	if (!Values.Skin.empty() || File.Get("Skin")) Put(File, "Skin", Texts({Values.Skin}));
 	std::vector<int> Skills;
 	for (int i = 0; i < PreferenceSkills; i++) {
 		if (Values.SkillBars[static_cast<size_t>(i)])
@@ -552,6 +558,43 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	}
 	Put(File, "SkillBars", Numbers(Skills));
 	Put(File, "Engine", Number(Values.Engine));
+}
+
+void UpdatePreferences(TSettingsFile &File, TSettingsFile &Known, const TPreferenceValues &Values, const TServerValues &Server)
+{
+	const auto Write = [&](TSettingsFile &To) {
+		WritePreferences(To, Values);
+		WriteServerValues(To, Server);
+	};
+	const TSettingsFile Before = Known;
+	Write(Known);
+	if (!HasPreferences(Before) || !HasPreferences(File) || EncodingOf(File) != TEncoding::Utf8)
+		return Write(File);
+	// An option without a line had its default: another client's line for it stays while this one's is still that.
+	TPreferenceValues Read;
+	static_cast<void>(ReadPreferences(Before, Read));
+	TSettingsFile Full = Before;
+	WritePreferences(Full, Read);
+	std::vector<std::string> Changed;
+	for (const std::string &Key : Known.Keys())
+		if (Before.Get(Key) != Known.Get(Key) && (Before.Get(Key) || !File.Get(Key) || Full.Get(Key) != Known.Get(Key)))
+			Changed.push_back(Key);
+	for (const std::string &Key : Before.Keys())
+		if (!Known.Get(Key))
+			Changed.push_back(Key);
+	for (const char *const List : {"ContentWindow", "Buddy"}) {
+		if (std::none_of(Changed.begin(), Changed.end(), [List](const std::string &Key) { return IndexOf(Key, List).has_value(); }))
+			continue;
+		RemoveIndexed(File, List, {});
+		for (const auto &[Index, Key] : Indexed(Known, List))
+			Changed.push_back(Key);
+	}
+	for (const std::string &Key : Changed) {
+		if (const std::optional<std::string> Value = Known.Get(Key))
+			Put(File, Key, *Value);
+		else
+			File.Remove(Key);
+	}
 }
 
 std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceValues &Values)
@@ -637,6 +680,9 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 	Read.Flag("DragFullStacks", Values.DragFullStacks);
 	Read.Flag("HeldKeyWalking", Values.HeldKeyWalking);
 	Read.Flag("FloatingWindows", Values.FloatingWindows);
+	Read.Flag("ActionBar", Values.ActionBar);
+	Read.Flag("LeftSidePanel", Values.LeftSidePanel);
+	Read.Flag("RightSidePanel", Values.RightSidePanel);
 	Read.Flag("Antialiasing", Values.Antialiasing);
 	Read.Flag("WasdWalking", Values.WasdWalking);
 	Read.Flag("RememberLogin", Values.RememberLogin);
@@ -647,6 +693,12 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 		Values.LoginNamePassword = (*Fields)[0].Text;
 	if (const auto Fields = Read.Fields("LoginPassword", "t"))
 		Values.LoginPassword = (*Fields)[0].Text;
+	Read.Flag("RememberPassword", Values.RememberPassword);
+	Read.Flag("ForgetPasswords", Values.ForgetPasswords);
+	if (File.Get("RememberPassword") && !Values.RememberPassword) { // the player's answer, and then an earlier client's lines
+		Values.LoginPassword.clear();
+		Values.LoginNamePassword.clear();
+	}
 	Read.Number("WalkFrameTime", Values.WalkFrameTime);
 	Read.Number("ClientVersion", Values.ClientVersion);
 	Read.Number("AttackMode", Values.AttackMode);
@@ -683,13 +735,10 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 		else
 			Read.Problem("Mods: not a list of quoted texts of at most " + std::to_string(MaxModsLength) + " bytes; no mod is on, and the line stays until one is switched on");
 	}
-	if (const std::optional<std::string> Line = File.Get("ModulesOff")) {
-		if (std::optional<std::vector<std::string>> Ids = ModsOf(*Line, EncodingOf(File)))
-			Values.ModulesOff = std::move(*Ids);
-		else
-			Read.Problem("ModulesOff: not a list of quoted texts of at most " + std::to_string(MaxModsLength) + " bytes; every module is on, and the line stays until one is switched off");
-	}
 	Read.Flag("ModDeveloper", Values.ModDeveloper);
+	std::vector<std::string> Skins;
+	Read.TextList("Skin", Skins);
+	if (Skins.size() == 1) Values.Skin = Skins.front();
 	if (const auto Fields = Read.Fields("SkillBars", "*n")) {
 		std::array<bool, PreferenceSkills> Bars{};
 		bool Valid = true;

@@ -1,6 +1,7 @@
 #include "ui/Page.h"
 
 #include "ui/BaseStyle.h"
+#include "ui/ChatElement.h"
 #include "ui/Data.h"
 #include "ui/Drawing.h"
 #include "ui/Fonts.h"
@@ -8,6 +9,7 @@
 #include "ui/MinimapElement.h"
 #include "ui/PageCheck.h"
 #include "ui/RmlPage.h"
+#include "ui/SecretElement.h"
 #include "ui/Skin.h"
 #include "ui/Sprites.h"
 
@@ -157,10 +159,13 @@ struct TShared {
 	TSprites Sprites;
 	TThingInstancer Things;
 	TMinimapInstancer Minimaps;
+	TChatInstancer Chats;
+	TSecretInstancer SecretFields;
 	TLoadPlugin Plugin;
 	std::unique_ptr<TSkinInstancer> Skins;                                          // made when RmlUi runs
 	Rml::SharedPtr<Rml::StyleSheetContainer> FirstRules, OverlayRules, ScreenRules; // BaseStyle.h's
 	Rml::SharedPtr<Rml::StyleSheetContainer> Style, Overlay, Screen;                // SetBaseStyle's, with those
+	Rml::SharedPtr<Rml::StyleSheetContainer> Skin;                                  // SetSkinStyle's, or null
 	int LastNumber = 0;
 	TRmlPage *Current = nullptr; // whose call is running
 };
@@ -224,7 +229,7 @@ void TLoadPlugin::OnDocumentLoad(Rml::ElementDocument *Document)
 
 TShared::TShared(IPictures &From) : Pictures(From),
 									Drawing([](const std::string &Path, TPixels &Out) { return Asking() != nullptr && Asking()->ReadPicture(Path, Out); }),
-									Fonts(From, Drawing), Sprites(From, Drawing, Fonts), Things(Sprites), Minimaps(From, Drawing)
+									Fonts(From, Drawing), Sprites(From, Drawing, Fonts), Things(Sprites), Minimaps(From, Drawing), Chats(From, Drawing, Fonts), SecretFields(From, Drawing, Fonts)
 {
 }
 
@@ -285,7 +290,7 @@ void TPage::Loaded(Rml::ElementDocument *Its)
 // Nothing of a page but its limits.
 class TStyleReader final : public TRmlPage {
 public:
-	TStyleReader() : TRmlPage("", std::string(BaseStyleFile), TPageKind::Window) { Count.IsBase = true; }
+	explicit TStyleReader(std::string_view File) : TRmlPage("", std::string(File), TPageKind::Window) { Count.IsBase = true; }
 	std::expected<Rml::SharedPtr<Rml::StyleSheetContainer>, std::string> Read(std::string_view Text);
 };
 
@@ -318,7 +323,7 @@ std::string SetBaseStyle(std::string_view Text)
 {
 	try {
 		if (Shared == nullptr) return "there are no windows";
-		auto Its = TStyleReader().Read(Text);
+		auto Its = TStyleReader(BaseStyleFile).Read(Text);
 		if (!Its) return Its.error();
 		Shared->SetStyle(**Its);
 		return {};
@@ -326,6 +331,26 @@ std::string SetBaseStyle(std::string_view Text)
 		throw;
 	} catch (const std::exception &Error) {
 		return std::format("{}: {}", BaseStyleFile, Error.what());
+	}
+}
+
+std::string SetSkinStyle(std::string_view Text)
+{
+	constexpr std::string_view File = "style.rcss";
+	try {
+		if (Shared == nullptr) return "there are no windows";
+		if (Text.empty()) {
+			Shared->Skin.reset();
+			return {};
+		}
+		auto Its = TStyleReader(File).Read(Text);
+		if (!Its) return Its.error();
+		Shared->Skin = std::move(*Its);
+		return {};
+	} catch (const std::bad_alloc &) {
+		throw;
+	} catch (const std::exception &Error) {
+		return std::format("{}: {}", File, Error.what());
 	}
 }
 
@@ -437,6 +462,7 @@ bool PagesRun() { return Shared != nullptr; }
 TRmlPage *RunningPage() { return Shared != nullptr ? Shared->Current : nullptr; }
 int NextFileNumber() { return ++Shared->LastNumber; }
 TDrawing &PageDrawing() { return Shared->Drawing; }
+TChatInstancer &PageChats() { return Shared->Chats; }
 
 void RefreshPictures()
 {
@@ -568,6 +594,7 @@ Rml::SharedPtr<Rml::StyleSheetContainer> TRmlPage::AllStyles() const
 	auto Result = Base->CombineStyleSheetContainer(Rml::StyleSheetContainer());
 	for (const TSheet &Sheet : Sheets)
 		if (Sheet.Rules != nullptr) Result = Result->CombineStyleSheetContainer(*Sheet.Rules);
+	if (Shared->Skin != nullptr) Result = Result->CombineStyleSheetContainer(*Shared->Skin);
 	return Result;
 }
 
@@ -757,12 +784,20 @@ std::string TRmlPage::Update()
 	for (const auto &[Number, File] : Files)
 		for (const auto &[Field, Variable] : File->Fields) HasNews = HasNews || Variable->IsNew();
 	if (HasNews) Left = 2;
+	const bool HasChats = Count.IsScreen && Context != nullptr;
+	if (HasChats && Shared->Chats.HasNews(*Context)) Left = 2;
 	if (Left == 0 && Now() < NextUpdate) return {};
-	Do([this] {
+	Do([this, HasChats] {
 		RefreshPictures();
 		(void)ReadData();
 		if (IsLate) Again();
+		if (HasChats) Shared->Chats.Take(*Context);
 		(void)Context->Update();
+		if (HasChats) {
+			// A box has its size only now; one more where a scroll bar has come with it.
+			for (int Times = 0; Times < 2 && Shared->Chats.Fit(*Context); ++Times) (void)Context->Update();
+			Shared->Chats.Follow(*Context);
+		}
 		NextUpdate = Now() + Context->GetNextUpdateDelay();
 	});
 	Pending = (std::max)(Left - 1, 0);
@@ -843,20 +878,27 @@ int TRmlPage::ContentHeight()
 Rml::Element *TRmlPage::TextField() const
 {
 	Rml::Element *Its = Context != nullptr ? Context->GetFocusElement() : nullptr;
-	if (Its == nullptr || Its->HasAttribute("disabled")) return nullptr;
-	if (Its->GetTagName() == "textarea") return Its;
+	if (Its == nullptr || Its->HasAttribute("disabled") || !IsInFront(Its)) return nullptr;
+	if (Its->GetTagName() == "textarea" || IsSecret(*Its)) return Its;
 	return Its->GetTagName() == "input" && Its->IsClassSet("text") ? Its : nullptr;
 }
 
 bool TRmlPage::MouseMove(int x, int y)
 {
 	bool Takes = false;
-	Do([&] { Takes = !Context->ProcessMouseMove(x, y, 0); });
+	const bool IsNowhere = IsBeside(x, y);
+	Do([&] {
+		if (IsNowhere)
+			(void)Context->ProcessMouseLeave();
+		else
+			Takes = !Context->ProcessMouseMove(x, y, 0);
+	});
 	return Takes;
 }
 
 bool TRmlPage::LeftButtonUp(int x, int y, TModifiers Held)
 {
+	if (IsBeside(x, y)) return MouseMove(x, y);
 	bool Takes = false;
 	Do([&] {
 		Takes = !Context->ProcessMouseMove(x, y, KeysOf(Held));
@@ -878,6 +920,7 @@ void TRmlPage::SendClick(const char *Kind, int x, int y, int Button, TModifiers 
 
 bool TRmlPage::RightButtonUp(int x, int y, TModifiers Held)
 {
+	if (IsBeside(x, y)) return MouseMove(x, y);
 	bool Takes = false;
 	Do([&] {
 		Takes = !Context->ProcessMouseMove(x, y, KeysOf(Held));
@@ -888,6 +931,7 @@ bool TRmlPage::RightButtonUp(int x, int y, TModifiers Held)
 
 void TRmlPage::BothButtonsUp(int x, int y)
 {
+	if (IsBeside(x, y)) return (void)MouseMove(x, y);
 	Do([&] {
 		if (IsHeld) EndMouse();
 		(void)Context->ProcessMouseMove(x, y, 0);
@@ -895,8 +939,32 @@ void TRmlPage::BothButtonsUp(int x, int y)
 	});
 }
 
+void TRmlPage::DropItem(int x, int y, int Id, int Amount)
+{
+	if (IsBeside(x, y)) return;
+	Do([&] {
+		(void)Context->ProcessMouseMove(x, y, 0);
+		Rml::Element *const Its = BelowGrip(Context->GetHoverElement(), x, y);
+		if (Its == nullptr) return;
+		Press = TPress::Fresh;
+		(void)Its->DispatchEvent("itemdrop", {{"mouse_x", Rml::Variant(x)}, {"mouse_y", Rml::Variant(y)}, {"item", Rml::Variant(Id)}, {"count", Rml::Variant(Amount)}});
+	});
+}
+
+bool TRmlPage::Click(int x, int y)
+{
+	if (IsBeside(x, y)) return MouseMove(x, y);
+	bool Takes = false;
+	Do([&] {
+		Takes = !Context->ProcessMouseMove(x, y, 0);
+		SendClick("click", x, y, 0, {});
+	});
+	return Takes;
+}
+
 bool TRmlPage::MouseWheel(int x, int y, int Direction)
 {
+	if (IsBeside(x, y)) return MouseMove(x, y);
 	bool Takes = false;
 	Do([&] {
 		Takes = !Context->ProcessMouseMove(x, y, 0);
@@ -930,15 +998,24 @@ void TRmlPage::MouseLeave()
 }
 
 // Not with Do: it only looks, in every picture, and the picture stays as it is.
-Rml::Element *TRmlPage::ElementAt(int x, int y)
+Rml::Element *TRmlPage::ElementAt(int x, int y, bool IsAlsoBehind)
 {
 	if (Context == nullptr || !Problem.empty()) return nullptr;
 	try {
-		return Context->GetElementAtPoint({static_cast<float>(x), static_cast<float>(y)});
+		Rml::Element *const Its = Context->GetElementAtPoint({static_cast<float>(x), static_cast<float>(y)});
+		return IsAlsoBehind || IsInFront(Its) ? Its : nullptr;
 	} catch (const std::exception &Error) {
 		Break(Error);
 		return nullptr;
 	}
+}
+
+bool TRmlPage::IsInFront(const Rml::Element *Its) const
+{
+	const Rml::Element *const First = Front.get();
+	if (First == nullptr) return true;
+	while (Its != nullptr && Its != First) Its = Its->GetParentNode();
+	return Its != nullptr;
 }
 
 Rml::Element *TRmlPage::BelowGrip(Rml::Element *Its, int x, int y) const
@@ -969,7 +1046,9 @@ std::string TRmlPage::TooltipAt(int x, int y)
 void TRmlPage::Text(std::string_view Utf8)
 {
 	Do([&] {
-		if (HasTextFocus()) (void)Context->ProcessTextInput(CutText(std::string(Utf8)));
+		Rml::Element *const Field = TextField();
+		if (Field != nullptr && IsSecret(*Field)) return TypeSecret(*Field, Utf8);
+		if (Field != nullptr && !Field->HasAttribute("readonly")) (void)Context->ProcessTextInput(CutText(std::string(Utf8)));
 	});
 }
 
@@ -980,15 +1059,28 @@ void TRmlPage::LeaveText()
 	});
 }
 
+void TRmlPage::EnterText()
+{
+	Do([this] {
+		Rml::Element *const Its = Document == nullptr ? nullptr : Document->QuerySelector("[autofocus]");
+		if (Its == nullptr) return;
+		(void)Its->Focus();
+		if (TextField() == nullptr) Its->Blur();
+	});
+}
+
 bool TRmlPage::LeftButtonDown(int x, int y, TModifiers Held)
 {
+	if (IsBeside(x, y)) return MouseMove(x, y);
 	bool Takes = false;
 	Do([&] {
 		(void)Context->ProcessMouseMove(x, y, KeysOf(Held));
 		Rml::Element *const Field = TextField();
+		if (Count.IsScreen) Shared->Chats.Press(*Context, Context->GetHoverElement());
 		Takes = !Context->ProcessMouseButtonDown(0, KeysOf(Held));
 		IsHeld = true;
 		if (Field == nullptr || TextField() != nullptr) return;
+		if (Front) return (void)Field->Focus();
 		// A button doesn't end the typing.
 		for (Rml::Element *Its = Context->GetHoverElement(); Its != nullptr; Its = Its->GetParentNode()) {
 			if (Its->GetTagName() != "button" && Its->GetTagName() != "input") continue;
@@ -1009,11 +1101,14 @@ void TRmlPage::KeyPress(TPageKey Key, bool Shift, bool Control)
 	Do([&] {
 		Rml::Element *const Field = TextField();
 		if (Field == nullptr) return;
+		if (IsSecret(*Field) && Key != TPageKey::Tab) return PressSecret(*Field, Key, Control);
+		if (Field->HasAttribute("readonly") && (Key == TPageKey::Return || Key == TPageKey::HeldReturn || Key == TPageKey::Backspace || Key == TPageKey::Delete || Key == TPageKey::V || Key == TPageKey::X)) return;
 		if (Field->GetTagName() == "input") {
 			if (Key == TPageKey::HeldReturn) return;
 			if (Key == TPageKey::Return) Press = TPress::Fresh;
 		}
 		(void)Context->ProcessKeyDown(Keys[Index], With);
+		if (Keys[Index] == KI_RETURN && Field->GetTagName() == "textarea") (void)Context->ProcessTextInput('\n'); // it takes it for a letter
 		if (Key != TPageKey::Tab) return;
 		// From one text field to the next: the rest of the page has no keys.
 		for (int Tries = 0; Tries < 200 && TextField() == nullptr; ++Tries) (void)Context->ProcessKeyDown(KI_TAB, With);
@@ -1024,7 +1119,7 @@ void TRmlPage::KeyPress(TPageKey Key, bool Shift, bool Control)
 void TRmlPage::MarkPress(TPageAction &Its, const Rml::Event &Event)
 {
 	const Rml::EventId Id = Event.GetId();
-	const bool IsAnswer = Id == Rml::EventId::Click || Id == Rml::EventId::Change || Id == Rml::EventId::Submit || Event.GetType() == "rightclick" || Event.GetType() == "bothclick";
+	const bool IsAnswer = Id == Rml::EventId::Click || Id == Rml::EventId::Change || Id == Rml::EventId::Submit || Event.GetType() == "rightclick" || Event.GetType() == "bothclick" || Event.GetType() == "itemdrop" || Event.GetType() == "key";
 	Its.IsPress = IsAnswer && Press != TPress::None;
 	Its.IsSame = IsAnswer && Press == TPress::Answered;
 	if (Its.IsPress) Press = TPress::Answered;
@@ -1101,8 +1196,10 @@ bool StartPages(IPictures &Pictures)
 			Rml::Factory::RegisterElementInstancer("item", &Shared->Things);
 			Rml::Factory::RegisterElementInstancer("outfit", &Shared->Things);
 			Rml::Factory::RegisterElementInstancer("minimap", &Shared->Minimaps);
+			Rml::Factory::RegisterElementInstancer("chat", &Shared->Chats);
+			Rml::Factory::RegisterElementInstancer("secret", &Shared->SecretFields);
 			for (const char *Tag : {"part", "map"}) Rml::Factory::RegisterElementInstancer(Tag, &PartInstancer());
-			for (const char *Event : {"rightclick", "bothclick", "partpress"}) (void)Rml::RegisterEventType(Event, true, true);
+			for (const char *Event : {"rightclick", "bothclick", "itemdrop", "partpress", "key"}) (void)Rml::RegisterEventType(Event, true, true);
 			const TOwnStyles Own;
 			Shared->OverlayRules = Rml::Factory::InstanceStyleSheetString(OverlayStyle);
 			Shared->ScreenRules = Rml::Factory::InstanceStyleSheetString(ScreenStyle);

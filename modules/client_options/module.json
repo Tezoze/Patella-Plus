@@ -1,0 +1,6 @@
+{
+	"id": "client_options",
+	"name": "Options",
+	"api": 1,
+	"needs": ["corelib"]
+}

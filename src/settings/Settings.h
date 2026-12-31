@@ -27,6 +27,7 @@
 #include "BuildTexts.h"
 #include "platform/FileSystem.h"
 
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
@@ -48,6 +49,9 @@ inline constexpr std::size_t MaxFileSize = std::size_t{1024} * 1024;
 
 // The key that marks a file with the options (settings/PreferenceKeys.h) and the file's text encoding.
 inline constexpr const char *VersionKey = "PreferencesVersion";
+
+// Patella-Plus: where clients before the password store kept the passwords, as they were typed (settings/PreferenceKeys.h).
+inline constexpr std::array<const char *, 2> OldPasswordKeys = {"LoginPassword", "LoginNamePassword"};
 
 enum class TEncoding {
 	Utf8,  // PreferencesVersion 2 or later, or a file without it
@@ -116,8 +120,16 @@ std::optional<TSettingsFile> Load(patella::platform::IFileSystem &Files, const s
 // left alone).
 std::optional<TSettingsFile> LoadForUpdate(patella::platform::IFileSystem &Files, const std::string &Path);
 
-// Writes Settings.Text() to the file (created or replaced). False when that fails.
+// Writes Settings.Text() to the file (created or replaced). False when that fails. Patella-Plus: beside it first, then in its
+// place at once, so that the file is never half written; a link stays one, a file that may not be written stays as it is, and on
+// Linux only the player's own account can read it.
 bool Save(patella::platform::IFileSystem &Files, const std::string &Path, const TSettingsFile &Settings);
+
+// Patella-Plus, once at the start, before anything reads the file. A file that lost its text (it is empty, or has NULs as after a
+// power cut) gets the backup's; else the backup becomes a copy of it, without the passwords an earlier client left in it.
+enum class TPrepared : unsigned char { AsItWas,
+	Restored };
+TPrepared Prepare(patella::platform::IFileSystem &Files, const std::string &Path);
 
 // --- Where the files are ---------------------------------------------------------------------------------------------
 //

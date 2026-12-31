@@ -45,7 +45,7 @@ using mods::TPartEvent;
 using mods::TPartPlace;
 using mods::TPartView;
 
-constexpr int LeastConsoleWidth = 240; // the map's, too
+constexpr int LeastMapWidth = 240;
 
 struct TOpenPart {
 	int Identifier;
@@ -117,10 +117,6 @@ TPartView ViewOf(const TOpenPart &Part)
 		View.Height = View.MaxHeight = TMapFrame::GetMaximumHeight();
 		return View;
 	}
-	if (Part.Identifier == CONSOLE_PART) {
-		View.MinHeight = Part.Its->GetMinimumHeight();
-		return View;
-	}
 	const TModPart &OfMod = *Part.OfMod; // all others are modules'
 	const auto *const Holder = static_cast<const TSubWindow *>(Part.Its);
 	View.MinHeight = Holder->Body->GetMinimumHeight();
@@ -167,7 +163,8 @@ public:
 	std::vector<TPartEvent> Events;
 	std::vector<std::string> Claims;
 	ui::IScreen *Screen = nullptr;
-	TScreenWindow *Window = nullptr; // in the game
+	TScreenWindow *Window = nullptr;  // in the game
+	TScreenWindow *Outside = nullptr; // and out of it
 	int LastNumber = 0;
 	int Room = 0;
 
@@ -234,7 +231,7 @@ public:
 	void SetScreen(ui::IScreen *Its) override
 	{
 		Try([&] {
-			if (Window != nullptr) Window->SetScreen(Its);
+			if (TScreenWindow *const Now = DialogPage()) Now->SetScreen(Its);
 		});
 		Screen = Its;
 	}
@@ -380,6 +377,16 @@ private:
 	}
 };
 
+// Picture 1 goes to the 640x480 surface 2 and is stretched over the start screen's part.
+class TStartPicture final : public TWindow {
+public:
+	void Draw(int Surface, int x, int y) override
+	{
+		Graphics().DrawPicture(2, 0, 0, 1);
+		GraphicsEngine().GetSurface()->StretchBlitRect(Surface, TRect(x, y, Width, Height), 2, TRect(0, 0, 640, 480));
+	}
+};
+
 TClientScreen &Screen()
 {
 	static TClientScreen TheScreen;
@@ -392,7 +399,7 @@ TClientScreen &Screen()
 
 TScreenWindow *MakeScreenWindow()
 {
-	auto *Window = new TScreenWindow(ToUtf8, ToClient);
+	auto *Window = new TScreenWindow(ToUtf8, ToClient, true);
 	Screen().Window = Window;
 	Window->SetScreen(Screen().Screen);
 	return Window;
@@ -400,7 +407,7 @@ TScreenWindow *MakeScreenWindow()
 
 void ShowScreen()
 {
-	if (Screen().Window != nullptr) Screen().Window->Show();
+	if (TScreenWindow *const Its = DialogPage()) Its->Show();
 }
 
 // From the top to the bottom, the four at the top first. Not the bags; nor the mods' windows, which their mods open.
@@ -433,6 +440,22 @@ void NoteMainSize(int Width, int Height)
 	Events.back().Height = Height;
 }
 
+TScreenWindow *MakeOutsideWindow()
+{
+	auto *Window = new TScreenWindow(ToUtf8, ToClient, false);
+	Screen().Outside = Window;
+	Window->AddPart("start", new TStartPicture, 1, 1);
+	Window->SetScreen(Screen().Screen);
+	return Window;
+}
+
+void EndOutside()
+{
+	if (TScreenWindow *const Window = std::exchange(Screen().Outside, nullptr)) Window->SetScreen(nullptr);
+}
+
+TScreenWindow *DialogPage() { return Screen().Window != nullptr ? Screen().Window : Screen().Outside; }
+
 // ---- The parts ----
 
 void OpenPart(int Identifier)
@@ -443,8 +466,8 @@ void OpenPart(int Identifier)
 
 void OpenFixedPart(int Identifier, TComponent *Component, int Height)
 {
-	PATELLA_ASSERT(Identifier==MAP_PART || Identifier==CONSOLE_PART);
-	Screen().Add({Identifier, NameOf(Identifier), 0, Component, Height, {}, {}, {}}, (std::max)(LeastConsoleWidth, Component->GetMinimumWidth()), 0);
+	PATELLA_ASSERT(Identifier==MAP_PART);
+	Screen().Add({Identifier, NameOf(Identifier), 0, Component, Height, {}, {}, {}}, (std::max)(LeastMapWidth, Component->GetMinimumWidth()), 0);
 }
 
 void OpenModPart(TModPart Part, TSubWindow *Holder)
@@ -496,7 +519,7 @@ void EndTrade(int Identifier)
 void RefuseTrade(int Identifier)
 {
 	std::erase_if(Screen().Parts, [Identifier](const TOpenPart &Part) { return Part.Identifier == Identifier; }); // it has no module that could hear of it
-	TellNoTrade(Identifier, "is off");
+	TellNoTrade(Identifier, "doesn't run");
 	SendEndOfTrade(Identifier);
 }
 

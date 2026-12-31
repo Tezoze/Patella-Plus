@@ -13,6 +13,7 @@
 #include "Status.h"
 #include "common.h"
 #include "graphics.h"
+#include "mods/Mods.h"
 
 #include <algorithm>
 #include <array>
@@ -20,6 +21,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace patella {
@@ -137,6 +139,26 @@ void DrawCross(TPicture &Out, int x, int y, int Zoom)
 		}
 }
 
+// Calls Job(mark, x, y) for each mark of a mod that is in the picture.
+template <typename TJob> void ForModMarks(const TSeen &Seen, TJob Job)
+{
+	for (const mods::TMark &Its : Mods().Marks()) {
+		// Its numbers may be any: none is calculated with before the check.
+		if (Its.Kind != mods::TMark::TKind::Minimap || Its.Z != Seen.Centre[2] || !In(Its.X, Seen.FieldX(0), Seen.FieldX(Seen.Width - 1)) || !In(Its.Y, Seen.FieldY(0), Seen.FieldY(Seen.Height - 1))) continue;
+		Job(Its, Seen.PixelX(Its.X), Seen.PixelY(Its.Y));
+	}
+}
+
+// A dot of three pixels, in a black edge or in the mark's frame.
+void DrawModMark(TPicture &Out, const mods::TMarkLook &Look, int x, int y)
+{
+	for (int Row = -2; Row <= 2; ++Row)
+		for (int Column = -2; Column <= 2; ++Column) {
+			const bool IsEdge = std::abs(Row) == 2 || std::abs(Column) == 2;
+			Out.Set(x + Column, y + Row, Black | (IsEdge ? Look.Frame.value_or(0) : Look.Color));
+		}
+}
+
 } // namespace
 
 bool DrawMinimap(const ui::TMinimapView &View, int Width, int Height, ui::TMinimapState &State, ui::TPixels &Out)
@@ -145,7 +167,7 @@ bool DrawMinimap(const ui::TMinimapView &View, int Width, int Height, ui::TMinim
 	const std::array<int, 3> Player = PlayerPlace();
 	// 8.60's blinking highlight behind every mark after a tutorial hint (Tibia.exe 8.60 FUN_0042ea20).
 	const bool HasHighlight = Help().IsMarksHighlighted() && Interaction().GetBlinkState();
-	const ui::TMinimapState Now{Seen.Centre, Player, Map().GetAutomapChanges() + Graphics().GetFileGeneration(), HasHighlight};
+	const ui::TMinimapState Now{Seen.Centre, Player, Map().GetAutomapChanges() + Graphics().GetFileGeneration() + Mods().MarksVersion(), HasHighlight};
 	if (Now == State) return true;
 
 	TPicture Picture(Width, Height, Out.Colors);
@@ -177,6 +199,7 @@ bool DrawMinimap(const ui::TMinimapView &View, int Width, int Height, ui::TMinim
 		if (HasHighlight) Picture.DrawSkin(Mark.x - 7, Mark.y - 7, SKIN_MARK_HIGHLIGHT);
 		Picture.DrawSkin(Mark.x - 5, Mark.y - 5, MarkSkin(Mark.Its.Type, Is860));
 	}
+	ForModMarks(Seen, [&Picture](const mods::TMark &Its, int x, int y) { DrawModMark(Picture, Its.Look, x, y); });
 	Out.Width = Width;
 	Out.Height = Height;
 	State = Now;
@@ -190,6 +213,15 @@ std::optional<TMark> MinimapMarkAt(const ui::TMinimapAt &Its, int x, int y)
 	ForBlocks(Seen, [&](int bx, int by) { AddMarks(Seen, bx, by, Marks); });
 	const auto Found = std::ranges::find_if(Marks.rbegin(), Marks.rend(), [=](const TShownMark &One) { return std::abs(x - One.x) <= NearMark && std::abs(y - One.y) <= NearMark; }); // the uppermost
 	return Found != Marks.rend() ? std::optional(Found->Its) : std::nullopt;
+}
+
+std::string ModMarkTextAt(const ui::TMinimapAt &Its, int x, int y)
+{
+	std::string Text;
+	ForModMarks(TSeen(Its.View, Its.Area.Width, Its.Area.Height), [&](const mods::TMark &One, int MarkX, int MarkY) {
+		if (std::abs(x - MarkX) <= NearMark && std::abs(y - MarkY) <= NearMark) Text = One.Look.Text; // the uppermost
+	});
+	return Text;
 }
 
 void WalkToMinimap(const ui::TMinimapAt &Its, int x, int y)

@@ -1,0 +1,10 @@
+<rml>
+<head>
+	<title>Options</title>
+	<link type="text/rcss" href="options.rcss"/>
+</head>
+<body>
+	<!-- Only for its styles: main.luau and hotkeys.luau make what is in the dialogs. -->
+	<div/>
+</body>
+</rml>

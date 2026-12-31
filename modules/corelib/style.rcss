@@ -24,7 +24,7 @@ button, input.button, input.submit, input.reset, tab {
 button:active, input.button:active, input.submit:active, input.reset:active, tab:selected { decorator: skin(button-down); padding: 4px 7px 2px 9px; }
 button:disabled, input:disabled, textarea:disabled, select:disabled { color: #707070; }
 
-input.text, textarea, select {
+input.text, textarea, select, secret {
 	display: inline-block; box-sizing: border-box; width: 100px; height: 20px; padding: 3px; vertical-align: middle;
 	decorator: skin(field); color: #e0e0e0; caret-color: #ffffff; text-align: left;
 }
@@ -119,3 +119,73 @@ scrollbarvertical sliderarrowinc { width: 12px; height: 12px; decorator: skin(sc
 /* ---- What the mouse moves up and down: splitter.luau ---- */
 
 .corelib-splitter { drag: drag; cursor: ns-resize; }
+
+/* ---- The dialogs of corelib: dialog.rml, dialog.luau, form.luau ---- */
+
+/* Before the login nothing else of the modules is seen. */
+.client-outside > * { visibility: hidden; }
+.client-outside > .corelib-dialogs, .client-outside > .client-menus, .client-outside > .client-start { visibility: visible; }
+.client-outside > .client-start { display: block; }
+
+.corelib-dialogs { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 100; }
+.corelib-dialog {
+	position: absolute; left: 0; top: 0; box-sizing: border-box; min-width: 162px; min-height: 68px; padding: 32px 18px 60px 18px; opacity: 0;
+	decorator: skin(window); color: #c0c0c0;
+}
+.corelib-dialog > .content { position: relative; white-space: pre-wrap; }
+.corelib-dialog > .title { position: absolute; left: 5px; top: 3px; right: 5px; height: 14px; overflow: hidden; clip: always; white-space: nowrap; text-align: center; color: #909090; }
+.corelib-dialog > .title.problem { color: #ff6060; }
+.corelib-dialog > .grip { position: absolute; left: 0; top: 0; right: 0; height: 17px; drag: drag; }
+.corelib-dialog > .line { position: absolute; left: 13px; right: 13px; bottom: 38px; height: 2px; decorator: skin(line); }
+.corelib-dialog > button { position: absolute; bottom: 10px; width: 43px; padding: 3px 0; }
+
+.corelib-dialog button, .corelib-dialog button:active { decorator: skin(button); padding: 3px 0; }
+.corelib-dialog button.pressed, .corelib-dialog button:active:hover { decorator: skin(button-down); padding: 4px 0 2px 1px; }
+.corelib-dialog button.shut, .corelib-dialog button.shut:active:hover { decorator: skin(button); padding: 3px 0; color: #c0c0c0; }
+
+.corelib-text { position: absolute; white-space: pre-wrap; }
+.corelib-text.lines { margin-top: -2px; }
+.corelib-line { position: absolute; decorator: skin(line); }
+.corelib-button { position: absolute; width: 43px; }
+.corelib-dialog .corelib-button.small { width: 34px; decorator: skin(small-button); }
+.corelib-dialog .corelib-button.small:active:hover { decorator: skin(small-button-down); }
+.corelib-dialog .corelib-button.medium { width: 58px; decorator: skin(medium-button); }
+.corelib-dialog .corelib-button.medium.pressed, .corelib-dialog .corelib-button.medium:active:hover { decorator: skin(medium-button-down); }
+.corelib-dialog .corelib-button.medium.shut { decorator: skin(medium-button); }
+.corelib-dialog .corelib-button.large { width: 86px; decorator: skin(large-button); }
+.corelib-dialog .corelib-button.large.pressed, .corelib-dialog .corelib-button.large:active:hover { decorator: skin(large-button-down); }
+.corelib-dialog .corelib-button.large.shut { decorator: skin(large-button); }
+
+.corelib-field { position: absolute; }
+.corelib-dropdown, .corelib-dropdown-list { position: absolute; decorator: skin(field); color: #e0e0e0; }
+.corelib-dropdown > .text { position: absolute; overflow: hidden; clip: always; white-space: nowrap; }
+.corelib-dropdown > .arrow { position: absolute; background-color: #e0e0e0; }
+.corelib-dropdown-cover { position: absolute; z-index: 1; }
+.corelib-dropdown-list > .row { position: absolute; box-sizing: border-box; padding: 1px 0 0 2px; overflow: hidden; clip: always; white-space: nowrap; }
+.corelib-dropdown-list > .row:hover { background-color: #808080; }
+input.corelib-field, secret.corelib-field { padding: 3px; }
+input.corelib-field.low { padding: 1px 3px; }
+textarea.corelib-field { padding: 1px 3px 3px 3px; }
+.corelib-field.shut { decorator: skin(field-shut); color: #b0b0b0; caret-color: transparent; }
+
+.corelib-field.fixed { color: #b0b0b0; caret-color: transparent; }
+
+.corelib-dialog .corelib-button.icon { width: 16px; height: 16px; decorator: skin(icon-button); }
+.corelib-dialog .corelib-button.icon.pressed, .corelib-dialog .corelib-button.icon:active:hover { decorator: skin(icon-button-down); }
+.corelib-button.icon > .picture { position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; }
+.corelib-button.icon.pressed > .picture, .corelib-button.icon:active:hover > .picture { left: 3px; top: 3px; }
+
+.corelib-check { position: absolute; decorator: skin(check-frame); color: #b0b0b0; }
+.corelib-check > .box { position: absolute; decorator: skin(check-off); }
+.corelib-check.on > .box { decorator: skin(check-on); }
+.corelib-check > .text { position: absolute; left: 24px; top: 4px; right: 4px; height: 14px; overflow: hidden; clip: always; white-space: nowrap; }
+.corelib-check.shut { color: #707070; }
+.corelib-check.shut > .box { decorator: skin(check-off); }
+
+.corelib-slider { position: absolute; }
+
+.corelib-list { position: absolute; box-sizing: border-box; border: 1px transparent; overflow: hidden scroll; decorator: skin(list) border-box; }
+.corelib-list-foot { position: absolute; background-color: #404040; }
+.corelib-list > .rows { position: relative; box-sizing: border-box; min-height: 100%; padding: 0 2px 4px 2px; overflow: hidden; color: #b0b0b0; }
+.corelib-list > .rows > .lines { white-space: pre; line-height: 14px; }
+.corelib-list > .rows > .bar { position: absolute; box-sizing: border-box; padding-left: 1px; overflow: hidden; background-color: #707070; color: #ffffff; white-space: pre; line-height: 12px; }

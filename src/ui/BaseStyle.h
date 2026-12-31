@@ -6,12 +6,12 @@
 namespace patella::ui {
 
 // Before that file: without a font RmlUi can't show any text, and an inline element has no size.
-inline constexpr const char *FirstStyle = "body { font-family: smooth; font-size: 12px; line-height: 14px; } minimap { display: block; }";
+inline constexpr const char *FirstStyle = "body { font-family: smooth; font-size: 12px; line-height: 14px; } minimap { display: block; } chat { display: block; drag: drag; }";
 
 // After it, for a page over the game's map: the mouse goes through it, but not through its controls.
 inline constexpr const char *OverlayStyle = R"(
 body { overflow: hidden; pointer-events: none; }
-button, input, textarea, select, tab, scrollbarvertical, scrollbarhorizontal, [data-event-click], [data-event-rightclick] { pointer-events: auto; }
+button, input, textarea, select, tab, scrollbarvertical, scrollbarhorizontal, [data-event-click], [data-event-rightclick], [data-event-itemdrop] { pointer-events: auto; }
 )";
 
 // After it, for the modules' screen.

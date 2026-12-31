@@ -5,6 +5,8 @@
 
 #include "mods/ModGame.h"
 #include "mods/ModWindows.h"
+#include "mods/Mods.h"
+#include "mods/Settings.h"
 #include "ui/Screen.h"
 
 #include <cstddef>
@@ -49,6 +51,7 @@ enum class TType {
 	Container,
 	Containers,
 	Vips,
+	Chats,
 	Trade,
 	TradeItems,
 	NpcTrade,
@@ -57,6 +60,10 @@ enum class TType {
 	Skill,
 	States,
 	FightModes,
+	Target,
+	ModButtons,
+	Texts, // a list of them
+	Look,  // of a mark
 	Message,
 	Any,
 	Connection,
@@ -65,11 +72,14 @@ enum class TType {
 	Actions, // of a window: functions by name
 	Options, // Words are their names
 	Window,
-	Element,     // of the modules' screen
-	Part,        // what the client draws in it
-	Place,       // of a part; given, any of its fields may be missing
-	OpenHandler, // of client.claim
-	MenuEntries, // of ui.menu
+	Element,       // of the modules' screen
+	Part,          // what the client draws in it
+	Place,         // of a part; given, any of its fields may be missing
+	TargetHandler, // of ui.addMenuEntry and ui.pickTarget
+	OpenHandler,   // of client.claim
+	KeyHandler,    // of keys.next
+	DialogHandler, // of dialogs.claim
+	MenuEntries,   // of ui.menu
 	Nothing,
 };
 
@@ -105,6 +115,7 @@ struct TWindowWish {
 	std::string File, Name;
 	int Width = 0, Height = 0;
 	bool Floats = false;
+	std::string Replaces;                             // of ToggleWords: the client's window whose place it takes; or empty
 	std::shared_ptr<ui::TPageData> Data;              // may be null
 	std::vector<std::pair<std::string, int>> Actions; // references, as of handlers
 	lua_State *Caller = nullptr;                      // whose file asks: it is a name in that one's folder
@@ -148,6 +159,7 @@ public:
 	const std::vector<std::uint32_t> &Opponents();
 	const std::vector<TContainerView> &Containers();
 	const std::vector<TVipView> &Vips();
+	const TChatsView &Chats();
 	const std::optional<TTradeView> &Trade();
 	const std::optional<TNpcTradeView> &NpcTrade();
 	void Refresh();
@@ -162,6 +174,8 @@ public:
 	// used again. With a number the reference is the host's, who lets go of it; with a text it isn't.
 	virtual std::expected<int, std::string> Connect(const TApiEntry &Event, int Handler) = 0;
 	virtual std::expected<int, std::string> BindKey(int Code, std::string_view Label, int Handler) = 0;
+	[[nodiscard]] virtual std::string KeyProblem(int /*Code*/) const { return {}; }                                           // why BindKey can't have it
+	virtual std::expected<int, std::string> TakeNextKey(int /*Handler*/) { return std::unexpected(std::string("not here")); } // for once, with the key's name; as Connect
 	virtual std::expected<int, std::string> AddTimer(double Ms, bool Repeats, int Handler) = 0;
 	virtual void Disconnect(int Connection) = 0; // may be gone already
 
@@ -177,6 +191,17 @@ public:
 	// are the host's.
 	virtual TWindowRefusal OpenMenu(const std::vector<std::pair<std::string, int>> & /*Entries*/) { return {"no menus here"}; }
 
+	// ---- The hooks (Mods.h) ----
+
+	// As Connect. Menu: of MenuWords, or empty for a button in the panel.
+	virtual std::expected<int, std::string> AddHook(std::string_view /*Menu*/, std::string_view /*Text*/, std::string_view /*Tooltip*/, int /*Handler*/) { return std::unexpected(std::string("not here")); }
+	virtual std::string PickTarget(int /*Handler*/) { return "not here"; } // with a problem Handler is the caller's
+	virtual std::vector<TModButtonView> ModButtons() { return {}; }
+	virtual void PressModButton(int /*Number*/) {}
+	virtual std::string SetMark(TMark /*Mark*/, bool /*IsThere*/) { return "not here"; } // false: takes it away
+	virtual std::string AddSetting(TSetting /*Setting*/) { return "not here"; }
+	virtual std::optional<TJson> SettingValue(std::string_view /*Name*/) { return std::nullopt; } // nothing: there is none
+
 	// Pushes the value kept under Name, or nil.
 	virtual void PushStored(lua_State *L, std::string_view Name, bool Shared) = 0;
 	// Keeps the value at Index; nil removes it. Not empty: why it can't be kept.
@@ -191,6 +216,10 @@ public:
 	virtual bool IsInside() const { return true; }     // the game; a mod always is
 	virtual ui::IScreen *Screen() { return nullptr; }
 	virtual TSetParts *Parts() { return nullptr; }
+	// Of a kind of dialog; with a problem Handler is the caller's.
+	virtual std::string ClaimDialog(std::string_view /*Kind*/, int /*Handler*/) { return "there are no dialogs"; }
+	virtual bool IsAsked() { return false; }                             // the module that shows it has been told of a dialog that is open
+	virtual void KeepDialog(int /*Number*/, const TJson & /*Values*/) {} // for a new set, while it is open
 	// With a number the references are the host's.
 	virtual std::expected<ui::TNode, std::string> LoadFile(TLoadWish) { return std::unexpected(std::string()); }
 	virtual std::string RemoveNode(ui::TNode) { return {}; }
@@ -219,6 +248,7 @@ private:
 	std::optional<std::vector<std::uint32_t>> KnownOpponents;
 	std::optional<std::vector<TContainerView>> KnownContainers;
 	std::optional<std::vector<TVipView>> KnownVips;
+	std::optional<TChatsView> KnownChats;
 	std::optional<std::optional<TTradeView>> KnownTrade;
 	std::optional<std::optional<TNpcTradeView>> KnownNpcTrade;
 };
@@ -239,11 +269,14 @@ void PushView(lua_State *L, const TFightModes &View);
 void PushView(lua_State *L, const TCreatureView &View);
 void PushView(lua_State *L, const TContainerView &View);
 void PushView(lua_State *L, const TVipView &View);
+void PushView(lua_State *L, const TChatView &View);
 void PushView(lua_State *L, const TTradeItem &View);
 void PushView(lua_State *L, const TTradeView &View);
 void PushView(lua_State *L, const TWareView &View);
 void PushView(lua_State *L, const TNpcTradeView &View);
 void PushView(lua_State *L, const TMessageView &View);
+void PushView(lua_State *L, const TTarget &View);
+void PushView(lua_State *L, const TModButtonView &View);
 void PushView(lua_State *L, const TPartView &View);
 void PushView(lua_State *L, const TPartPlace &View);
 

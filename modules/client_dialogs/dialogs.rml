@@ -1,0 +1,10 @@
+<rml>
+<head>
+	<title>Dialogs</title>
+	<link type="text/rcss" href="dialogs.rcss"/>
+</head>
+<body>
+	<!-- What is in each of these dialogs; main.luau fills it. -->
+	<div class="client-dialog"/>
+</body>
+</rml>

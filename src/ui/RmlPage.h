@@ -84,6 +84,7 @@ struct TSheet {
 };
 
 class TPartElement;
+class TChatInstancer;
 
 class TRmlPage : public IPage {
 public:
@@ -101,6 +102,8 @@ public:
 	bool LeftButtonUp(int x, int y, TModifiers Held = {}) override;
 	bool RightButtonUp(int x, int y, TModifiers Held = {}) override;
 	void BothButtonsUp(int x, int y) override;
+	void DropItem(int x, int y, int Id, int Amount) override;
+	bool Click(int x, int y) override;
 	bool MouseWheel(int x, int y, int Direction) override;
 	void MouseLeave() override;
 	std::string TooltipAt(int x, int y) override;
@@ -109,6 +112,7 @@ public:
 	void KeyPress(TPageKey Key, bool Shift, bool Control) override;
 	void Text(std::string_view Utf8) override;
 	void LeaveText() override;
+	void EnterText() override;
 
 	std::vector<TPageAction> TakeActions() override { return std::exchange(Actions, {}); }
 	std::vector<std::string> TakeMessages() override;
@@ -119,6 +123,7 @@ public:
 	virtual void Loaded(Rml::ElementDocument *) {}
 	// A <part> or <map> is drawn; one in a mod's page is nothing.
 	virtual void DrawPart(TPartElement &) {}
+	virtual ISecrets *GetSecrets() { return nullptr; } // for a <secret/>: only the modules' screen has them
 	void Hear(std::string_view Message, bool IsAssertion);
 	void SetCursor(const std::string &Its) { CursorName = Its; }
 	void Join(Rml::String &Joined, const Rml::String &From, const Rml::String &Path);
@@ -168,13 +173,20 @@ protected:
 	[[nodiscard]] static Rml::SharedPtr<Rml::StyleSheetContainer> BaseOf(TPageKind Kind);
 	bool ReadData();
 	// Null: there is none. RmlUi may put its elements in order for it.
-	[[nodiscard]] Rml::Element *ElementAt(int x, int y);
+	[[nodiscard]] Rml::Element *ElementAt(int x, int y, bool IsAlsoBehind = false); // else null where it isn't in Front
+	// Whether it is Front or in it; all are, where there is none.
+	[[nodiscard]] bool IsInFront(const Rml::Element *Its) const;
+	[[nodiscard]] bool IsBeside(int x, int y) { return Front && !IsHeld && ElementAt(x, y) == nullptr; } // there the mouse does nothing
+	// Inside of Do. The mouse goes, and with it a button that is held.
+	void EndMouse();
 	// Its, or where it is one with "grip" or inside of one, what is below that: a grip takes only the left button.
 	[[nodiscard]] Rml::Element *BelowGrip(Rml::Element *Its, int x, int y) const;
 	// A page's update has ended, in time.
 	virtual void Settled() {}
 	virtual void Answer(const TPageFile &File, const std::string &Action, Rml::Event &Event, const Rml::VariantList &Arguments);
 	// Whether the event answers a click or a key, and whether it isn't the first that does.
+	// From here on: the event that follows is the answer to a press.
+	void BeginPress() { Press = TPress::Fresh; }
 	void MarkPress(TPageAction &Its, const Rml::Event &Event);
 	[[nodiscard]] Rml::Element *TextField() const;
 	[[nodiscard]] TPageFile *FileOf(std::string_view Path) const;
@@ -189,7 +201,8 @@ protected:
 	std::vector<TSheet> Sheets; // a later one wins
 	Rml::Context *Context = nullptr;
 	Rml::ElementDocument *Document = nullptr;
-	const TDeadline *Deadline = nullptr; // of the call that is running
+	const TDeadline *Deadline = nullptr;  // of the call that is running
+	Rml::ObserverPtr<Rml::Element> Front; // of a screen: only what is in it has the mouse and the keys
 
 	std::string Problem;
 	int Late = 0;
@@ -217,9 +230,7 @@ protected:
 private:
 	void Break(const std::exception &Error) noexcept;
 	void Again();
-	// Both inside of Do. The mouse goes, and with it a button that is held.
-	void EndMouse();
-	// A click that RmlUi doesn't know, to what is there now; sent as those that it knows are.
+	// Inside of Do. A click that RmlUi doesn't know, to what is there now; sent as those that it knows are.
 	void SendClick(const char *Kind, int x, int y, int Button, TModifiers Held);
 
 	bool WasDrawnLate = false;
@@ -237,6 +248,7 @@ private:
 [[nodiscard]] TRmlPage *RunningPage(); // whose call into RmlUi is running; may be null
 [[nodiscard]] int NextFileNumber();
 [[nodiscard]] TDrawing &PageDrawing();
+[[nodiscard]] TChatInstancer &PageChats();
 void RefreshPictures(); // where the client read its files again
 
 // Makes <part> and <map>. It lives until the library has ended.

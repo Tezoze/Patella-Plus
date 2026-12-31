@@ -98,7 +98,9 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	// Patella-Plus, not in the original: a module's menu (ModFrames.h), at the mouse. Its number is that of MESSAGE_STARTPATCHER,
 	// which nothing sends here.
 	MESSAGE_MOD_MENU = 0x48,
-	MESSAGE_LAST = MESSAGE_MOD_MENU, // the highest that AddMessage takes: a new one moves it
+	MESSAGE_MOD_SETTINGS_DIALOG = 0x49,  // Patella-Plus, not in the original: the settings of the mod that was chosen on the Mods page
+	MESSAGE_SKINS_DIALOG = 0x4A,         // Patella-Plus, not in the original: the skins
+	MESSAGE_LAST = MESSAGE_SKINS_DIALOG, // the highest that AddMessage takes: a new one moves it
 };
 
 enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
@@ -109,7 +111,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_SCROLL_DOWN = 4,
 	EVENT_SCROLL_LEFT = 5,
 	EVENT_SCROLL_RIGHT = 6,
-	// The clipboard, of TEditLine and TTextWindow.
+	// The clipboard, of TEditLine.
 	EVENT_COPY = 16,
 	EVENT_CUT = 17,
 	EVENT_PASTE = 18,
@@ -120,27 +122,11 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_ABORT = 29,            // the Abort of a waiting dialog; TMainWindow disconnects
 	EVENT_TIMER = 31,            // the tick of a dialog's timer
 	EVENT_HELP = 701,            // a Help button: the main window's opens the help dialog, a dialog's the page of its subject
-	EVENT_OPTIONS_HOTKEYS = 403, // TOptionsDialog's button and TConsoleWindow's Ctrl+K
+	EVENT_OPTIONS_HOTKEYS = 403, // TOptionsDialog's button and the console's Ctrl+K
 
-	// TTabBar.
-	EVENT_TABS_MOVE_RIGHT = 5,
-	EVENT_TABS_MOVE_LEFT = 6,
-	EVENT_TABS_MOVE_ALL_RIGHT = 25,
-	EVENT_TABS_MOVE_ALL_LEFT = 26,
-	// TConsoleWindow.
-	EVENT_SHOW_CHANNEL = 201,
-	EVENT_CLOSE_CHANNEL = 202,
-	EVENT_SERVER_MESSAGES = 203, // the button's state decides
+	// The console's windows, of its keys and buttons.
 	EVENT_IGNORE_LIST = 204,
 	EVENT_REQUEST_CHANNELS = 205,
-	EVENT_VOLUME_SAY = 206,
-	EVENT_VOLUME_WHISPER = 207,
-	EVENT_VOLUME_YELL = 208,
-	EVENT_TOGGLE_SERVER_MESSAGES = 210,
-	EVENT_DEFAULT_CHANNEL = 211,
-	EVENT_NEXT_CHANNEL = 212,
-	EVENT_PREVIOUS_CHANNEL = 213,
-	EVENT_WASD_WALKING = 214, // Patella-Plus, not in the original: the check box left of the tabs
 
 	// TSubWindow.
 	EVENT_WINDOW_CLOSE = 10,
@@ -177,12 +163,6 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_DEVICE_GPU = 801,
 	EVENT_DEVICE_CPU = 802,
 	EVENT_REPORT_OFFENCE = 803, // Patella-Plus: 8.60's Ctrl+J (Tibia.exe 8.60 FUN_004d4ea0, event 0x323)
-	// TStartWindow.
-	EVENT_ENTER_GAME = 501,
-	EVENT_INFO = 502,
-	EVENT_START_OPTIONS = 503,
-	EVENT_ACCOUNT_URL = 508,
-
 	// TOptionsDialog and TGraphicsOptionsDialog.
 	EVENT_OPTIONS_NETWORK = 400,
 	EVENT_OPTIONS_GRAPHICS = 401,
@@ -272,6 +252,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_MENU_SELL_SORT_BY_PRICE = 10606,
 	EVENT_MENU_SELL_SORT_BY_AMOUNT = 10607,
 	EVENT_MENU_SELL_EQUIPPED = 10608, // or "Ignore equipped"
+	EVENT_MENU_MOD = 20000,           // a mod's entry: and its number (IMods::MenuEntries)
 };
 
 // The connection states, in the order a login goes through them. ConnectToLoginServer (Network.cpp) sets 1 or 2 and

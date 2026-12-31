@@ -2,6 +2,8 @@
 
 #include "ModFrames.h"
 
+#include "DialogModels.h"
+
 #include "ContextMenus.h"
 #include "DialogElements.h"
 #include "Help.h"
@@ -84,7 +86,6 @@ void SetTextPage(TPageBody *Page)
 {
 	if (Page == TextPage) return;
 	if (TPageBody *Before = std::exchange(TextPage, Page)) Before->LeaveText();
-	GUI().MainWindow->SetConsoleActive(Page == nullptr && GUI().ModalWindow == nullptr);
 }
 
 } // namespace
@@ -123,6 +124,13 @@ TPageBody::~TPageBody()
 	if (TextPage == this) TextPage = nullptr;
 }
 
+void TPageBody::EnterText()
+{
+	if (!Problem.empty()) return;
+	Page.EnterText();
+	if (Page.HasTextFocus()) SetTextPage(this);
+}
+
 void TPageBody::Leave()
 {
 	StopMouse();
@@ -150,6 +158,13 @@ bool TPageBody::KeyPress(int Key, bool IsRepeat)
 		default: return false;
 		}
 	}
+	switch (Key) { // the edit line's others
+	case KEY_CONTROL | KEY_INSERT: Page.KeyPress(TPageKey::C, false, true); return true;
+	case KEY_SHIFT | KEY_INSERT: Page.KeyPress(TPageKey::V, false, true); return true;
+	case KEY_SHIFT | KEY_DELETE: Page.KeyPress(TPageKey::X, false, true); return true;
+	case KEY_CONTROL | KEY_DELETE: Page.KeyPress(TPageKey::Delete, false, false); return true;
+	default: break;
+	}
 	if ((Key & (KEY_CONTROL | KEY_ALT)) != 0) return false;
 	const auto Press = [&](TPageKey Its) { Page.KeyPress(Its, (Key & KEY_SHIFT) != 0, false); };
 	switch (Code) {
@@ -173,6 +188,24 @@ bool TPageBody::KeyPress(int Key, bool IsRepeat)
 	default: break; // of no use in a field, and not the client's
 	}
 	return true;
+}
+
+void TPageBody::PressFront(int x, int y, int Flags)
+{
+	(void)Page.LeftButtonDown(x, y, ModifiersOf(Flags));
+	Held = true;
+}
+
+// An answer is given once, however long its key is held.
+void TPageBody::FrontKey(int Key, bool IsRepeat)
+{
+	const int Code = Key & KEY_CODE_MASK;
+	if (Code == KEY_ESCAPE) {
+		if (!IsRepeat) Page.KeyPress(ui::TPageKey::Escape, false, false);
+		return;
+	}
+	if (IsRepeat && Code >= ' ' && Code < KEY_F1 && !Page.HasTextFocus()) return;
+	(void)KeyPress(Key, IsRepeat);
 }
 
 void TPageBody::Draw(int x, int y, int Width, int Height)
@@ -211,7 +244,15 @@ bool TPageBody::LeftButtonDown(int x, int y, int Flags)
 // Only a click that began here: the button may also let go of an item or end a crosshair.
 bool TPageBody::LeftButtonUp(int x, int y, int Flags)
 {
-	if (!Held) return Page.MouseMove(x, y);
+	if (!Held) {
+		const bool Takes = Page.MouseMove(x, y);
+		if (Interaction().GetActionState() != ACTIONSTATE_DRAGGING) return Takes;
+		// It stays where it is: only the mod hears of it.
+		int Unused = 0;
+		const TObject Its = *Interaction().GetDragObject(&Unused, &Unused, &Unused, &Unused);
+		if (Its.Type != 0 && Its.Type != CREATURE) Page.DropItem(x, y, Its.Type, ObjectTypes().GetObjectFlag(Its.Type, CUMULATIVE) ? (std::max)(Its.Data, 1) : 1);
+		return Takes;
+	}
 	if (const int State = Interaction().GetActionState(); State == ACTIONSTATE_LEFT_RELEASED || State == ACTIONSTATE_RIGHT_RELEASED) { // the other one was held, too
 		StopMouse();
 		return true;
@@ -410,6 +451,7 @@ protected:
 
 private:
 	TPageBody *Page;
+	bool HasEntered = false; // its field, at the first picture
 };
 
 std::optional<TModDialogInfo> Asked; // for the next MESSAGE_MOD_DIALOG
@@ -442,7 +484,9 @@ void TModDialogBody::Leave()
 
 void TModDialogBody::Draw([[maybe_unused]] int Surface, int x, int y)
 {
-	if (Page != nullptr) Page->Draw(x, y, Width, Height);
+	if (Page == nullptr) return;
+	Page->Draw(x, y, Width, Height);
+	if (!std::exchange(HasEntered, true) && Its.IsModules) Page->EnterText();
 }
 
 bool TModDialogBody::MouseMove(int x, int y)
@@ -529,6 +573,8 @@ bool IsModDialog(const TWindow *Window)
 	return OpenDialog != nullptr && OpenDialog->Frame == Window;
 }
 
+bool IsModuleDialog(const TWindow *Window) { return IsModDialog(Window) && OpenDialog->Its.IsModules; }
+
 // The dialog goes at once: the mod may go on with something that needs the mouse.
 void CloseModDialog(int Window)
 {
@@ -540,7 +586,6 @@ void CloseModDialog(int Window)
 	DeleteComponent(Its.ModalWindow);
 	Its.ModalWindow = nullptr;
 	Interaction().SetActionState(ACTIONSTATE_NONE);
-	Its.MainWindow->SetConsoleActive(true);
 }
 
 // --- Menus ------------------------------------------------------------------------
@@ -549,7 +594,7 @@ namespace {
 
 class TModMenu final : public TContextMenu {
 public:
-	TModMenu(int ItsMenu, const std::vector<std::string> &Entries, int x, int y, int ParentWidth, int ParentHeight);
+	TModMenu(int ItsMenu, const std::vector<std::string> &Entries);
 	~TModMenu() override;
 	void HandleEvent(int Event) override { Choice = Event; } // the menu closes next
 
@@ -567,7 +612,7 @@ std::optional<TAskedMenu> AskedMenu; // for the next MESSAGE_MOD_MENU
 TModMenu *OpenMenu = nullptr;
 std::optional<TModMenuEnd> MenuEnd; // that nobody has taken yet; the next menu ends later
 
-TModMenu::TModMenu(int ItsMenu, const std::vector<std::string> &Entries, int x, int y, int ParentWidth, int ParentHeight) : Menu(ItsMenu)
+TModMenu::TModMenu(int ItsMenu, const std::vector<std::string> &Entries) : Menu(ItsMenu)
 {
 	for (int Index = 0; const std::string &Text : Entries) {
 		if (!Text.empty())
@@ -576,7 +621,6 @@ TModMenu::TModMenu(int ItsMenu, const std::vector<std::string> &Entries, int x, 
 			Separator = true;
 		++Index;
 	}
-	Show(x, y, ParentWidth, ParentHeight);
 	OpenMenu = this;
 }
 
@@ -596,12 +640,12 @@ void AskForModMenu(int Menu, std::vector<std::string> Entries)
 	AskedMenu.emplace(Menu, std::move(Entries));
 }
 
-TWindow *CreateModMenu(int Menu, int x, int y, int ParentWidth, int ParentHeight)
+TWindow *CreateModMenu(int Menu)
 {
 	if (!AskedMenu || AskedMenu->Menu != Menu) return nullptr;
 	const TAskedMenu Its = std::move(*AskedMenu);
 	AskedMenu.reset();
-	return new TModMenu(Its.Menu, Its.Entries, x, y, ParentWidth, ParentHeight);
+	return new TModMenu(Its.Menu, Its.Entries);
 }
 
 bool HasModMenu() { return AskedMenu || OpenMenu != nullptr; }
@@ -623,11 +667,10 @@ void CloseModMenu(int Menu)
 	if (MenuEnd && MenuEnd->Menu == Menu) MenuEnd.reset();
 	if (OpenMenu == nullptr || OpenMenu->Menu != Menu) return;
 	TGUI &Its = GUI();
-	if (Its.ModalWindow != std::exchange(OpenMenu, nullptr)) return;
+	if (!IsMenuIn(Its.ModalWindow, std::exchange(OpenMenu, nullptr))) return;
 	DeleteComponent(Its.ModalWindow);
 	Its.ModalWindow = nullptr;
 	Interaction().SetActionState(ACTIONSTATE_NONE);
-	Its.MainWindow->SetConsoleActive(true);
 }
 
 } // namespace patella

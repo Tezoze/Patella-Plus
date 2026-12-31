@@ -74,6 +74,7 @@ include("${PROJECT_SOURCE_DIR}/cmake/RmlUi.cmake")
 set(patella_vulkan_window_sources "${PROJECT_SOURCE_DIR}/src/vulkan/WindowSystemSdl.cpp")
 set(patella_vulkan_client_sources "${PROJECT_SOURCE_DIR}/src/vulkan/SurfaceVulkan.cpp" ${patella_vulkan_window_sources}
 	"${PROJECT_SOURCE_DIR}/src/vulkan/DeviceSettings.cpp" "${PROJECT_SOURCE_DIR}/src/settings/Settings.cpp"
+	"${PROJECT_SOURCE_DIR}/src/settings/PasswordKeeper.cpp"
 	"${PROJECT_SOURCE_DIR}/src/settings/PreferenceKeys.cpp" "${PROJECT_SOURCE_DIR}/src/log/LogSettings.cpp"
 	"${PROJECT_SOURCE_DIR}/src/platform/Win32Platform.cpp"
 	# The SDL3 window's clipboard and desktop (message boxes, display modes).
@@ -83,6 +84,7 @@ set(patella_vulkan_client_sources "${PROJECT_SOURCE_DIR}/src/vulkan/SurfaceVulka
 	"${PROJECT_SOURCE_DIR}/src/platform/PortableSocket.cpp" "${PROJECT_SOURCE_DIR}/src/platform/NetworkWin32.cpp"
 	# Where the data files and Patella.ini are (settings::ChooseLocations' inputs from the process).
 	"${PROJECT_SOURCE_DIR}/src/platform/DataLocationWin32.cpp"
+	"${PROJECT_SOURCE_DIR}/src/platform/PasswordStoreWin32.cpp"
 	# 8.60's system information in its login packet (SendLogin).
 	"${PROJECT_SOURCE_DIR}/src/platform/SystemInformation.cpp" "${PROJECT_SOURCE_DIR}/src/platform/SystemInformationWin32.cpp"
 	# The process's entry, WinMain.

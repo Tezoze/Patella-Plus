@@ -117,6 +117,42 @@ void TFonts::AddText(TQuads &Quads, TPageFont Font, float x, float y, std::strin
 	AddLetters(&Quads, Its, x, y, Text, 0, Color);
 }
 
+void TFonts::AddBytes(TQuads &Quads, TPageFont Font, float x, float y, std::string_view Bytes, Rml::ColourbPremultiplied Color) const
+{
+	const TLetters &Letters = Faces[static_cast<std::size_t>(Font)].Letters;
+	if (Letters.PerLine <= 0) return;
+	const auto High = static_cast<float>(Letters.Height);
+	for (const char Byte : Bytes) {
+		const int Letter = LetterOf(static_cast<unsigned char>(Byte));
+		const auto Wide = static_cast<float>(Letters.Widths[Letter < 0 ? BlankLike : static_cast<std::size_t>(Letter)]);
+		if (Letter >= 0) Quads.Add(x, y, Wide, High, static_cast<float>(Letter % Letters.PerLine * Letters.CellWidth), static_cast<float>(Letter / Letters.PerLine * Letters.CellHeight), Wide, High, Color);
+		x += Wide + static_cast<float>(Letters.Spacing);
+	}
+}
+
+int TFonts::Width(TPageFont Font, std::string_view Bytes) const
+{
+	const TLetters &Letters = Faces[static_cast<std::size_t>(Font)].Letters;
+	int Result = Bytes.empty() ? 0 : -Letters.Spacing;
+	for (const char Byte : Bytes) {
+		const int Letter = LetterOf(static_cast<unsigned char>(Byte));
+		Result += Letters.Widths[Letter < 0 ? BlankLike : static_cast<std::size_t>(Letter)] + Letters.Spacing;
+	}
+	return Result;
+}
+
+int TFonts::Fitting(TPageFont Font, std::string_view Bytes, int Width) const
+{
+	const TLetters &Letters = Faces[static_cast<std::size_t>(Font)].Letters;
+	int End = -Letters.Spacing;
+	for (std::size_t Index = 0; Index < Bytes.size(); ++Index) {
+		const int Letter = LetterOf(static_cast<unsigned char>(Bytes[Index]));
+		End += Letters.Widths[Letter < 0 ? BlankLike : static_cast<std::size_t>(Letter)] + Letters.Spacing;
+		if (End > Width) return static_cast<int>(Index);
+	}
+	return static_cast<int>(Bytes.size());
+}
+
 // ---- What RmlUi asks. Nothing may be thrown into it. ----
 
 TFonts::TFace &TFonts::Face(Rml::FontFaceHandle Handle)
@@ -139,7 +175,8 @@ const Rml::FontMetrics &TFonts::GetFontMetrics(Rml::FontFaceHandle Handle)
 int TFonts::GetStringWidth(Rml::FontFaceHandle Handle, Rml::StringView Text, const Rml::TextShapingContext &Shaping, Rml::Character Before)
 {
 	const TFace &Its = Face(Handle);
-	const std::string_view Letters(Text.begin(), Text.size());
+	std::string_view Letters(Text.begin(), Text.size());
+	if (Letters.size() > 1 && Letters.ends_with('\n')) Letters.remove_suffix(1); // the end of a line is no letter, or its box would be wider; an empty line without a width would have no height
 	const float Extra = std::round(Shaping.letter_spacing);
 	// RmlUi adds the widths of the words of a line: the space before the first letter belongs to it, but not at the beginning.
 	const float From = Before != Rml::Character::Null && !Letters.empty() ? static_cast<float>(Its.Letters.Spacing) + Extra : 0;

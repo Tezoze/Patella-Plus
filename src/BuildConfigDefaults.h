@@ -118,6 +118,11 @@ inline constexpr std::optional<bool> OptionHeldKeyWalking = optional; // (true)
 // Patella-Plus: the player can pull the client's own windows (bags, Battle, Skills, ...) out of their column, so that they float
 // over the map; off, they stay in it as in the original. Mods' windows can float in either case.
 inline constexpr std::optional<bool> OptionFloatingWindows = optional; // (true)
+// Patella-Plus: a row of slots for items and texts between the map and the console, and one more column for windows at the left, and
+// at the right beside the first one.
+inline constexpr std::optional<bool> OptionActionBar = optional;      // (false)
+inline constexpr std::optional<bool> OptionLeftSidePanel = optional;  // (false)
+inline constexpr std::optional<bool> OptionRightSidePanel = optional; // (false)
 // Advanced Graphics.
 inline constexpr std::optional<bool> OptionLightEffects = optional;        // (true) off: the original's dithered darkness
 inline constexpr std::optional<int> OptionNoStretching = optional;         // (chosen at the first start) 1 don't stretch the map, 0 stretch it
@@ -131,8 +136,11 @@ inline constexpr std::optional<bool> OptionTimeStamps = optional;      // (false
 inline constexpr std::optional<bool> OptionPrivateMessages = optional; // (true)
 // Network Options.
 inline constexpr std::optional<bool> OptionTestServerLogin = optional; // (false)
-// The login dialog's "Remember login" (Patella-Plus). Forced false also forgets a saved account and password.
+// The login window's "Remember account" (Patella-Plus). Forced false also forgets a saved account and password.
 inline constexpr std::optional<bool> OptionRememberLogin = optional; // (false)
+// The login window's "Remember password" (Patella-Plus), only with the account; the system's password store has it. Forced false
+// also forgets the saved passwords.
+inline constexpr std::optional<bool> OptionRememberPassword = optional; // (false)
 // The console's WASD check box (Patella-Plus). Forced true: Enter still opens the line for one message. Forced false:
 // Enter never switches to walking.
 inline constexpr std::optional<bool> OptionWasdWalking = optional; // (false)
@@ -172,10 +180,14 @@ inline constexpr std::optional<int> OptionClientVersion = optional; // (772)
 // leave every mod off, and there is no key for it in Patella.ini.
 inline constexpr std::optional<bool> OptionMods = optional;
 // The client's own modules, which make its windows (Patella-Plus), in the folder modules beside Patella.ini, where the
-// player may change them and add more. Forced false, the client runs the copies in its executable and never touches the
+// player may change them and add more; they are always on. Forced false, the client runs the copies in its executable and never touches the
 // folder; so does --own-modules on the command line, for once. true is the same as optional: there is no key for it in
 // Patella.ini.
 inline constexpr std::optional<bool> OptionModules = optional;
+// Skins (Patella-Plus): other looks of the client, in the folder skins beside Patella.ini, of which the player chooses one on
+// the options' page "Skins"; --own-modules on the command line starts without it, for once. Forced false, the client has no
+// skins and no such page. true is the same as optional: the player can always keep the client's own look.
+inline constexpr std::optional<bool> OptionSkins = optional;
 // The Mods page's "Developer mode" (Patella-Plus), for people who write mods: a mod starts again by itself when one of its
 // files changes.
 inline constexpr std::optional<bool> OptionModDeveloper = optional; // (false)

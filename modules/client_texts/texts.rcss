@@ -1,0 +1,4 @@
+/* The styles of all modules are of one screen: each rule here begins with .client-text. */
+.client-text-item { position: absolute; left: 0; top: 0; width: 32px; height: 32px; }
+.client-text-list { position: absolute; left: 0; top: 0; width: 32px; height: 32px; decorator: skin(edit-list); }
+.client-text-forever, .corelib-list > .rows > .bar.client-text-forever { color: #c00000; }

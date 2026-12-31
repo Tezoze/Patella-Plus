@@ -74,6 +74,7 @@ set(patella_linux_client_sources
 	"${PROJECT_SOURCE_DIR}/src/vulkan/DeviceSettings.cpp"
 	"${PROJECT_SOURCE_DIR}/src/settings/Settings.cpp"
 	"${PROJECT_SOURCE_DIR}/src/settings/PreferenceKeys.cpp"
+	"${PROJECT_SOURCE_DIR}/src/settings/PasswordKeeper.cpp"
 	"${PROJECT_SOURCE_DIR}/src/log/LogSettings.cpp"
 	"${PROJECT_SOURCE_DIR}/src/platform/LinuxPlatform.cpp"
 	"${PROJECT_SOURCE_DIR}/src/platform/SdlPlatform.cpp"
@@ -82,6 +83,7 @@ set(patella_linux_client_sources
 	"${PROJECT_SOURCE_DIR}/src/platform/NetworkLinux.cpp"
 	"${PROJECT_SOURCE_DIR}/src/platform/DataLocationLinux.cpp"
 	"${PROJECT_SOURCE_DIR}/src/platform/EntryLinux.cpp"
+	"${PROJECT_SOURCE_DIR}/src/platform/PasswordStoreLinux.cpp"
 	"${PROJECT_SOURCE_DIR}/src/platform/WindowIconLinux.cpp"
 	# 8.60's system information in its login packet (SendLogin).
 	"${PROJECT_SOURCE_DIR}/src/platform/SystemInformation.cpp"

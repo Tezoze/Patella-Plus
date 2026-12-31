@@ -55,6 +55,9 @@ void RegisterUi(lua_State *L);
 void PushValue(lua_State *L, const ui::TValue &Value);
 int PushArguments(lua_State *L, const ui::TPageAction &Action); // the number of them
 
+// The value at Index in Out, or what is wrong with it: "holds a function".
+[[nodiscard]] std::string ValueAt(lua_State *L, int Index, ui::TValue &Out);
+
 // What is wrong with the argument at Index, or an empty text. Words: the options that there are.
 [[nodiscard]] std::string DataProblem(lua_State *L, int Index, std::string_view Name);
 [[nodiscard]] std::shared_ptr<ui::TPageData> SharedData(lua_State *L, int Index); // null: there is no data
@@ -64,6 +67,6 @@ int PushArguments(lua_State *L, const ui::TPageAction &Action); // the number of
 // Pushes the data made of the table at Index. Not empty: why not, and nothing is pushed.
 [[nodiscard]] std::string PushData(lua_State *L, TModContext &Context, int Index);
 // Opens the window that the checked arguments 1 to 4 ask for: file, data, actions, options. Pushes its object, or says why not.
-[[nodiscard]] TWindowRefusal PushWindow(lua_State *L, TModContext &Context, TWindowRequest::TKind Kind);
+[[nodiscard]] TWindowRefusal PushWindow(lua_State *L, TModContext &Context, TWindowRequest::TKind Kind, std::string Replaces = {});
 
 } // namespace patella::mods

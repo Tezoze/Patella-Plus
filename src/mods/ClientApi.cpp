@@ -273,7 +273,7 @@ std::string TSetParts::Claim(TModContext &Caller, std::string_view Name, int Han
 {
 	if (IsBag(Name)) return std::format("claim \"{}\", for all of them", Bags);
 	if (const TClaim *First = FindClaim(Name); First != nullptr) return std::format("\"{}\" has claimed \"{}\" already", First->Owner->ModName, Name);
-	if (Name == "map" || Name == "console" || IsOfMod(Name)) return std::format("\"{}\" is still the client's", Name);
+	if (Name == "map" || IsOfMod(Name)) return std::format("\"{}\" is still the client's", Name);
 	if (Name != Bags && !IsPart(Name)) return NoPart(Name);
 	TClaim Its{std::string(Name), &Caller, Handler};
 	Claims.reserve(Claims.size() + 1);
@@ -283,9 +283,8 @@ std::string TSetParts::Claim(TModContext &Caller, std::string_view Name, int Han
 	}
 	// First what can fail: with half a claim the module would have neither the window nor another try.
 	Book->Take(*Client, true); // what the client has done with it until now
-	std::vector<std::string> Names;
-	for (const TClaim &Other : Claims) Names.push_back(Other.Name);
-	Names.push_back(Its.Name);
+	std::vector<std::string> Names = ClaimNames();
+	if (!IsReplaced(Its.Name)) Names.push_back(Its.Name);
 	std::deque<TPartsBook::TNews> News = NewsWith(Its);
 	Claims.push_back(std::move(Its));
 	TellClaims(Names);
@@ -393,6 +392,7 @@ std::string TSetParts::SetOpen(std::string_view Name, bool Opens)
 	if (Its == nullptr) return IsPart(Name) ? std::format("\"{}\" is not claimed", Name) : NoPart(Name);
 	if (IsAlwaysOpen(Name)) return Opens ? std::string() : CantBeClosed(Name);
 	if (IsServers(Name)) return std::format("only the server opens \"{}\", and client.close ends it", Name);
+	if (IsReplaced(Name)) return Opens ? std::format("a mod makes \"{}\"", Name) : std::string(); // the module's own is closed for that
 	if (Client == nullptr) {
 		Its->IsOpen = Opens;
 		return {};
@@ -400,6 +400,24 @@ std::string TSetParts::SetOpen(std::string_view Name, bool Opens)
 	if (Opens && Book->WindowNumber() == 0) return "the client has no window of the game";
 	Tell(Name, Opens);
 	return {};
+}
+
+bool TSetParts::SetReplaced(std::string_view Name, bool Is)
+{
+	if (IsReplaced(Name) == Is) return false;
+	if (Is)
+		Replaced.emplace_back(Name);
+	else
+		std::erase(Replaced, Name);
+	if (Client != nullptr && FindClaim(Name) == nullptr) TellClaims(ClaimNames());
+	return true;
+}
+
+void TSetParts::CloseReplaced(std::string_view Name)
+{
+	if (Client == nullptr) return;
+	Book->Take(*Client, true);
+	if (Book->Find(Name) != nullptr) Tell(Name, false);
 }
 
 std::string TSetParts::Toggle(std::string_view Name)
@@ -464,9 +482,7 @@ void TSetParts::TakeOver(IClientParts &InClient, TPartsBook &InBook)
 {
 	Client = &InClient;
 	Book = &InBook;
-	std::vector<std::string> Names;
-	for (const TClaim &Its : Claims) Names.push_back(Its.Name);
-	TellClaims(Names);
+	TellClaims(ClaimNames());
 	for (TClaim &Its : Claims) {
 		std::deque<TPartsBook::TNews> News = NewsWith(Its);
 		Take(Its, News);
@@ -495,6 +511,14 @@ std::optional<TPartPlace> TSetParts::PlaceOf(IClientParts &InClient, std::string
 		Merge(*Its, Newer->second);
 	}
 	return Its == TPartPlace() ? std::nullopt : Its;
+}
+
+std::vector<std::string> TSetParts::ClaimNames() const
+{
+	std::vector<std::string> Names = Replaced;
+	for (const TClaim &Its : Claims)
+		if (!IsReplaced(Its.Name)) Names.push_back(Its.Name);
+	return Names;
 }
 
 void TSetParts::TellClaims(const std::vector<std::string> &Names)

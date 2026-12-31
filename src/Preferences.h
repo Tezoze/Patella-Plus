@@ -165,15 +165,29 @@ public:
 	[[nodiscard]] bool GetHeldKeyWalking() const;
 	void SetFloatingWindows(bool Value);
 	[[nodiscard]] bool GetFloatingWindows() const;
+	void SetActionBar(bool Value);
+	[[nodiscard]] bool GetActionBar() const;
+	void SetLeftSidePanel(bool Value);
+	[[nodiscard]] bool GetLeftSidePanel() const;
+	void SetRightSidePanel(bool Value);
+	[[nodiscard]] bool GetRightSidePanel() const;
 	void SetWasdWalking(bool Value);
 	[[nodiscard]] bool GetWasdWalking() const;
-	void SetLogin(bool Remember, int Account, const char *Password);
+	void SetLogin(bool Remember, int Account);
 	[[nodiscard]] bool GetRememberLogin() const;
 	[[nodiscard]] int GetLoginAccount() const;
-	void SetLoginName(bool Remember, const char *AccountName, const char *Password);
+	void SetLoginName(bool Remember, const char *AccountName);
 	[[nodiscard]] const char *GetLoginAccountName() const;
-	[[nodiscard]] const char *GetLoginPassword() const;
-	[[nodiscard]] const char *GetLoginNamePassword() const;
+	// The passwords themselves are the password store's (LoginPasswords.h).
+	void SetRememberPassword(bool Value);
+	[[nodiscard]] bool GetRememberPassword() const;
+	// The password that an earlier client left in Patella.ini, of the account's name or number; empty: none. It stays there until
+	// it is dropped and the options are saved.
+	[[nodiscard]] const std::string &GetOldPassword(bool IsOfName) const { return IsOfName ? LoginNamePassword : LoginPassword; }
+	void DropOldPassword(bool IsOfName);
+	// The saved ones are to be forgotten: the player or this build wants none, and the store hasn't done it yet.
+	void SetForgetPasswords(bool Value) { ForgetPasswords = Value; }
+	[[nodiscard]] bool GetForgetPasswords() const { return ForgetPasswords; }
 	void SetAntialiasing(bool Value);
 	[[nodiscard]] bool GetAntialiasing() const;
 	[[nodiscard]] int GetWalkFrameTime() const;
@@ -222,11 +236,12 @@ public:
 	void SetModDeveloper(bool Value);
 	[[nodiscard]] const std::vector<std::string> &GetMods() const;
 	[[nodiscard]] bool SetMods(std::vector<std::string> Value);
-	// Patella-Plus: the client's modules: whether those of the folder modules run, or the client's own copies; and the ids of
-	// those that the player switched off. SetModulesOff as SetMods.
+	// Patella-Plus: the client's modules: whether those of the folder modules run, or the client's own copies.
 	[[nodiscard]] bool GetModulesInFolder() const;
-	[[nodiscard]] const std::vector<std::string> &GetModulesOff() const;
-	[[nodiscard]] bool SetModulesOff(std::vector<std::string> Value);
+	// Patella-Plus: the skin that the player has chosen, by its id; empty: none.
+	[[nodiscard]] bool GetSkinsAllowed() const;
+	[[nodiscard]] std::string GetSkin() const;
+	void SetSkin(std::string Value);
 	void SetDefaults(TTalkLists &Lists);
 	void SetContentWindowSize(int ID, int Size);
 	int GetContentWindowSize(int ID);
@@ -281,8 +296,9 @@ private:
 	bool IgnoreCapacity{};
 	bool SellEquipped{};
 	// Patella-Plus: the mods that are on, and the modules that are off.
-	std::vector<std::string> Mods, ModulesOff;
+	std::vector<std::string> Mods;
 	bool ModDeveloper{};
+	std::string Skin;
 	bool LevelBar{};
 	bool ShowNewHints{};
 	// NumberOfKnownHints and NumberOfBuddyEntries: KnownHints.size() and Buddies.size().
@@ -294,15 +310,20 @@ private:
 	bool DragFullStacks{};      // Patella-Plus, not in the original
 	bool HeldKeyWalking{true};  // Patella-Plus, not in the original
 	bool FloatingWindows{true}; // Patella-Plus, not in the original
+	bool ActionBar{};           // Patella-Plus, not in the original
+	bool LeftSidePanel{};       // Patella-Plus, not in the original
+	bool RightSidePanel{};      // Patella-Plus, not in the original
 	bool WasdWalking{};         // Patella-Plus, not in the original: W, A, S and D walk, the console's line is off
 	bool Antialiasing{};        // Patella-Plus, not in the original: stretched pictures are smoothed
 	int WalkFrameTime{};        // Patella-Plus, not in the original: the shortest time a walking frame is shown (ms, 0: original)
 	int ClientVersion{};        // Patella-Plus, not in the original: 772 or 800 (ClientVersion.h)
-	// Patella-Plus, not in the original: the login dialog's saved account number and password (0 and empty without).
+	// Patella-Plus, not in the original: the login window's saved account (0 and empty without).
 	bool RememberLogin{};
 	int LoginAccount{};
-	std::string LoginAccountName;  // 8.60's account name, kept apart from LoginAccount (7.72's and 8.00's number)
-	std::string LoginNamePassword; // 8.60's password, kept apart from LoginPassword
+	std::string LoginAccountName; // 8.60's account name, kept apart from LoginAccount (7.72's and 8.00's number)
+	bool RememberPassword{};
+	bool ForgetPasswords{};
+	std::string LoginNamePassword; // GetOldPassword's
 	std::string LoginPassword;
 	// NumberOfOpenChannels: OpenChannels.size().
 	bool PrivateMessages{};
@@ -348,6 +369,7 @@ private:
 
 	patella::platform::IFileSystem &FileSystem;
 	patella::settings::TServerValues ServerValues; // Patella-Plus, not in the original
+	patella::settings::TSettingsFile KnownFile;    // Patella-Plus: Patella.ini as this client last read or wrote it
 	// Not the original's: GetBuddyDescription's text, the entry's description with a NUL.
 	TFixedString<BUDDYDESCRIPTION_LENGTH + 1> BuddyDescription{};
 

@@ -417,6 +417,13 @@ local function addColumn(name: string, element: Element)
 	measure(column)
 end
 
+-- Its windows must have gone elsewhere before.
+local function removeColumn(column: Column)
+	table.remove(columns, table.find(columns, column) :: number)
+	column.free:remove()
+	column.gap:remove()
+end
+
 layer:on("resize", function()
 	local box = layer:box()
 	if box == nil or box.width == 0 or box.height == 0 then
@@ -439,7 +446,7 @@ return {
 		return screenWidth, screenHeight
 	end,
 	freeHeight = freeHeight,
-	findColumn = findColumn, columnAt = columnAt, columnFor = columnFor, addColumn = addColumn,
+	findColumn = findColumn, columnAt = columnAt, columnFor = columnFor, addColumn = addColumn, removeColumn = removeColumn,
 	dock = dock, float = float, remove = remove,
 	setHeight = setHeight, setLimits = setLimits, setSizes = setSizes, setMinimized = setMinimized,
 	hold = hold, letGo = letGo, dragTo = dragTo,

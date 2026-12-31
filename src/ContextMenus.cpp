@@ -10,7 +10,9 @@
 #include "ContextMenus.h"
 #include "BuildConfig.h"
 #include "Communication.h"
-#include "ConsoleWindow.h"
+#include "Chats.h"
+#include "MainWindow.h"
+#include "ScreenWindow.h"
 #include "Creatures.h"
 #include "DialogElements.h"
 #include "Dialogs.h"
@@ -21,6 +23,8 @@
 #include "Preferences.h"
 #include "ClientVersion.h"
 #include "Skins.h"
+#include "mods/ClientHooks.h"
+#include "mods/Mods.h"
 #include "Status.h"
 #include "Surface.h"
 #include "Talk.h"
@@ -29,9 +33,13 @@
 #include "sysinc.h"
 #include "GUI.h"
 #include "common.h"
+#include "types/Cp1252.h"
 #include "types/FixedString.h"
 #include <cstdint>
 #include <cstring>
+#include <format>
+#include <string_view>
+#include <utility>
 
 // cppcoreguidelines-owning-memory and cppcoreguidelines-pro-type-vararg are off for the file, for the original's raw
 // owners (the window tree owns its children, the message queue its blocks, the lists their entries) and its varargs
@@ -56,8 +64,6 @@ int PartyRole(int Shield)
 THelpBubble::THelpBubble(const char *HelpText)
 {
 	PATELLA_ASSERT(HelpText!=nullptr);
-	DrawingListLength = 9;
-	DrawingList.reset(new TDrawing[9]);
 	Text = new TFormattedText(HelpText);
 	InsertChild(Text);
 	SetSize(SkinProperties().HelpBubbleMaximumWidth, SkinProperties().HelpBubbleMaximumHeight);
@@ -103,26 +109,6 @@ void THelpBubble::SetSize(int Width, int Height)
 	}
 	TWindow::SetSize(Width, Height);
 	SetChildArea(Text, SkinProperties().HelpBubbleTextMargins);
-	Arrange();
-}
-
-// The frame: corners 52-55, edges 56-59, the middle 60.
-void THelpBubble::Arrange()
-{
-	DrawingList[0] = TDrawing(SKIN_PANEL_CORNER_TOPLEFT, 0, 0, 0, 0, 0, 0);
-	DrawingList[1] = TDrawing(SKIN_PANEL_EDGE_TOP, Skins()[SKIN_PANEL_CORNER_TOPLEFT].width, 0, Width - Skins()[SKIN_PANEL_CORNER_TOPRIGHT].width - Skins()[SKIN_PANEL_CORNER_TOPLEFT].width, Skins()[SKIN_PANEL_EDGE_TOP].height,
-		0, 0);
-	DrawingList[2] = TDrawing(SKIN_PANEL_CORNER_TOPRIGHT, Width - Skins()[SKIN_PANEL_CORNER_TOPRIGHT].width, 0, 0, 0, 0, 0);
-	DrawingList[3] = TDrawing(SKIN_PANEL_EDGE_LEFT, 0, Skins()[SKIN_PANEL_CORNER_TOPLEFT].height, Skins()[SKIN_PANEL_EDGE_LEFT].width, Height - Skins()[SKIN_PANEL_CORNER_BOTTOMLEFT].height - Skins()[SKIN_PANEL_CORNER_TOPLEFT].height,
-		0, 0);
-	DrawingList[4] = TDrawing(SKIN_PANEL_EDGE_RIGHT, Width - Skins()[SKIN_PANEL_EDGE_RIGHT].width, Skins()[SKIN_PANEL_CORNER_TOPRIGHT].height, Skins()[SKIN_PANEL_EDGE_RIGHT].width,
-		Height - Skins()[SKIN_PANEL_CORNER_BOTTOMRIGHT].height - Skins()[SKIN_PANEL_CORNER_TOPRIGHT].height, 0, 0);
-	DrawingList[5] = TDrawing(SKIN_PANEL_CORNER_BOTTOMLEFT, 0, Height - Skins()[SKIN_PANEL_CORNER_BOTTOMLEFT].height, 0, 0, 0, 0);
-	DrawingList[6] = TDrawing(SKIN_PANEL_EDGE_BOTTOM, Skins()[SKIN_PANEL_CORNER_BOTTOMLEFT].width, Height - Skins()[SKIN_PANEL_EDGE_BOTTOM].height,
-		Width - Skins()[SKIN_PANEL_CORNER_BOTTOMRIGHT].width - Skins()[SKIN_PANEL_CORNER_BOTTOMLEFT].width, Skins()[SKIN_PANEL_EDGE_BOTTOM].height, 0, 0);
-	DrawingList[7] = TDrawing(SKIN_PANEL_CORNER_BOTTOMRIGHT, Width - Skins()[SKIN_PANEL_CORNER_BOTTOMRIGHT].width, Height - Skins()[SKIN_PANEL_CORNER_BOTTOMRIGHT].height, 0, 0, 0, 0);
-	DrawingList[8] = TDrawing(SKIN_PANEL_BACKGROUND, Skins()[SKIN_PANEL_EDGE_LEFT].width, Skins()[SKIN_PANEL_EDGE_TOP].height, Width - Skins()[SKIN_PANEL_EDGE_RIGHT].width - Skins()[SKIN_PANEL_EDGE_LEFT].width,
-		Height - Skins()[SKIN_PANEL_EDGE_BOTTOM].height - Skins()[SKIN_PANEL_EDGE_TOP].height, 0, 0);
 }
 
 // Tries eight places next to the help area (left and right of it at its top,
@@ -223,142 +209,25 @@ bool THelpBubble::FitsIn(int &x, int &y, int &Width, int &Height, TWindow *Windo
 
 // --- TContextMenuEntry ---------------------------------------------------------
 
-// As wide as the text, the gap and the shortcut, and as high as a line
-// of the font, plus the space around both.
 TContextMenuEntry::TContextMenuEntry(const char *_Text, const char *_Shortcut, TCallback _Callback)
-	: Callback(nullptr, 0)
+	: Callback(_Callback)
 {
 	CopyString(Text.Chars, _Text);
 	if (_Shortcut == nullptr)
 		Shortcut[0] = 0;
 	else
 		CopyString(Shortcut.Chars, _Shortcut);
-	Callback = _Callback;
-	const int h = Graphics().GetFontLineHeight(SkinProperties().MenuFont.FontNumber)
-		+ SkinProperties().MenuTextMargin * 2;
-	int w = Graphics().GetTextWidth(SkinProperties().MenuFont.FontNumber, Text) + SkinProperties().MenuTextMargin * 2
-		+ SkinProperties().MenuShortcutGap;
-	if (Shortcut[0] != 0)
-		w += Graphics().GetTextWidth(SkinProperties().MenuFont.FontNumber, Shortcut);
-	SetSize(w, h);
-}
-
-// The entry under the mouse gets a background as high as the font (not
-// the line); the shortcut is right-aligned.
-void TContextMenuEntry::Draw(int Surface, int x, int y)
-{
-	if (In(Interaction().GetMouseX() - x, 0, Width - 1) && In(Interaction().GetMouseY() - y, 0, Height - 1)) {
-		GraphicsEngine().GetSurface()->FillRectangle(Surface,
-			TRect(x, y, Width,
-				Graphics().GetFontHeight(SkinProperties().MenuFont.FontNumber) + SkinProperties().MenuTextMargin * 2),
-			SkinProperties().MenuHighlightBackground);
-	}
-	y += SkinProperties().MenuTextMargin;
-	Graphics().PrintText(Surface, x + SkinProperties().MenuTextMargin, y, SkinProperties().MenuFont.FontNumber, SkinProperties().MenuFont.Color,
-		Text, LEFT_ALIGN);
-	if (Shortcut[0] != 0) {
-		Graphics().PrintText(Surface, x + Width - SkinProperties().MenuTextMargin - 1, y,
-			SkinProperties().MenuFont.FontNumber, SkinProperties().MenuFont.Color, Shortcut, RIGHT_ALIGN);
-	}
-}
-
-bool TContextMenuEntry::LeftButtonUp([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Flags)
-{
-	Callback.Send();
-	return true;
-}
-
-// The last entry loses the space below the font.
-void TContextMenuEntry::SetLast()
-{
-	// The original's order: the left operand first (MSVC; GCC and Clang may differ).
-	const int LineHeight = Graphics().GetFontLineHeight(SkinProperties().MenuFont.FontNumber);
-	SetSize(Width, Height - (LineHeight - Graphics().GetFontHeight(SkinProperties().MenuFont.FontNumber)));
 }
 
 // --- TContextMenu --------------------------------------------------------------
 
-// Nine frame skins (Arrange).
 TContextMenu::TContextMenu()
 {
-	DrawingListLength = 9;
-	DrawingList.reset(new TDrawing[9]);
-	EntryWidth = 0;
 	Separator = false;
 	Empty = true;
 }
 
-// The frame: corners 208-211, edges 212-215, the middle 207.
-void TContextMenu::Arrange()
-{
-	DrawingList[0] = TDrawing(SKIN_MENU_CORNER_TOPLEFT, 0, 0, 0, 0, 0, 0);
-	DrawingList[1] = TDrawing(SKIN_MENU_EDGE_TOP, Skins()[SKIN_MENU_CORNER_TOPLEFT].width, 0, Width - Skins()[SKIN_MENU_CORNER_TOPRIGHT].width - Skins()[SKIN_MENU_CORNER_TOPLEFT].width,
-		Skins()[SKIN_MENU_EDGE_TOP].height, 0, 0);
-	DrawingList[2] = TDrawing(SKIN_MENU_CORNER_TOPRIGHT, Width - Skins()[SKIN_MENU_CORNER_TOPRIGHT].width, 0, 0, 0, 0, 0);
-	DrawingList[3] = TDrawing(SKIN_MENU_EDGE_LEFT, 0, Skins()[SKIN_MENU_CORNER_TOPLEFT].height, Skins()[SKIN_MENU_EDGE_LEFT].width,
-		Height - Skins()[SKIN_MENU_CORNER_BOTTOMLEFT].height - Skins()[SKIN_MENU_CORNER_TOPLEFT].height, 0, 0);
-	DrawingList[4] = TDrawing(SKIN_MENU_EDGE_RIGHT, Width - Skins()[SKIN_MENU_EDGE_RIGHT].width, Skins()[SKIN_MENU_CORNER_TOPRIGHT].height, Skins()[SKIN_MENU_EDGE_RIGHT].width,
-		Height - Skins()[SKIN_MENU_CORNER_BOTTOMRIGHT].height - Skins()[SKIN_MENU_CORNER_TOPRIGHT].height, 0, 0);
-	DrawingList[5] = TDrawing(SKIN_MENU_CORNER_BOTTOMLEFT, 0, Height - Skins()[SKIN_MENU_CORNER_BOTTOMLEFT].height, 0, 0, 0, 0);
-	DrawingList[6] = TDrawing(SKIN_MENU_EDGE_BOTTOM, Skins()[SKIN_MENU_CORNER_BOTTOMLEFT].width, Height - Skins()[SKIN_MENU_EDGE_BOTTOM].height,
-		Width - Skins()[SKIN_MENU_CORNER_BOTTOMRIGHT].width - Skins()[SKIN_MENU_CORNER_BOTTOMLEFT].width, Skins()[SKIN_MENU_EDGE_BOTTOM].height, 0, 0);
-	DrawingList[7] = TDrawing(SKIN_MENU_CORNER_BOTTOMRIGHT, Width - Skins()[SKIN_MENU_CORNER_BOTTOMRIGHT].width, Height - Skins()[SKIN_MENU_CORNER_BOTTOMRIGHT].height, 0, 0, 0, 0);
-	DrawingList[8] = TDrawing(SKIN_MENU_BACKGROUND, Skins()[SKIN_MENU_EDGE_LEFT].width, Skins()[SKIN_MENU_EDGE_TOP].height, Width - Skins()[SKIN_MENU_EDGE_RIGHT].width - Skins()[SKIN_MENU_EDGE_LEFT].width,
-		Height - Skins()[SKIN_MENU_EDGE_BOTTOM].height - Skins()[SKIN_MENU_EDGE_TOP].height, 0, 0);
-}
-
-// The entry under the mouse sends its event first.
-bool TContextMenu::LeftButtonUp(int x, int y, int Flags)
-{
-	TWindow::LeftButtonUp(x, y, Flags);
-	Interaction().SetActionState(ACTIONSTATE_NONE);
-	return true;
-}
-
-bool TContextMenu::RightButtonUp([[maybe_unused]] int x, [[maybe_unused]] int y, [[maybe_unused]] int Flags)
-{
-	Interaction().SetActionState(ACTIONSTATE_NONE);
-	return true;
-}
-
-// Escape closes the menu.
-void TContextMenu::KeyPress(int Key)
-{
-	if (Key == KEY_ESCAPE)
-		Interaction().SetActionState(ACTIONSTATE_NONE);
-}
-
-// Opens the menu at x, y, or left of and above it where it would reach the
-// right or bottom edge. A menu without entries gets an empty one; that one
-// is added after the entries were laid out, so it keeps its own width and
-// the position 0,0.
-void TContextMenu::Show(int x, int y, int ParentWidth, int ParentHeight)
-{
-	int Position = 0;
-	for (TComponent *Child = FirstChild; Child != nullptr; Child = Child->GetNext()) {
-		Child->SetSize(EntryWidth, Child->Height);
-		Child->SetPosition(0, Position);
-		Position += Child->Height;
-	}
-	if (GetLastChild() == nullptr)
-		AddEntry(0, "", nullptr);
-	TContextMenuEntry *LastEntry = static_cast<TContextMenuEntry *>(GetLastChild());
-	PATELLA_ASSERT(LastEntry!=nullptr);
-	LastEntry->SetLast();
-	FitToChildren(SkinProperties().MenuMargins, true);
-	Arrange();
-	if (x + Width >= ParentWidth)
-		x -= Width;
-	if (x < 0)
-		x = 0;
-	if (y + Height >= ParentHeight)
-		y -= Height;
-	if (y < 0)
-		y = 0;
-	SetPosition(x, y);
-}
-
-// A pending separator is drawn only between entries, and it stays
+// A pending separator comes only between entries, and it stays
 // pending while the menu is empty.
 void TContextMenu::AddEntry(int Event, const char *Text, const char *Shortcut)
 {
@@ -369,26 +238,28 @@ void TContextMenu::AddEntry(int Event, const char *Text, const char *Shortcut)
 		AddSeparator();
 		Separator = false;
 	}
-	TContextMenuEntry *Entry = new TContextMenuEntry(Text, Shortcut, TCallback(this, Event));
-	if (EntryWidth < Entry->Width)
-		EntryWidth = Entry->Width;
-	AppendChild(Entry);
+	AppendChild(new TContextMenuEntry(Text, Shortcut, TCallback(this, Event)));
 	Empty = false;
 }
 
-// Show widens the line to the entries.
 void TContextMenu::AddSeparator()
 {
-	TSeparator *Line = new TSeparator(true);
-	Line->SetSize(50, SkinProperties().MenuSeparatorHeight);
-	AppendChild(Line);
+	AppendChild(new TSeparator(true));
+}
+
+// The mod's name stands where the client's entries have their key: none can look like one of the client's.
+void TContextMenu::AddModEntries(std::string_view Menu)
+{
+	Separator = true;
+	for (const patella::mods::TModEntry &Its : Mods().MenuEntries(Menu))
+		AddEntry(EVENT_MENU_MOD + Its.Number, Its.Text.c_str(), std::format("[{}]", Its.ModName.substr(0, 17)).c_str());
 }
 
 // --- TObjectContextMenu --------------------------------------------------------
 
 // The shortcuts are shown with the modern controls only. The rotate test
 // reads the flags of the used object even when there is none (type 0).
-TObjectContextMenu::TObjectContextMenu(int x, int y, int ParentWidth, int ParentHeight)
+TObjectContextMenu::TObjectContextMenu()
 {
 	LookedObject = *Interaction().GetTradeObject(&LookedObjectIndex, &LookedObjectX, &LookedObjectY, &LookedObjectZ);
 	UsedObject = *Interaction().GetUseObject(&UsedObjectIndex, &UsedObjectX, &UsedObjectY, &UsedObjectZ);
@@ -506,8 +377,11 @@ TObjectContextMenu::TObjectContextMenu(int x, int y, int ParentWidth, int Parent
 				Separator = true;
 			}
 		}
+		HasModCreature = Creatures().SeenCreature(CreatureID) != nullptr; // not one of another floor
+		if (HasModCreature) AddModEntries(Creatures().IsPlayer(CreatureID) ? "player" : "creature");
 	}
-	Show(x, y, ParentWidth, ParentHeight);
+	if (LookedObject != CREATURE)
+		AddModEntries("item");
 }
 
 // "Move up" moves the object to z 0xfe of its container's position, the
@@ -515,6 +389,12 @@ TObjectContextMenu::TObjectContextMenu(int x, int y, int ParentWidth, int Parent
 // in.
 void TObjectContextMenu::HandleEvent(int Event)
 {
+	if (Event > EVENT_MENU_MOD) {
+		patella::mods::TTarget Target = patella::mods::TargetOfObject(LookedObject, LookedObjectX, LookedObjectY, LookedObjectZ);
+		if (const auto Its = patella::mods::TargetOfCreature(CreatureID)) Target.Creature = Its->Creature;
+		if (!HasModCreature || Target.Creature) Mods().ChooseEntry(Event - EVENT_MENU_MOD, std::move(Target)); // else it has gone
+		return;
+	}
 	switch (Event) {
 	case EVENT_MENU_LOOK:
 		Communication().SendLook(LookedObjectX, LookedObjectY, LookedObjectZ, LookedObject.Type, LookedObjectIndex);
@@ -656,7 +536,7 @@ void TObjectContextMenu::HandleEvent(int Event)
 
 // Like the creature part of the object menu, without the shortcuts
 // and the test for the own character.
-TCreatureContextMenu::TCreatureContextMenu(uint32 CreatureID, int x, int y, int ParentWidth, int ParentHeight)
+TCreatureContextMenu::TCreatureContextMenu(uint32 CreatureID)
 {
 	this->CreatureID = CreatureID;
 	if (this->CreatureID == Creatures().GetAttackID())
@@ -735,11 +615,15 @@ TCreatureContextMenu::TCreatureContextMenu(uint32 CreatureID, int x, int y, int 
 			Separator = true;
 		}
 	}
-	Show(x, y, ParentWidth, ParentHeight);
+	AddModEntries(Creatures().IsPlayer(this->CreatureID) ? "player" : "creature");
 }
 
 void TCreatureContextMenu::HandleEvent(int Event)
 {
+	if (Event > EVENT_MENU_MOD) {
+		if (auto Target = patella::mods::TargetOfCreature(CreatureID)) Mods().ChooseEntry(Event - EVENT_MENU_MOD, std::move(*Target));
+		return;
+	}
 	switch (Event) {
 	case EVENT_MENU_ATTACK:
 		Creatures().SetAttackID(CreatureID);
@@ -840,7 +724,7 @@ void TCreatureContextMenu::HandleEvent(int Event)
 // _CharacterID is not in the list when the menu is opened on the free
 // space. "Sort by status" is offered only while the offline VIPs are
 // shown.
-TBuddyContextMenu::TBuddyContextMenu(uint32 _CharacterID, int x, int y, int ParentWidth, int ParentHeight)
+TBuddyContextMenu::TBuddyContextMenu(uint32 _CharacterID)
 {
 	CharacterID = _CharacterID;
 	const int Position = Creatures().GetBuddyPosition(_CharacterID);
@@ -884,11 +768,19 @@ TBuddyContextMenu::TBuddyContextMenu(uint32 _CharacterID, int x, int y, int Pare
 			Separator = true;
 		}
 	}
-	Show(x, y, ParentWidth, ParentHeight);
+	if (Position != -1)
+		AddModEntries("vip");
 }
 
 void TBuddyContextMenu::HandleEvent(int Event)
 {
+	if (Event > EVENT_MENU_MOD) {
+		const int Position = Creatures().GetBuddyPosition(CharacterID);
+		patella::mods::TTarget Target;
+		if (Position != -1) Target.Name = patella::text::Cp1252ToUtf8(Creatures().GetBuddyListName(Position));
+		if (Position != -1) Mods().ChooseEntry(Event - EVENT_MENU_MOD, std::move(Target));
+		return;
+	}
 	switch (Event) {
 	case EVENT_MENU_REPORT_OFFENCE: { // Patella-Plus: 8.60's, no bot report (Tibia.exe 8.60 FUN_004539f0)
 		const int Position = Creatures().GetBuddyPosition(CharacterID);
@@ -952,17 +844,28 @@ void TBuddyContextMenu::HandleEvent(int Event)
 
 // --- TTextContextMenu ----------------------------------------------------------
 
+namespace {
+// Patella-Plus: of the game, which has them as long as such a menu is open.
+patella::TChats &Chats()
+{
+	PATELLA_ASSERT(GUI().MainWindow!=nullptr);
+	PATELLA_ASSERT(GUI().MainWindow->Chats!=nullptr);
+	return *GUI().MainWindow->Chats;
+}
+} // namespace
+
 // The entries for the speaker are offered for lines of other characters
 // only, and none for a game master's answer in the rule violation channel.
 // The test of the addressee array against NULL is the binary's.
-TTextContextMenu::TTextContextMenu(TTextWindow *_TextWindow, int _LineNumber, int x, int y, int ParentWidth,
-	int ParentHeight)
+TTextContextMenu::TTextContextMenu(const std::string &_Key, int _Line)
 {
-	PATELLA_ASSERT(_TextWindow!=nullptr);
+	const patella::TChats::TChat *Chat = Chats().Find(_Key);
+	PATELLA_ASSERT(Chat!=nullptr);
 	PATELLA_ASSERT_VALUES(Creatures().GetCreature(PlayerState().GetID()), PlayerState().GetID());
-	TextWindow = _TextWindow;
-	LineNumber = _LineNumber;
-	TTalkLine *Line = TextWindow->GetTalkLine(_LineNumber);
+	Key = _Key;
+	LineId = _Line;
+	const TTalkLine *Line = Chats().FindLine(Key, LineId);
+	const bool HasSelection = !GUI().MainWindow->Screen->SelectedChat(Key).empty();
 	bool OtherSpeaker = false;
 	bool HasSpeaker = false;
 	if (Line != nullptr) {
@@ -972,13 +875,13 @@ TTextContextMenu::TTextContextMenu(TTextWindow *_TextWindow, int _LineNumber, in
 			if (strcmp(Creatures().GetCreature(PlayerState().GetID())->Name, Speaker) != 0)
 				OtherSpeaker = true;
 		}
-		if (TextWindow->TextBuffer->IsRuleViolation() && Line->Mode == TALK_GAMEMASTER_ANSWER) {
+		if (Chat->Buffer->IsRuleViolation() && Line->Mode == TALK_GAMEMASTER_ANSWER) {
 			HasSpeaker = false;
 		} else if (OtherSpeaker) {
 			TFixedString<50> Text;
 			Text.Format("Message to {}", Speaker);
 			AddEntry(EVENT_MENU_PRIVATE_MESSAGE, Text, nullptr);
-			if (TextWindow->TextBuffer->IsSelected() && TextWindow->TextBuffer->IsPrivateChannel()) {
+			if (Chat->Buffer->IsSelected() && Chat->Buffer->IsPrivateChannel()) {
 				if (Talk().HasOwnPrivateChannel())
 					AddEntry(EVENT_MENU_EXCLUDE_PRIVATE, "Exclude from private chat", nullptr);
 			} else if (Talk().HasOwnPrivateChannel()) {
@@ -995,7 +898,7 @@ TTextContextMenu::TTextContextMenu(TTextWindow *_TextWindow, int _LineNumber, in
 		// Patella-Plus: 8.60's order, "Report Offence" for a line with a speaker before "Rule Violation" and
 		// "Copy Name" (Tibia.exe 8.60 FUN_00453d60).
 		AddEntry(EVENT_MENU_SELECT_ALL, "Select all", nullptr);
-		if (TextWindow->HasSelection())
+		if (HasSelection)
 			AddEntry(EVENT_MENU_COPY, "Copy", nullptr);
 		if (Line != nullptr)
 			AddEntry(EVENT_MENU_COPY_MESSAGE, "Copy Message", nullptr);
@@ -1007,10 +910,9 @@ TTextContextMenu::TTextContextMenu(TTextWindow *_TextWindow, int _LineNumber, in
 			Separator = true;
 			AddEntry(EVENT_MENU_COPY_NAME, "Copy Name", nullptr);
 		}
-		Show(x, y, ParentWidth, ParentHeight);
 		return;
 	}
-	if (TextWindow->HasSelection())
+	if (HasSelection)
 		AddEntry(EVENT_MENU_COPY, "Copy", nullptr);
 	if (HasSpeaker)
 		AddEntry(EVENT_MENU_COPY_NAME, "Copy Name", nullptr);
@@ -1023,14 +925,13 @@ TTextContextMenu::TTextContextMenu(TTextWindow *_TextWindow, int _LineNumber, in
 		AddEntry(EVENT_MENU_RULE_VIOLATION, "Rule Violation", nullptr);
 		Separator = true;
 	}
-	Show(x, y, ParentWidth, ParentHeight);
 }
 
 // Unknown events do nothing. "Rule Violation" passes a copy of the line, or
 // nothing without one.
 void TTextContextMenu::HandleEvent(int Event)
 {
-	TTalkLine *Line = TextWindow->GetTalkLine(LineNumber);
+	const TTalkLine *Line = Chats().FindLine(Key, LineId);
 	const char *Speaker = nullptr;
 	if (Line != nullptr)
 		Speaker = Line->Addressee;
@@ -1075,13 +976,13 @@ void TTextContextMenu::HandleEvent(int Event)
 			Interaction().CopyToClipboard(Line->GetText());
 		break;
 	case EVENT_MENU_COPY: {
-		const char *Selection = TextWindow->GetSelectedText();
-		if (Selection != nullptr)
-			Interaction().CopyToClipboard(Selection);
+		const std::string Selection = GUI().MainWindow->Screen->SelectedChat(Key);
+		if (!Selection.empty())
+			Interaction().CopyToClipboard(Selection.c_str());
 		break;
 	}
 	case EVENT_MENU_SELECT_ALL:
-		TextWindow->SelectAll();
+		GUI().MainWindow->Screen->SelectChat(Key);
 		break;
 	case EVENT_MENU_REPORT_OFFENCE: // Patella-Plus: 8.60's, the statement if the line is one, else the speaker
 		if (Line != nullptr && Line->StatementID != 0)
@@ -1107,13 +1008,11 @@ void TTextContextMenu::HandleEvent(int Event)
 
 // --- TRequestContextMenu -------------------------------------------------------
 
-TRequestContextMenu::TRequestContextMenu(TConsoleWindow *_ConsoleWindow, int _LineNumber, int x, int y,
-	int ParentWidth, int ParentHeight)
+TRequestContextMenu::TRequestContextMenu(const std::string &_Key, int _Line)
 {
-	PATELLA_ASSERT(_ConsoleWindow!=nullptr);
-	ConsoleWindow = _ConsoleWindow;
-	LineNumber = _LineNumber;
-	TTalkLine *Line = ConsoleWindow->CurrentConsole->TextWindow->GetTalkLine(_LineNumber);
+	Key = _Key;
+	LineId = _Line;
+	const TTalkLine *Line = Chats().FindLine(Key, LineId);
 	if (Line != nullptr && Line->Addressee != nullptr && strlen(Line->Addressee) != 0) {
 		TFixedString<50> Text;
 		Text.Format("Process {}", Line->Addressee);
@@ -1124,21 +1023,20 @@ TRequestContextMenu::TRequestContextMenu(TConsoleWindow *_ConsoleWindow, int _Li
 		AddEntry(EVENT_MENU_COPY_NAME, "Copy Name", nullptr);
 		AddEntry(EVENT_MENU_COPY_MESSAGE, "Copy Message", nullptr);
 	}
-	Show(x, y, ParentWidth, ParentHeight);
 }
 
 // "Process" opens the reporter's channel with the request as its first line.
 // Unknown events do nothing.
 void TRequestContextMenu::HandleEvent(int Event)
 {
-	TTalkLine *Line = ConsoleWindow->CurrentConsole->TextWindow->GetTalkLine(LineNumber);
+	const TTalkLine *Line = Chats().FindLine(Key, LineId);
 	if (Line != nullptr && Line->Addressee != nullptr && strlen(Line->Addressee) != 0) {
 		const char *Name = Line->Addressee;
 		switch (Event) {
 		case EVENT_MENU_PROCESS_REPORT: {
 			TFixedString<220> Title;
 			Title.Format("{}'s Report", Name);
-			ConsoleWindow->OpenChannel(TALK_PLAYER_ANSWER, TALK_GAMEMASTER_ANSWER, Name, -1, Title);
+			Chats().Open(TALK_PLAYER_ANSWER, TALK_GAMEMASTER_ANSWER, Name, -1, Title);
 			TTalkBuffer *TextBuffer = Talk().GetTextBuffer(TALK_PLAYER_ANSWER, Name, -1);
 			PATELLA_ASSERT(TextBuffer!=nullptr);
 			TextBuffer->Clear();
@@ -1171,13 +1069,12 @@ void TRequestContextMenu::HandleEvent(int Event)
 
 // The default channel cannot be closed; a private channel of the
 // player's own gets "Invite player" and "Exclude player".
-TChannelContextMenu::TChannelContextMenu(TConsoleWindow *_ConsoleWindow, int x, int y, int ParentWidth,
-	int ParentHeight)
+TChannelContextMenu::TChannelContextMenu(const std::string &_Key)
 {
-	PATELLA_ASSERT(_ConsoleWindow!=nullptr);
-	ConsoleWindow = _ConsoleWindow;
-	TTalkBuffer *TextBuffer = ConsoleWindow->GetTextBuffer();
-	PATELLA_ASSERT(TextBuffer!=nullptr);
+	Key = _Key;
+	const patella::TChats::TChat *Chat = Chats().Find(Key);
+	PATELLA_ASSERT(Chat!=nullptr);
+	TTalkBuffer *TextBuffer = Chat->Buffer;
 	if (!TextBuffer->IsDefault()) {
 		if (TextBuffer->IsSelected() && TextBuffer->IsPrivateChannel()) {
 			AddEntry(EVENT_MENU_INVITE_PRIVATE, "Invite player", nullptr);
@@ -1185,7 +1082,7 @@ TChannelContextMenu::TChannelContextMenu(TConsoleWindow *_ConsoleWindow, int x, 
 			Separator = true;
 		}
 		AddEntry(EVENT_MENU_CLOSE_CHANNEL, "Close", nullptr);
-		const bool Shown = ConsoleWindow->GetServerMessages();
+		const bool Shown = TextBuffer->ShowMessages;
 		ShowServerMessages = !Shown;
 		AddEntry(EVENT_MENU_SERVER_MESSAGES, Shown ? "Hide server messages" : "Show server messages", nullptr);
 		Separator = true;
@@ -1193,7 +1090,6 @@ TChannelContextMenu::TChannelContextMenu(TConsoleWindow *_ConsoleWindow, int x, 
 	AddEntry(EVENT_MENU_SAVE_WINDOW, "Save Window", nullptr);
 	if (!TextBuffer->IsRuleViolationChannel())
 		AddEntry(EVENT_MENU_CLEAR_WINDOW, "Clear Window", nullptr);
-	Show(x, y, ParentWidth, ParentHeight);
 }
 
 // The invitation and exclusion go through dialogs (Control.cpp's events 0x13
@@ -1202,7 +1098,7 @@ void TChannelContextMenu::HandleEvent(int Event)
 {
 	switch (Event) {
 	case EVENT_MENU_CLOSE_CHANNEL:
-		ConsoleWindow->CloseChannel();
+		Chats().Close(Key);
 		break;
 	case EVENT_MENU_INVITE_PRIVATE:
 		Interaction().AddMessage(MESSAGE_INVITE_DIALOG, 0, 0);
@@ -1211,17 +1107,14 @@ void TChannelContextMenu::HandleEvent(int Event)
 		Interaction().AddMessage(MESSAGE_EXCLUDE_DIALOG, 0, 0);
 		break;
 	case EVENT_MENU_SERVER_MESSAGES:
-		ConsoleWindow->SetServerMessages(ShowServerMessages);
+		if (const patella::TChats::TChat *Chat = Chats().Find(Key)) Chat->Buffer->ShowMessages = ShowServerMessages;
 		break;
 	case EVENT_MENU_SAVE_WINDOW:
-		static_cast<void>(ConsoleWindow->SaveChannel()); // the original ignores whether it was saved
+		static_cast<void>(Chats().Save(Key)); // the original ignores whether it was saved
 		break;
-	case EVENT_MENU_CLEAR_WINDOW: {
-		TTalkBuffer *TextBuffer = ConsoleWindow->GetTextBuffer();
-		PATELLA_ASSERT(TextBuffer!=nullptr);
-		Talk().ClearTextBuffer(TextBuffer);
+	case EVENT_MENU_CLEAR_WINDOW:
+		Chats().Clear(Key);
 		break;
-	}
 	default:
 		TERROR1("unknown event", Event);
 	}
@@ -1229,7 +1122,7 @@ void TChannelContextMenu::HandleEvent(int Event)
 
 // --- TEditContextMenu ----------------------------------------------------------
 
-TEditContextMenu::TEditContextMenu(TEditLine *_Edit, int x, int y, int ParentWidth, int ParentHeight)
+TEditContextMenu::TEditContextMenu(TEditLine *_Edit)
 {
 	PATELLA_ASSERT(_Edit!=nullptr);
 	Edit = _Edit;
@@ -1246,7 +1139,6 @@ TEditContextMenu::TEditContextMenu(TEditLine *_Edit, int x, int y, int ParentWid
 		Separator = true;
 	}
 	AddEntry(EVENT_MENU_SELECT_ALL, "Select All", nullptr);
-	Show(x, y, ParentWidth, ParentHeight);
 }
 
 // The edit line does the work (its HandleEvent).
@@ -1273,10 +1165,42 @@ void TEditContextMenu::HandleEvent(int Event)
 	}
 }
 
+// --- TLineContextMenu ----------------------------------------------------------
+
+TLineContextMenu::TLineContextMenu(bool HasSelection)
+{
+	if (HasSelection) {
+		AddEntry(EVENT_MENU_CUT, "Cut", nullptr);
+		AddEntry(EVENT_MENU_COPY, "Copy", nullptr);
+	}
+	if (!IsClipboardEmpty())
+		AddEntry(EVENT_MENU_PASTE, "Paste", nullptr);
+	Separator = true;
+	if (HasSelection) {
+		AddEntry(EVENT_MENU_DELETE, "Delete", nullptr);
+		Separator = true;
+	}
+	AddEntry(EVENT_MENU_SELECT_ALL, "Select All", nullptr);
+}
+
+void TLineContextMenu::HandleEvent(int Event)
+{
+	using patella::ui::TPageKey;
+	patella::TScreenWindow &Screen = *GUI().MainWindow->Screen;
+	switch (Event) {
+	case EVENT_MENU_PASTE: Screen.EditLine(TPageKey::V); break;
+	case EVENT_MENU_CUT: Screen.EditLine(TPageKey::X); break;
+	case EVENT_MENU_COPY: Screen.EditLine(TPageKey::C); break;
+	case EVENT_MENU_DELETE: Screen.EditLine(TPageKey::Delete); break;
+	case EVENT_MENU_SELECT_ALL: Screen.EditLine(TPageKey::A); break;
+	default: break;
+	}
+}
+
 // --- TMarkContextMenu ----------------------------------------------------------
 
 // The menu keeps a copy of the data and deletes the original.
-TMarkContextMenu::TMarkContextMenu(TMarkMenuData *_Data, int x, int y, int ParentWidth, int ParentHeight)
+TMarkContextMenu::TMarkContextMenu(TMarkMenuData *_Data)
 {
 	PATELLA_ASSERT(_Data!=nullptr);
 	Data = *_Data;
@@ -1286,7 +1210,6 @@ TMarkContextMenu::TMarkContextMenu(TMarkMenuData *_Data, int x, int y, int Paren
 		AddEntry(EVENT_MENU_EDIT_MARK, "Edit Mark", nullptr);
 		AddEntry(EVENT_MENU_DELETE_MARK, "Delete Mark", nullptr);
 	}
-	Show(x, y, ParentWidth, ParentHeight);
 	delete _Data;
 }
 
@@ -1328,7 +1251,7 @@ void TMarkContextMenu::HandleEvent(int Event)
 // --- TNpcTradeContextMenu ------------------------------------------------------
 
 // Patella-Plus: 8.60's (FUN_004556e0), the toggles after a separator.
-TNpcTradeContextMenu::TNpcTradeContextMenu(bool Buy, int x, int y, int ParentWidth, int ParentHeight)
+TNpcTradeContextMenu::TNpcTradeContextMenu(bool Buy)
 {
 	using namespace patella::buildconfig;
 	if (Buy) {
@@ -1363,7 +1286,6 @@ TNpcTradeContextMenu::TNpcTradeContextMenu(bool Buy, int x, int y, int ParentWid
 			AddEntry(EVENT_MENU_SELL_EQUIPPED, Preferences().GetSellEquipped() ? "Ignore equipped" : "Sell equipped",
 				nullptr);
 	}
-	Show(x, y, ParentWidth, ParentHeight);
 }
 
 // Patella-Plus: 8.60's FUN_00451440, then message 0x3c (the list again).

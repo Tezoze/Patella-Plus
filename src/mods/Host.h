@@ -9,6 +9,8 @@
 #include "mods/ModuleSet.h"
 #include "mods/Mods.h"
 #include "mods/Package.h"
+#include "mods/Files.h"
+#include "mods/Skins.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -22,6 +24,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace patella::mods {
@@ -29,7 +32,7 @@ namespace patella::mods {
 struct TApiEntry;
 
 struct THostFolders {
-	std::filesystem::path Mods, Data, Modules;
+	std::filesystem::path Mods, Data, Modules, Skins = {};
 };
 
 // What the player chose. ClientGame.cpp has it over Preferences(), the tests in memory.
@@ -44,9 +47,10 @@ public:
 	virtual bool Developer() = 0;
 	virtual std::vector<std::string> Mods() = 0; // the mods that are on, each as "id permission permission"
 	virtual void SetMods(const std::vector<std::string> &Entries) = 0;
-	virtual bool OwnModulesOnly() = 0;                 // the folder modules/ is never touched; asked once
-	virtual std::vector<std::string> ModulesOff() = 0; // ids
-	virtual void SetModulesOff(const std::vector<std::string> &Ids) = 0;
+	virtual bool OwnModulesOnly() = 0; // the folder modules/ is never touched; asked once
+	virtual bool SkinsAllowed() { return true; }
+	virtual std::string Skin() { return {}; } // an id, or empty; asked once
+	virtual void SetSkin(const std::string & /*Id*/) {}
 };
 
 // The word of TalkWords and TextWords for a mode of Talk.h, or an empty one. Here for ClientGame.cpp, which can compare them
@@ -109,6 +113,7 @@ public:
 	void Abandon() noexcept override;
 	bool TakeKey(int Code, bool Repeat) override { return TakeKeyFor(Code, Repeat, false); }
 	bool TakeModuleKey(int Code, bool Repeat) override { return TakeKeyFor(Code, Repeat, true); }
+	bool TakeNextKey(int Code) override;
 	void Talk(int Mode, const char *Speaker, int Level, int Channel, const char *Text) override;
 	void ServerText(int Mode, const char *Text) override;
 	std::vector<TModInfo> List() override;
@@ -116,7 +121,15 @@ public:
 	void SetOn(const std::string &Id, bool On) override;
 	void Reload(const std::string &Id) override;
 	void ShowWindows(const std::string &Id) override;
-	void Restore(const std::string &Id) override;
+	std::vector<TModEntry> MenuEntries(std::string_view Menu) override;
+	void ChooseEntry(int Number, TTarget Target) override { Answer(Number, std::move(Target)); }
+	void Picked(TTarget Target) override { Answer(std::exchange(Picking, 0), std::move(Target)); }
+	const std::vector<TMark> &Marks() override;
+	unsigned MarksVersion() override { return static_cast<void>(Marks()), LastMarks; }
+	std::optional<TJson> SettingsOf(const std::string &Id) override;
+	std::string ChangeSettings(const std::string &Id, const TJson &Values) override;
+	TSkinList Skins() override;
+	void SelectSkin(const std::string &Id) override;
 
 	[[nodiscard]] std::size_t Machines() const; // one for each mod, and one for all modules
 	// Of the modules that run, until the next Update or Close; or nullptr.
@@ -150,6 +163,11 @@ private:
 		const TApiEntry *Event;
 		TPush Push;
 	};
+	// The player's answer to a hook, on its way to the mod.
+	struct TAnswer {
+		int Hook;
+		std::shared_ptr<const TTarget> Target; // nullptr: of a button
+	};
 	// Something that happened on the modules' screen, on its way to one handler.
 	struct TScreenEvent {
 		TMod *Mod;
@@ -181,7 +199,6 @@ private:
 			Off,
 			Reload,
 			ShowWindows,
-			Restore,
 			Stop,
 			Close } Kind;
 		std::string Id;
@@ -195,6 +212,9 @@ private:
 	std::optional<std::vector<std::string>> ChangeSettings(const std::string &Id, bool On);
 
 	void Pass();
+	void FollowSkin();
+	[[nodiscard]] std::string UseSkin(const TSkinFiles &Its);
+	[[nodiscard]] std::string Reskin(const std::string &Text);
 	void FollowGame();
 	[[nodiscard]] bool IsOtherLogin();
 	void NoteLogin();
@@ -221,7 +241,6 @@ private:
 	void DropNewcomers() noexcept;
 	void ShowHeld();
 	void EndModules() noexcept;
-	void FulfilForModule(const TRequest &Request);
 	void EnterGame();
 	void LeaveGame();
 	void TakeScreenEvents(TModuleSet &Its, std::deque<TScreenEvent> &To);
@@ -231,6 +250,9 @@ private:
 	[[nodiscard]] static TPush PushOf(const TScreenEvent &Its);
 	[[nodiscard]] static TPush PushOfClaim(bool IsOpen, const std::optional<TPartPlace> &Place, const std::string &Name);
 	void UpdateScreen();
+	void TellDialog();
+	[[nodiscard]] TPush PushOfDialog(const TDialogView &View) const;
+	[[nodiscard]] std::string UnclaimedDialog(const TModulePlan &Plan, std::string &Owner) const;
 
 	void SettleNow();
 	[[nodiscard]] bool SettleWithin();
@@ -239,6 +261,7 @@ private:
 	bool TakeKeyFor(int Code, bool Repeat, bool OnlyModules);
 	void RepeatKey(int Code);
 	void TellParts(bool IsOfEnded = false);
+	void TellReplaced(); // the windows that mods make in place of the modules'
 	void TellLast();
 	[[nodiscard]] bool WaitsForGame(TModuleSet &Its);
 	static void QueuePart(TMod &Mod, const TPartsBook::TNews &News, const char *Event);
@@ -256,6 +279,10 @@ private:
 	void Save(TKept &Kept, int Tries) noexcept;
 	void SwitchOff(TMod &Mod, std::string_view Reason);
 	void DeliverPresses();
+	void Answer(int Hook, std::optional<TTarget> Target) noexcept;
+	void DeliverAnswers();
+	[[nodiscard]] TMod *OwnerOf(int Hook) const;
+	void FindButtonChanges(TMod &Mod);
 	bool RunOwnKey(int Code);
 	[[nodiscard]] double CountPages();
 	void TakeWindowEvents();
@@ -266,6 +293,7 @@ private:
 	void FindOptionChanges(TMod &Mod);
 	void FindBlink(TMod &Mod);
 	void FindOpenChanges(TMod &Mod);
+	void FindChatChanges(TMod &Mod, TSight &Sight);
 	void FindChanges(TMod &Mod, TSight &Sight);
 	template <auto Number, typename TViews, typename TDifference>
 	static void QueueDifferences(TMod &Mod, const TApiEntry &Event, TViews &Seen, const TViews &Now, TDifference Difference);
@@ -310,6 +338,13 @@ private:
 	int HeldKey = 0;                        // the last key that was pressed, if a mod got it
 	std::vector<TWindowEvent> WindowEvents; // actions and closed windows that wait
 	std::vector<TLine> Lines;
+	std::vector<TAnswer> Answers;
+	int LastHook = 0;       // the numbers of entries, buttons and picks are the host's: each is used once
+	int Picking = 0;        // the hook that waits for the player's click
+	int ButtonsVersion = 0; // another one: ui.modButtons has changed
+	std::vector<TMark> AllMarks;
+	bool HaveMarksChanged = false;
+	unsigned LastMarks = 0; // counts their changes
 	std::deque<TRequest> Requests;
 	bool HaveModsBegun = false; // in this game
 	bool ModsWait = false;      // they will, and the lines wait for them
@@ -325,16 +360,24 @@ private:
 	std::optional<TModuleShelf::TWhy> Wish;       // a new set is wanted
 	std::optional<TModuleFault> Fault;            // of the one that runs
 	double NextModuleLook = 0, NextStart = 0;
-	std::optional<double> LastRepair;                      // of a screen that failed without a changed module
-	std::optional<double> NextRepair;                      // where none runs, for its fault: when to try again
-	std::string LastEnd;                                   // that fault, which was told
-	std::optional<std::vector<std::string>> ModulesOffNow; // the player's choice, where Patella.ini couldn't take it
-	std::set<std::string, std::less<>> ToldModules;        // whose errors the player has read in this game
-	bool ToldOfFolder = false;                             // that modules/ can't be read
-	int ModulesVersion = 0;                                // of the game, when they started
+	std::optional<double> LastRepair;              // of a screen that failed without a changed module
+	std::optional<double> NextRepair;              // where none runs, for its fault: when to try again
+	std::optional<std::string> Skin;               // the one that the player has chosen, once Patella.ini was read
+	bool WantsSkin = false;                        // it is read again
+	TSkinFiles UsedSkin;                           // what is seen of it
+	std::string SkinProblem;                       // why nothing is
+	int SkinVersion = 0;                           // of the game, when it was read
+	std::optional<std::vector<TStamp>> SkinStamps; // in developer mode
+	double NextSkinLook = 0;
+	std::string LastEnd;                            // that fault, which was told
+	std::set<std::string, std::less<>> ToldModules; // whose errors the player has read in this game
+	bool ToldOfFolder = false;                      // that modules/ can't be read
+	int ModulesVersion = 0;                         // of the game, when they started
 	bool IsClosed = false;
 	std::deque<TScreenEvent> ScreenEvents;
 	std::shared_ptr<TPressState> LastClick;
+	TDialogState KeptOf; // what the player has typed in the dialog of this number
+	TJson KeptValues;
 	TPartsBook Book;        // what is open in the client
 	int LastWindow = 0;     // TPartsBook::WindowNumber, the last time that somebody asked,
 	double WindowSince = 0; // and when it became that

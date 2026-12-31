@@ -7,6 +7,7 @@
 #include "compat/msvc.h"
 #include "types/Cp1252.h"
 
+#include "mods/PlayerFiles.h"
 #include "platform/FileSystem.h"
 #include "types/File.h"
 
@@ -237,11 +238,53 @@ std::optional<TSettingsFile> LoadForUpdate(patella::platform::IFileSystem &Files
 
 bool Save(patella::platform::IFileSystem &Files, const std::string &Path, const TSettingsFile &Settings)
 {
+	const std::string Text = Settings.Text();
+	try {
+		std::error_code Error;
+		std::filesystem::path Place = Files.PathOf(Path);
+		if (std::filesystem::is_symlink(Place, Error)) {
+			std::filesystem::path Behind = std::filesystem::weakly_canonical(Place, Error);
+			if (!Error)
+				Place = std::move(Behind);
+		}
+		if (std::filesystem::exists(Place, Error)) {
+			TFile File; // a file made read-only is not replaced
+			if (!Files.Open(File, Path.c_str(), TFile::TAccess::Append, TFile::TContent::Binary))
+				return false;
+		}
+		if (patella::mods::PutTextFile(Place, Text, {}, true, true))
+			return true;
+		// Its folder takes no other file, or another program has it open: into the file itself, but not on a full disk.
+		const std::filesystem::path Folder = Place.has_parent_path() ? Place.parent_path() : std::filesystem::path(".");
+		const std::filesystem::space_info Space = std::filesystem::space(Folder, Error);
+		if (Error || Space.available < 2 * MaxFileSize)
+			return false;
+	} catch (...) { // std::bad_alloc
+		return false;
+	}
 	TFile File;
 	if (!Files.Open(File, Path.c_str(), TFile::TAccess::Write, TFile::TContent::Binary))
 		return false;
-	const bool Written = File.Write(Settings.Text());
+	const bool Written = File.Write(Text);
 	return File.Close() == 0 && Written;
+}
+
+TPrepared Prepare(patella::platform::IFileSystem &Files, const std::string &Path)
+{
+	const auto IsLost = [](const std::string &Text) { return Text.find_first_not_of("\r\n\t ") == std::string::npos || Text.contains('\0'); };
+	const std::string BackupPath = Path + std::string(patella::platform::SettingsBackupEnding);
+	std::string Text, Backup;
+	if (ReadFile(Files, Path, Text) != TRead::Read)
+		return TPrepared::AsItWas;
+	const bool HasBackup = ReadFile(Files, BackupPath, Backup) == TRead::Read && !IsLost(Backup);
+	if (IsLost(Text))
+		return HasBackup && Save(Files, Path, TSettingsFile::Parse(Backup, NewFileNewline)) ? TPrepared::Restored : TPrepared::AsItWas;
+	TSettingsFile File = TSettingsFile::Parse(Text, NewFileNewline);
+	for (const char *const Key : OldPasswordKeys)
+		File.Remove(Key);
+	if (File.Text() != Backup)
+		(void)Save(Files, BackupPath, File);
+	return TPrepared::AsItWas;
 }
 
 // GCC's analyzer (-fanalyzer) follows a std::filesystem::path copy whose string throws length_error into "use of

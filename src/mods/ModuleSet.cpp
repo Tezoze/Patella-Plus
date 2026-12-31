@@ -137,7 +137,25 @@ std::vector<TStamp> WithoutEmpty(std::vector<TStamp> Files, const std::vector<TS
 	return Result;
 }
 
+// The screen, and those that show what the client asks.
+bool IsAlwaysNeeded(std::string_view Id) { return Id == ScreenModule || Id == StartModule || std::ranges::contains(DialogKinds, Id, &TDialogKind::Module); }
+
 } // namespace
+
+std::string TSetDialogs::Claim(TModContext &Owner, std::string_view Its, int Handler)
+{
+	if (!std::ranges::contains(DialogKinds, Its, &TDialogKind::Name)) return std::format("the client has no dialog \"{}\"", Its.substr(0, 60));
+	if (Changes >= 500) return "too many claims"; // their handlers stay as long as the set
+	++Changes;
+	Claims.insert_or_assign(std::string(Its), TClaim{&Owner, Handler});
+	return {};
+}
+
+const TSetDialogs::TClaim *TSetDialogs::Find(std::string_view Its) const
+{
+	const auto Found = Claims.find(Its);
+	return Found == Claims.end() ? nullptr : &Found->second;
+}
 
 std::expected<std::vector<std::string>, std::string> LoadOrder(std::span<const TPackage> Packages)
 {
@@ -183,9 +201,8 @@ std::vector<std::string> TModuleShelf::Ids() const
 TModuleState TModuleShelf::StateNow(const std::string &Id) const
 {
 	const TModuleState State = ModuleState(Folder, Id, Own);
-	// Own is what ModuleState says of one that is older, too, and Removed of one that the client could not write.
-	const bool IsOld = Unwritable.contains(Id) && (State == TModuleState::Own || (State == TModuleState::Removed && !WereThere.contains(Id)));
-	return IsOld ? TModuleState::Unwritable : State;
+	// Own is what ModuleState says of one that is older, too.
+	return State == TModuleState::Own && Unwritable.contains(Id) ? TModuleState::Unwritable : State;
 }
 
 std::shared_ptr<IPackageFiles> TModuleShelf::FilesOf(const std::string &Id, bool IsInFolder) const
@@ -260,10 +277,8 @@ std::optional<TModuleShelf::TStamps> TModuleShelf::ReadStamps() const
 // Times: as so many looks.
 void TModuleShelf::NoteFolders(const TStamps &Now, int Times)
 {
-	for (const auto &[Id, Files] : Now) {
-		WereThere.insert(Id);
+	for (const auto &[Id, Files] : Now)
 		if (IsLocked(Files)) Locked[Id] += Times;
-	}
 	const auto IsOver = [&Now](const std::string &Id) { return !IsLocked(FilesIn(Now, Id)); };
 	std::erase_if(Locked, [&](const auto &Entry) { return IsOver(Entry.first); });
 	std::erase_if(ToldLocked, IsOver);
@@ -273,7 +288,7 @@ std::vector<TModuleShelf::TLine> TModuleShelf::TakeLocked()
 {
 	std::vector<TLine> Lines;
 	for (const auto &[Id, Times] : Locked)
-		if (Times >= LooksBeforeTelling && !Off.contains(Id) && !ToldLocked.contains(Id) && IsModuleThere(Id)) Lines.push_back({Id, LockedText(Id), {}});
+		if (Times >= LooksBeforeTelling && !ToldLocked.contains(Id) && IsModuleThere(Id)) Lines.push_back({Id, LockedText(Id), {}});
 	for (const TLine &Line : Lines) ToldLocked.insert(Line.Module);
 	return Lines;
 }
@@ -293,7 +308,7 @@ TModuleShelf::TNews TModuleShelf::Look()
 	TNews News = TNews::None;
 	for (const std::string &Id : All) {
 		const std::vector<TStamp> &Old = FilesIn(Seen, Id), &New = FilesIn(*Now, Id);
-		if (News == TNews::Files || Off.contains(Id) || (Seen.contains(Id) == Now->contains(Id) && Old == New)) continue;
+		if (News == TNews::Files || (Seen.contains(Id) == Now->contains(Id) && Old == New)) continue;
 		if (!HasOwn(Id) && !HasInfo(Old) && !HasInfo(New)) continue; // some folder of the player's
 		const TModule *Module = Accepted.Find(Id);
 		const bool IsStyle = IsRunning && Module != nullptr && Module->IsInFolder && IsStyleChange(Old, New) && IsStyleChange(FilesIn(Taken, Id), New);
@@ -319,12 +334,7 @@ bool TModuleShelf::Begin(TWhy InWhy)
 	if (!OwnOnly) Files = ReadStamps(); // before the files are read: what is saved while the modules start is seen at the next look
 	const bool IsThere = Files.has_value();
 	// Of a set that failed no one knows whether it can go on; any other waits for the folder.
-	if (!IsThere && IsRunning && InWhy != TWhy::Failed && std::ranges::any_of(Accepted.Modules, &TModule::IsInFolder)) {
-		std::set<std::string, std::less<>> Changed;
-		std::ranges::set_symmetric_difference(Off, OffThen, std::inserter(Changed, Changed.end()));
-		Waiting = std::move(Changed);
-		return false;
-	}
+	if (!IsThere && IsRunning && InWhy != TWhy::Failed && std::ranges::any_of(Accepted.Modules, &TModule::IsInFolder)) return false;
 	if (IsThere) {
 		const auto IsNewlyLocked = [this](const auto &Entry) { return IsLocked(Entry.second) && Seen.contains(Entry.first) && !IsLocked(FilesIn(Seen, Entry.first)); };
 		// It may have been but for a moment.
@@ -348,10 +358,7 @@ bool TModuleShelf::Begin(TWhy InWhy)
 		}
 	}
 	TRefusals Old = Refused;
-	std::set<std::string, std::less<>> OffNow = Off;
 	Before = std::move(Old);
-	OffThen = std::move(OffNow);
-	Waiting.clear();
 	Why = InWhy;
 	if (Why == TWhy::Saved) Refused.clear();
 	HasFolder = IsThere;
@@ -377,15 +384,14 @@ TModulePlan TModuleShelf::Plan() const
 																							   : State->second;
 		if (!IsOwn && !Seen.contains(Id)) continue;
 		if (!IsOwn && !HasFolder) continue;
-		if (Off.contains(Id)) {
-			Result.Notes.emplace(Id, TModuleNote{"off"});
-		} else if (Refusal != Refused.end() && Refusal->second.IsOut) {
+		if (Refusal != Refused.end() && Refusal->second.IsOut) {
 			Result.Notes.emplace(Id, TModuleNote{Refusal->second.Note, true});
 		} else if (Refusal != Refused.end()) {
 			Found.emplace(Id, MakeModule(Id, false, false));
 			Result.Notes.emplace(Id, TModuleNote{Refusal->second.Note, true});
 		} else if (Its == TModuleState::Removed) {
-			Result.Notes.emplace(Id, TModuleNote{"removed by you"});
+			Found.emplace(Id, MakeModule(Id, false, false)); // the next start of the client writes it again
+			Result.Notes.emplace(Id, TModuleNote{std::format("the client's own runs: modules/{} isn't there", Id)});
 		} else if (Its == TModuleState::Unwritable) {
 			Found.emplace(Id, MakeModule(Id, false, false));
 			const bool IsUnread = IsLocked(FilesIn(Seen, Id));
@@ -431,11 +437,7 @@ TModulePlan TModuleShelf::Plan() const
 	}
 	for (const auto &[Id, By] : Result.Replaced) Found.erase(Id);
 
-	// What others need is there, also where the player doesn't want it, and so is the screen: without it there is no map.
-	if (HasOwn(ScreenModule) && !Result.Replaced.contains(ScreenModule) && !Found.contains(std::string(ScreenModule))) {
-		Found.emplace(ScreenModule, MakeModule(std::string(ScreenModule), false, false));
-		Result.Notes.insert_or_assign(std::string(ScreenModule), TModuleNote{"the client's own runs: the game needs it"});
-	}
+	// What others need is there, also where LeaveOut took it away.
 	for (bool IsDone = false; !std::exchange(IsDone, true);) {
 		std::vector<std::string> Missing;
 		for (const auto &[Id, Module] : Found)
@@ -516,7 +518,7 @@ TModuleShelf::TAnswer TModuleShelf::Blame(const TModuleFault &Fault, const TModu
 	const bool IsAnyNew = std::ranges::any_of(Guilty, [this](const std::string &Id) { return HasNewFiles(Id); });
 	for (const std::string &Id : Ids()) {
 		const bool IsGuilty = std::ranges::contains(Guilty, Id) && (HasNewFiles(Id) || !IsAnyNew);
-		if (!IsGuilty && (!HasNewFiles(Id) || Off.contains(Id))) continue;
+		if (!IsGuilty && !HasNewFiles(Id)) continue;
 		std::string Text = Within(Id, Fault.Text);
 		if (IsGuilty) Lines.push_back({Id, std::format("{}: {}", RunsNow(Id) ? "runs, but not as saved last" : "did not start", Text), Fault.Stack});
 		NotTaken.emplace(Id, std::move(Text));
@@ -531,7 +533,6 @@ void TModuleShelf::Accept(TModulePlan Plan)
 	TStamps Files = Seen;
 	Taken = std::move(Files);
 	NotTaken.clear();
-	Unrestored.clear();
 	Accepted = std::move(Plan);
 	Ended.clear();
 	HasFailed = false;
@@ -557,7 +558,7 @@ bool TModuleShelf::LeaveOut(const std::string &Id, const std::string &Text, std:
 			return (Other == Accepted.Replaced.end() ? Need : Other->second) == Id;
 		});
 	};
-	if (Id == ScreenModule || std::ranges::any_of(Accepted.Modules, Needs)) return false;
+	if (IsAlwaysNeeded(Id) || std::ranges::any_of(Accepted.Modules, Needs)) return false;
 	std::string Note = "switched off: " + Within(Id, Text);
 	Lines.push_back({Id, Note, {}});
 	Refused.insert_or_assign(Id, TRefusal{true, std::move(Note), FilesIn(Seen, Id)});
@@ -593,20 +594,6 @@ void TModuleShelf::Restyled(const std::vector<std::string> &Problems, std::vecto
 	}
 }
 
-std::string TModuleShelf::Restore(const std::string &Id)
-{
-	if (OwnOnly) return "this client runs its own modules only";
-	std::string Problem = RestoreModule(Folder, Id, Own);
-	if (!Problem.empty()) {
-		Unrestored.insert_or_assign(Id, Problem);
-		return Problem;
-	}
-	Unrestored.erase(Id);
-	Unwritable.erase(Id);
-	Refused.erase(Id);
-	return {};
-}
-
 std::vector<TModuleShelf::TShown> TModuleShelf::List() const
 {
 	std::vector<TShown> Result;
@@ -615,22 +602,12 @@ std::vector<TModuleShelf::TShown> TModuleShelf::List() const
 		Shown.IsOwn = HasOwn(Id);
 		if (!Shown.IsOwn && !Seen.contains(Id)) continue;
 		const TModule *Running = Accepted.Find(Id);
-		const TModuleState State = OwnOnly || !Shown.IsOwn ? TModuleState::Own : StateNow(Id);
-		const bool IsOutdated = State == TModuleState::Outdated, IsChanged = State == TModuleState::Changed || IsOutdated;
-		Shown.CanRestore = IsChanged || State == TModuleState::Removed;
 		std::error_code Error;
-		const bool IsNoModule = !Shown.IsOwn && !IsModuleThere(Id) && fs::exists(Folder / FromUtf8(Id), Error); // some folder of the player's
-		Shown.IsAbsent = Running == nullptr && (State == TModuleState::Removed || IsNoModule);
-		Shown.IsOn = !Off.contains(Id);
-		Shown.Package = Running != nullptr ? Running->Package : MakeModule(Id, !OwnOnly && (!Shown.IsOwn || State == TModuleState::Own || IsChanged), false).Package;
+		Shown.Package = Running != nullptr ? Running->Package : MakeModule(Id, !Shown.IsOwn, false).Package;
 		const auto Note = Accepted.Notes.find(Id);
 		const auto Wrong = NotTaken.find(Id);
-		if (Shown.IsAbsent) {
-			Shown.State = Shown.IsOwn ? "removed by you" : Shown.Package.Problem;
-		} else if (Running == nullptr && !Shown.IsOn) {
-			Shown.State = "off"; // also where the choice waits: it didn't run before
-		} else if (Waiting.contains(Id)) {
-			Shown.State = std::format("{}: your choice waits until the folder modules can be read", Running != nullptr ? "still runs" : "still off");
+		if (Running == nullptr && !Shown.IsOwn && !IsModuleThere(Id) && fs::exists(Folder / FromUtf8(Id), Error)) {
+			Shown.State = Shown.Package.Problem; // some folder of the player's
 		} else if (Wrong != NotTaken.end()) {
 			const std::string_view What = Running == nullptr ? "did not start" : Running->IsInFolder ? "runs, but not as saved last"
 																									 : "the client's own runs";
@@ -638,24 +615,13 @@ std::vector<TModuleShelf::TShown> TModuleShelf::List() const
 			Shown.IsError = true;
 		} else if (Note != Accepted.Notes.end()) {
 			Shown.State = Note->second.Text;
-			Shown.IsError = Note->second.IsError && Shown.IsOn;
+			Shown.IsError = Note->second.IsError;
 		} else if (Running != nullptr) {
-			Shown.State = IsOutdated ? "changed by you; \"Restore\" brings the newer one" : "runs";
+			Shown.State = "runs";
 		} else {
 			Shown.State = Ended.empty() ? "waits to start" : Ended;
 			Shown.IsError = !Ended.empty() && HasFailed;
 		}
-		if (const auto Problem = Unrestored.find(Id); Problem != Unrestored.end()) Shown.State = std::format("not restored: {}; {}", Problem->second, Shown.State);
-		if (Shown.IsError)
-			Shown.Remark = "error";
-		else if (State == TModuleState::Removed)
-			Shown.Remark = "removed by you";
-		else if (IsChanged)
-			Shown.Remark = IsOutdated ? "changed, newer one here" : "changed by you";
-		else if (Shown.IsOwn)
-			Shown.Remark = "client's";
-		else
-			Shown.Remark = IsNoModule ? "no module" : "yours";
 		Result.push_back(std::move(Shown));
 	}
 	return Result;

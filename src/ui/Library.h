@@ -52,7 +52,7 @@ struct TPageCount {
 	int Corners = 0;
 	const char *Model = nullptr; // while the page is read: the data model of its <body>
 	bool IsScreen = false;       // the modules' page: larger limits, one for all its files
-	bool IsBase = false;         // the styles that all pages begin with, which say how large 1em is
+	bool IsBase = false;         // the styles of all pages, corelib's or a skin's: they say how large 1em is, and have no pictures
 
 	[[nodiscard]] std::string TooManyElements() const;
 	[[nodiscard]] int MostElements() const { return IsScreen ? MaxScreenElements : MaxElements; }

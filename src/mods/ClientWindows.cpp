@@ -5,6 +5,8 @@
 
 #include "mods/ClientWindows.h"
 
+#include "Chats.h"
+#include "ClientVersion.h"
 #include "Creatures.h"
 #include "DialogWindow.h"
 #include "GUI.h"
@@ -16,6 +18,7 @@
 #include "Preferences.h"
 #include "Skins.h"
 #include "Status.h"
+#include "Talk.h"
 #include "Utils.h"
 #include "graphics.h"
 #include "mods/ClientScreen.h"
@@ -53,6 +56,7 @@ constexpr double SavePlacesMs = 5000;
 constexpr int MaxContentHeight = 200; // of a window whose mod doesn't say how high it is
 constexpr int DialogWidth = 300;      // of a dialog's page, where its mod doesn't say it
 constexpr int PictureOfSkins = 4;
+constexpr int PictureOfHints = 2; // of 8.60
 
 // ---- The client's pictures ----
 
@@ -113,12 +117,21 @@ constexpr TSingleSkin SingleSkins[] = {
 	{"bar-health", SKIN_HITPOINTS_BAR},
 	{"bar-mana", SKIN_MANA_BAR},
 	{"box", SKIN_SOUL_CAPACITY_BACKGROUND},
+	{"channel-close", SKIN_CLOSE_CHANNEL_BUTTON_UP},
+	{"channel-close-down", SKIN_CLOSE_CHANNEL_BUTTON_DOWN},
+	{"channel-new", SKIN_NEW_CHANNEL_BUTTON_UP},
+	{"channel-new-down", SKIN_NEW_CHANNEL_BUTTON_DOWN},
 	{"chase", SKIN_CHASE_BUTTON_UP},
 	{"chase-down", SKIN_CHASE_BUTTON_DOWN},
+	{"close", SKIN_CLOSE_BUTTON_UP},
+	{"close-down", SKIN_CLOSE_BUTTON_DOWN},
+	{"color-button", SKIN_COLOR_BUTTON_UP},
+	{"color-button-down", SKIN_COLOR_BUTTON_DOWN},
 	{"compass", SKIN_COMPASS_ROSE},
 	{"defensive", SKIN_DEFENSIVE_BUTTON_UP},
 	{"defensive-down", SKIN_DEFENSIVE_BUTTON_DOWN},
 	{"drop-area", SKIN_SMALL_INVENTORY_DROP_AREA},
+	{"edit-list", SKIN_EDIT_LIST_PICTURE},
 	{"empty-ammo", SKIN_EMPTY_SLOT_10},
 	{"empty-back", SKIN_EMPTY_SLOT_3},
 	{"empty-body", SKIN_EMPTY_SLOT_4},
@@ -135,14 +148,37 @@ constexpr TSingleSkin SingleSkins[] = {
 	{"floor-up-down", SKIN_HIGHER_FLOOR_BUTTON_DOWN},
 	{"help", SKIN_HELP_BUTTON_UP},
 	{"help-down", SKIN_HELP_BUTTON_DOWN},
+	{"icon-button", SKIN_ICON_BUTTON_UP},
+	{"icon-button-down", SKIN_ICON_BUTTON_DOWN},
 	{"icon-health", SKIN_HITPOINTS_ICON},
 	{"icon-mana", SKIN_MANA_ICON},
+	{"ignore", SKIN_IGNORE_BUTTON_UP},
+	{"ignore-down", SKIN_IGNORE_BUTTON_DOWN},
+	{"ignore-throttled", SKIN_IGNORE_BUTTON_UP_THROTTLED},
+	{"large-button", SKIN_LARGE_BUTTON_UP},
+	{"large-button-down", SKIN_LARGE_BUTTON_DOWN},
+	{"medium-button", SKIN_MEDIUM_BUTTON_UP},
+	{"medium-button-down", SKIN_MEDIUM_BUTTON_DOWN},
+	{"minimize", SKIN_MINIMISE_BUTTON_UP},
+	{"minimize-down", SKIN_MINIMISE_BUTTON_DOWN},
 	{"offensive", SKIN_OFFENSIVE_BUTTON_UP},
 	{"offensive-down", SKIN_OFFENSIVE_BUTTON_DOWN},
 	{"options", SKIN_OPTIONS_BUTTON_UP},
 	{"options-down", SKIN_OPTIONS_BUTTON_DOWN},
+	{"outfit-next", SKIN_NEXT_OUTFIT_BUTTON_UP},
+	{"outfit-next-down", SKIN_NEXT_OUTFIT_BUTTON_DOWN},
+	{"outfit-previous", SKIN_PREVIOUS_OUTFIT_BUTTON_UP},
+	{"outfit-previous-down", SKIN_PREVIOUS_OUTFIT_BUTTON_DOWN},
+	{"resizer", SKIN_RESIZER},
+	{"restore", SKIN_MAXIMISE_BUTTON_UP},
+	{"restore-down", SKIN_MAXIMISE_BUTTON_DOWN},
+	{"say", SKIN_SAY_BUTTON_UP},
+	{"say-down", SKIN_SAY_BUTTON_DOWN},
 	{"secure", SKIN_SECURE_BUTTON_UP},
 	{"secure-down", SKIN_SECURE_BUTTON_DOWN},
+	{"server-messages", SKIN_SERVER_MESSAGES_BUTTON_UP},
+	{"server-messages-down", SKIN_SERVER_MESSAGES_BUTTON_DOWN},
+	{"slot", SKIN_CONTAINER_SLOT},
 	{"slot-body", SKIN_SLOT_FRAME},
 	{"slot-highlight", SKIN_SLOT_HIGHLIGHT},
 	{"stand", SKIN_STAND_BUTTON_UP},
@@ -170,6 +206,18 @@ constexpr TSingleSkin SingleSkins[] = {
 	{"state-strengthened", SKIN_STATE_STRENGTHENED},
 	{"states", SKIN_PLAYER_STATES_BACKGROUND},
 	{"states-edge", SKIN_PLAYER_STATES_EDGE_RIGHT},
+	{"tab", SKIN_TAB_INACTIVE},
+	{"tab-active", SKIN_TAB_ACTIVE},
+	{"tabs-left", SKIN_TABS_LEFT_BUTTON_UP},
+	{"tabs-left-down", SKIN_TABS_LEFT_BUTTON_DOWN},
+	{"tabs-right", SKIN_TABS_RIGHT_BUTTON_UP},
+	{"tabs-right-down", SKIN_TABS_RIGHT_BUTTON_DOWN},
+	{"up", SKIN_HIGHER_CONTAINER_BUTTON_UP},
+	{"up-down", SKIN_HIGHER_CONTAINER_BUTTON_DOWN},
+	{"whisper", SKIN_WHISPER_BUTTON_UP},
+	{"whisper-down", SKIN_WHISPER_BUTTON_DOWN},
+	{"yell", SKIN_YELL_BUTTON_UP},
+	{"yell-down", SKIN_YELL_BUTTON_DOWN},
 	{"zoom-in", SKIN_ZOOM_IN_BUTTON_UP},
 	{"zoom-in-down", SKIN_ZOOM_IN_BUTTON_DOWN},
 	{"zoom-out", SKIN_ZOOM_OUT_BUTTON_UP},
@@ -227,8 +275,15 @@ bool ReadOutfit(const ui::TOutfit &Outfit, ui::TThing &Out)
 	return true;
 }
 
+// Its sides stand in the 8 bytes after the first 16: what is too large isn't unpacked.
 bool ReadPng(std::string_view Bytes, ui::TPixels &Out)
 {
+	if (Bytes.size() < 24) return false;
+	for (const std::size_t At : {16, 20}) {
+		std::uint32_t Side = 0;
+		for (const char Byte : Bytes.substr(At, 4)) Side = Side << 8 | static_cast<unsigned char>(Byte);
+		if (Side == 0 || Side > static_cast<std::uint32_t>(ui::MaxPictureSize)) return false;
+	}
 	const TSurfacePointer File(SDL_LoadPNG_IO(SDL_IOFromConstMem(Bytes.data(), Bytes.size()), true));
 	if (File == nullptr || File->w <= 0 || File->h <= 0 || File->w > ui::MaxPictureSize || File->h > ui::MaxPictureSize) return false;
 	const TSurfacePointer Its(SDL_ConvertSurface(File.get(), SDL_PIXELFORMAT_ARGB8888));
@@ -250,6 +305,62 @@ template <typename TJob> bool Try(TJob Job)
 	} catch (...) {
 		return false;
 	}
+}
+
+// ---- The lines of the console ----
+
+// The colour's, as TTalk::GetColor groups them.
+std::string_view KindOf(int Mode)
+{
+	switch (Mode) {
+	case TALK_SAY: return "say";
+	case TALK_WHISPER: return "whisper";
+	case TALK_YELL: return "yell";
+	case TALK_PRIVATE_MESSAGE: return "private";
+	case TALK_CHANNEL_CALL: return "channel";
+	case TALK_GAMEMASTER_REQUEST: return "request";
+	case TALK_GAMEMASTER_ANSWER:
+	case TALK_PLAYER_ANSWER: return "answer";
+	case TALK_GAMEMASTER_BROADCAST:
+	case TALK_GAMEMASTER_CHANNELCALL:
+	case TALK_GAMEMASTER_MESSAGE:
+	case TALK_ANONYMOUS_BROADCAST:
+	case TALK_ANONYMOUS_CHANNELCALL:
+	case TALK_ANONYMOUS_MESSAGE: return "gamemaster";
+	case TALK_ORANGE_CHANNELCALL: return "orange";
+	case TALK_ANIMAL_LOW:
+	case TALK_ANIMAL_LOUD: return "monster";
+	case TALK_ADMIN_MESSAGE: return "admin";
+	case TALK_EVENT_MESSAGE:
+	case TALK_EVENT_STATUS_MESSAGE: return "event";
+	case TALK_STATUS_MESSAGE:
+	case TALK_STATUS_ONLY_MESSAGE: return "status";
+	case TALK_INFO_MESSAGE: return "info";
+	case TALK_BLUE_CONSOLE_MESSAGE: return "blue";
+	case TALK_NPC_FROM: return "npc";
+	case TALK_NPC_TO: return "npcTo";
+	case TALK_CHANNEL_MESSAGE: return "channelMessage";
+	default: return "red"; // 8.60's 26, too
+	}
+}
+
+bool ReadChatLines(std::string_view Channel, ui::TChatState &State, std::vector<ui::TChatLine> &Out)
+{
+	const TMainWindow *const Main = ::GUI().MainWindow.get();
+	const TChats::TChat *const Chat = Main == nullptr || Main->Chats == nullptr ? nullptr : Main->Chats->Find(text::Utf8ToCp1252(Channel));
+	if (Chat == nullptr) return false;
+	const TTalkBuffer &Buffer = *Chat->Buffer;
+	ui::TChatState Now;
+	Now.Version = static_cast<unsigned>(Chat->Opening) * 2 + (::Preferences().GetTimeStamps() ? 1 : 0);
+	Now.First = Buffer.first != nullptr ? Buffer.first->Id : Buffer.LastId + 1;
+	Now.Last = Buffer.LastId;
+	Now.Count = Buffer.lines;
+	const int Known = Now.Version == State.Version ? State.Last : 0;
+	for (const TTalkLine *Line = Buffer.last; Line != nullptr && Line->Id > Known; Line = Line->Previous)
+		Out.push_back({Line->Id, text::Cp1252ToUtf8(Line->GetText()), std::string(KindOf(Line->Mode)), In(Line->Mode, TALK_ADMIN_MESSAGE, TALK_INFO_MESSAGE)});
+	std::ranges::reverse(Out);
+	State = Now;
+	return true;
 }
 
 class TClientPictures final : public ui::IPictures {
@@ -276,7 +387,26 @@ public:
 	}
 	bool Skins(ui::TPixels &Out) override
 	{
-		return Try([&] { return ::Graphics().ReadPicture(PictureOfSkins, Out.Colors, Out.Width, Out.Height); });
+		return Try([&] {
+			if (!::Graphics().ReadPicture(PictureOfSkins, Out.Colors, Out.Width, Out.Height)) return false;
+			if (HasEventHelp(::Preferences().GetClientVersion())) return true;
+			ui::TPixels Hints; // 8.60's tutorial hints: below the skins
+			if (!::Graphics().ReadPicture(PictureOfHints, Hints.Colors, Hints.Width, Hints.Height)) return true;
+			const int Width = (std::max)(Out.Width, Hints.Width);
+			ui::TPixels Both;
+			Both.Width = Width;
+			Both.Height = Out.Height + Hints.Height;
+			Both.Colors.resize(static_cast<std::size_t>(Width) * static_cast<std::size_t>(Both.Height));
+			const auto Copy = [&](const ui::TPixels &From, int Top) {
+				for (int y = 0; y < From.Height; ++y)
+					std::copy_n(From.Colors.begin() + static_cast<std::ptrdiff_t>(y) * From.Width, From.Width, Both.Colors.begin() + static_cast<std::ptrdiff_t>(Top + y) * Width);
+			};
+			Copy(Out, 0);
+			Copy(Hints, Out.Height);
+			HintsTop = Out.Height;
+			Out = std::move(Both);
+			return true;
+		});
 	}
 	bool Skin(std::string_view Name, ui::TSkinParts &Out) override
 	{
@@ -292,7 +422,18 @@ public:
 			else if (Name == "window")
 				Out = SkinFrame(SKIN_DIALOG_CORNER_TOPLEFT, SKIN_DIALOG_EDGE_TOP, SKIN_DIALOG_CORNER_TOPRIGHT, SKIN_DIALOG_EDGE_LEFT, SKIN_DIALOG_BACKGROUND, SKIN_DIALOG_EDGE_RIGHT,
 					SKIN_DIALOG_CORNER_BOTTOMLEFT, SKIN_DIALOG_EDGE_BOTTOM, SKIN_DIALOG_CORNER_BOTTOMRIGHT);
-			else if (Name == "panel")
+			else if (Name == "console")
+				Out = SkinFrame(SKIN_CONSOLE_CORNER_TOPLEFT, SKIN_CONSOLE_EDGE_TOP, SKIN_CONSOLE_CORNER_TOPRIGHT, SKIN_CONSOLE_EDGE_LEFT, SKIN_CONSOLE_BACKGROUND, SKIN_CONSOLE_EDGE_RIGHT,
+					SKIN_CONSOLE_CORNER_BOTTOMLEFT, SKIN_CONSOLE_EDGE_BOTTOM, SKIN_CONSOLE_CORNER_BOTTOMRIGHT);
+			else if (Name == "console-text") // around its lines
+				Out = SkinFrame(SKIN_CONSOLETEXT_CORNER_TOPLEFT, SKIN_CONSOLETEXT_EDGE_TOP, SKIN_CONSOLETEXT_CORNER_TOPRIGHT, SKIN_CONSOLETEXT_EDGE_LEFT, SKIN_NONE, SKIN_CONSOLETEXT_EDGE_RIGHT,
+					SKIN_CONSOLETEXT_CORNER_BOTTOMLEFT, SKIN_CONSOLETEXT_EDGE_BOTTOM, SKIN_CONSOLETEXT_CORNER_BOTTOMRIGHT);
+			else if (Name == "tabs-left-unread" || Name == "tabs-left-flashing" || Name == "tabs-right-unread" || Name == "tabs-right-flashing") { // before 8.60 they show nothing of it
+				const bool IsLeft = Name.starts_with("tabs-left"), IsUnread = Name.ends_with("unread");
+				if (!HasSkins860(::Preferences().GetClientVersion())) Out = Alone(IsLeft ? SKIN_TABS_LEFT_BUTTON_UP : SKIN_TABS_RIGHT_BUTTON_UP);
+				else if (IsLeft) Out = Alone(IsUnread ? SKIN_TABS_LEFT_BUTTON_UNREAD : SKIN_TABS_LEFT_BUTTON_FLASHING);
+				else Out = Alone(IsUnread ? SKIN_TABS_RIGHT_BUTTON_UNREAD : SKIN_TABS_RIGHT_BUTTON_FLASHING);
+			} else if (Name == "panel")
 				Out = SkinFrame(SKIN_PANEL_CORNER_TOPLEFT, SKIN_PANEL_EDGE_TOP, SKIN_PANEL_CORNER_TOPRIGHT, SKIN_PANEL_EDGE_LEFT, SKIN_PANEL_BACKGROUND, SKIN_PANEL_EDGE_RIGHT,
 					SKIN_PANEL_CORNER_BOTTOMLEFT, SKIN_PANEL_EDGE_BOTTOM, SKIN_PANEL_CORNER_BOTTOMRIGHT);
 			else if (Name == "background")
@@ -308,21 +449,26 @@ public:
 			else if (Name == "line" || Name == "line-vertical") // two pixels between two parts of a window
 				Out = Name == "line" ? SkinFrame(SKIN_NONE, SKIN_FRAME_EDGE_TOP, SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_FRAME_EDGE_BOTTOM, SKIN_NONE)
 									 : SkinFrame(SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_FRAME_EDGE_LEFT, SKIN_NONE, SKIN_FRAME_EDGE_RIGHT, SKIN_NONE, SKIN_NONE, SKIN_NONE);
-			else if (Name == "slot")
-				Out = Alone(SKIN_CONTAINER_SLOT);
-			else if (Name == "resizer")
-				Out = Alone(SKIN_RESIZER);
-			else if (Name == "close" || Name == "close-down")
-				Out = Alone(Name == "close" ? SKIN_CLOSE_BUTTON_UP : SKIN_CLOSE_BUTTON_DOWN);
-			else if (Name == "minimize" || Name == "minimize-down")
-				Out = Alone(Name == "minimize" ? SKIN_MINIMISE_BUTTON_UP : SKIN_MINIMISE_BUTTON_DOWN);
-			else if (Name == "restore" || Name == "restore-down")
-				Out = Alone(Name == "restore" ? SKIN_MAXIMISE_BUTTON_UP : SKIN_MAXIMISE_BUTTON_DOWN);
-			else if (Name == "up" || Name == "up-down")
-				Out = Alone(Name == "up" ? SKIN_HIGHER_CONTAINER_BUTTON_UP : SKIN_HIGHER_CONTAINER_BUTTON_DOWN);
 			else if (Name == "button" || Name == "button-down")
 				Out = Cut(AreaOf(Name == "button" ? SKIN_BUTTON_UP : SKIN_BUTTON_DOWN), 3);
-			else if (Name == "small-button" || Name == "small-button-down")
+			else if (Name == "menu")
+				Out = SkinFrame(SKIN_MENU_CORNER_TOPLEFT, SKIN_MENU_EDGE_TOP, SKIN_MENU_CORNER_TOPRIGHT, SKIN_MENU_EDGE_LEFT, SKIN_MENU_BACKGROUND, SKIN_MENU_EDGE_RIGHT,
+					SKIN_MENU_CORNER_BOTTOMLEFT, SKIN_MENU_EDGE_BOTTOM, SKIN_MENU_CORNER_BOTTOMRIGHT);
+			else if (Name == "check-frame")
+				Out = SkinFrame(SKIN_NONE, SKIN_CHECKBOX_EDGE_TOP, SKIN_NONE, SKIN_CHECKBOX_EDGE_LEFT, SKIN_NONE, SKIN_CHECKBOX_EDGE_RIGHT, SKIN_NONE, SKIN_CHECKBOX_EDGE_BOTTOM, SKIN_NONE);
+			else if (Name == "progress" || Name == "progress-filled")
+				Out = Name == "progress" ? SkinFrame(SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_PROGRESS_LEFT, SKIN_PROGRESS_MIDDLE, SKIN_PROGRESS_RIGHT, SKIN_NONE, SKIN_NONE, SKIN_NONE)
+										 : SkinFrame(SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_PROGRESS_FILLED_LEFT, SKIN_PROGRESS_FILLED_MIDDLE, SKIN_PROGRESS_FILLED_RIGHT, SKIN_NONE, SKIN_NONE, SKIN_NONE);
+			else if (Name.starts_with("hint-picture-")) { // only where Skins has them
+				int Number = 0;
+				for (const char Digit : Name.substr(13)) Number = Number * 10 + (Digit - '0');
+				const TRect Part = TutorialHintImage(Number);
+				if (!HasEventHelp(::Preferences().GetClientVersion())) Out.Areas[TParts::Middle] = {Part.x, Part.y + HintsTop, Part.width, Part.height};
+			} else if (Name.starts_with("mark-")) { // its type, from 0 on
+				int Type = 0;
+				for (const char Digit : Name.substr(5)) Type = Type * 10 + (Digit - '0');
+				Out = Alone(MarkSkin(Type, HasSkins860(::Preferences().GetClientVersion())));
+			} else if (Name == "small-button" || Name == "small-button-down")
 				Out = Alone(Name == "small-button" ? SKIN_SMALL_BUTTON_UP : SKIN_SMALL_BUTTON_DOWN);
 			else if (Name.starts_with("skull-"))
 				Out = Numbered(Skulls);
@@ -332,9 +478,10 @@ public:
 				Out = Numbered(Emblems);
 			else if (Name.starts_with("vip-"))
 				Out = Numbered(VipIcons);
-			else if (Name == "field") {
+			else if (Name == "field" || Name == "field-shut" || Name == "list") {
 				Out = SkinFrame(SKIN_NONE, SKIN_FRAME_EDGE_TOP, SKIN_NONE, SKIN_FRAME_EDGE_LEFT, SKIN_NONE, SKIN_FRAME_EDGE_RIGHT, SKIN_NONE, SKIN_FRAME_EDGE_BOTTOM, SKIN_NONE);
-				Out.Fill = 0xFF363636U;
+				Out.Fill = Name == "field" ? 0xFF363636U : Name == "list" ? 0xFF404040U
+																		  : 0xFF474747U;
 			} else if (Name == "check-on" || Name == "check-off")
 				Out = Alone(Name == "check-on" ? SKIN_CHECKBOX_CHECKED : SKIN_CHECKBOX_UNCHECKED);
 			else if (Name == "icon-skills")
@@ -395,6 +542,10 @@ public:
 	{
 		return Try([&] { return DrawMinimap(View, Width, Height, State, Out); });
 	}
+	bool ChatLines(std::string_view Channel, ui::TChatState &State, std::vector<ui::TChatLine> &Out) override
+	{
+		return Try([&] { return ReadChatLines(Channel, State, Out); });
+	}
 	bool Png(std::string_view Bytes, ui::TPixels &Out) override
 	{
 		return Try([&] { return ReadPng(Bytes, Out); });
@@ -402,10 +553,16 @@ public:
 	std::string ClipboardText() override
 	{
 		if (IsClipboardEmpty()) return {};
-		const char *Text = GetClipboardText();
-		return Text == nullptr ? std::string() : text::Cp1252ToUtf8(Text);
+		char *const Text = GetClipboardText();
+		if (Text == nullptr) return {};
+		std::string Its = text::Cp1252ToUtf8(Text);
+		for (volatile char *Letter = Text; *Letter != 0; ++Letter) *Letter = 0; // it may be a password, and the client's copy stays until the next one
+		return Its;
 	}
 	void SetClipboardText(std::string_view Text) override { ::Interaction().CheckClipboardText(text::Utf8ToCp1252(Text)); }
+
+private:
+	int HintsTop = 0; // in what Skins gave
 };
 
 std::string PageText(char Letter) { return text::Cp1252ToUtf8({&Letter, 1}); }
@@ -524,6 +681,21 @@ public:
 	{
 		if (IsOver || !ui::StartPages(Pictures)) return "the client can't show windows of modules";
 		return ui::SetBaseStyle(Text);
+	}
+	std::string SetSkinStyle(std::string_view Text) override
+	{
+		if (IsOver || !ui::StartPages(Pictures)) return "the client can't show windows of modules";
+		return ui::SetSkinStyle(Text);
+	}
+	std::string SetSkinPicture(std::string_view Png) override
+	{
+		if (IsOver) return {};
+		ui::TPixels Its;
+		if (!Png.empty() && !ReadPng(Png, Its)) return "it can't be read";
+		if (::Graphics().SetSkinPicture(PictureOfSkins, std::move(Its.Colors), Its.Width, Its.Height)) return {};
+		ui::TPixels Own;
+		(void)::Graphics().ReadPicture(PictureOfSkins, Own.Colors, Own.Width, Own.Height);
+		return std::format("it has {}x{} pixels, and the client's picture {}x{}", Its.Width, Its.Height, Own.Width, Own.Height);
 	}
 
 	void End() noexcept override
@@ -665,7 +837,7 @@ private:
 			TMod &Mod = ModOf(Request);
 			if (!Show(Window, Request, Place, Force)) {
 				if (Mod.WithoutRoom.insert(Request.Name).second)
-					Tell(Request.ModName, std::format("{}: no room in the side bar. Options, Mods, \"Show windows\" opens it.", Window.Page->Title()), false);
+					Tell(Request.ModName, std::format("{}: no room in the side bar.{}", Window.Page->Title(), Request.ModId.starts_with('@') ? "" : " Options, Mods, \"Show windows\" opens it."), false);
 				Remove(Its);
 				return std::nullopt;
 			}
@@ -693,7 +865,7 @@ private:
 			Window.Page->SetSize(Width, MaxContentHeight);
 			PageHeight = Window.Page->ContentHeight();
 		}
-		AskForModDialog({*Window.Body, *this, Window.Number, ClientText(Window.Page->Title()), ClientText(Window.ModName), Width, PageHeight});
+		AskForModDialog({*Window.Body, *this, Window.Number, ClientText(Window.Page->Title()), ClientText(Window.ModName), Width, PageHeight, Window.ModId.starts_with('@')});
 		Window.IsOpen = true;
 	}
 
@@ -805,6 +977,12 @@ private:
 std::unique_ptr<IClientWindows> MakeClientWindows(IModGame &Game, std::filesystem::path Data)
 {
 	return std::make_unique<TClientWindows>(Game, std::move(Data));
+}
+
+std::string_view SkinName(int Skin)
+{
+	const auto *const Its = std::ranges::find(SingleSkins, Skin, &TSingleSkin::Skin);
+	return Its == std::end(SingleSkins) ? std::string_view() : Its->Name;
 }
 
 } // namespace patella::mods

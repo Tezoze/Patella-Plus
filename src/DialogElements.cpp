@@ -675,6 +675,8 @@ constexpr std::array<TRect, TUTORIALHINTIMAGES> TutorialHintImages{{
 }};
 } // namespace
 
+TRect TutorialHintImage(int Image) { return TutorialHintImages.at(static_cast<std::size_t>(Image)); }
+
 TTutorialHintImage::TTutorialHintImage(int _Image) : Image(_Image)
 {
 	PATELLA_ASSERT_VALUES(Image>=0&&Image<TUTORIALHINTIMAGES, Image);

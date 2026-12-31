@@ -137,6 +137,9 @@ public:
 	void ResetVideoCache();
 	void ReloadFiles();                                                         // Patella-Plus: another client version's Tibia.spr and Tibia.pic
 	[[nodiscard]] unsigned GetFileGeneration() const { return FileGeneration; } // counts up with each ReloadFiles
+	// Patella-Plus: a skin's own pixels (D3DCOLORs) over one of the pictures: those that are opaque, until the next ReloadFiles.
+	// Empty Pixels: none. False: that picture has another size, and nothing has changed.
+	bool SetSkinPicture(int PictureNumber, std::vector<std::uint32_t> Pixels, int Width, int Height);
 	void Exit();
 
 	// The files and the fonts.
@@ -150,6 +153,7 @@ public:
 
 	// The memory cache.
 	void InitMemoryCache(int MemoryCacheBytes);
+	void EmptyMemoryCache();
 	void TouchMemoryItem(int Position);
 	[[nodiscard]] int FindMemorySprite(int SpriteNumber) const;
 	[[nodiscard]] int FindMemoryPicture(int PictureNumber, int TileX, int TileY) const;
@@ -254,6 +258,8 @@ private:
 	std::unique_ptr<TPicture[]> Pictures{};
 	std::unique_ptr<TFontInfo[]> Fonts{};
 	unsigned FileGeneration{1};
+	std::vector<std::uint32_t> SkinPixels; // as wide as the picture
+	int SkinPictureNumber{};
 };
 
 } // namespace patella

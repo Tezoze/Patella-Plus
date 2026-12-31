@@ -1,0 +1,8 @@
+<rml>
+<head>
+	<title>Slider</title>
+</head>
+<body>
+	<input type="range" class="corelib-slider amount" step="1"/>
+</body>
+</rml>

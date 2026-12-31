@@ -1,0 +1,3 @@
+/* The styles of all modules are of one screen: each rule here begins with .game-report. */
+.game-report-hint { text-align: right; color: #c0c0c0; }
+.game-report-hint.missing { color: #c04040; }

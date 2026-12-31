@@ -1,0 +1,8 @@
+<rml>
+<head>
+	<title>Long field</title>
+</head>
+<body>
+	<textarea class="corelib-field" wrap="wrap"></textarea>
+</body>
+</rml>
