@@ -7,6 +7,7 @@
 #include "types/IndexedVector.h"
 #include "Preferences.h"
 #include "ClientVersion.h"
+#include "Creatures.h"
 #include "common.h"
 #include "platform/Platform.h"
 #include "types/File.h"
@@ -606,8 +607,8 @@ void patella::TTalk::ShowPermanentIgnoreWarning()
 		if (IgnoreList(o) != nullptr && strlen(IgnoreList(o)->Addressee) != 0 && IgnoreList(o)->Permanent)
 			Counter++;
 	if (Counter > 0) {
-		PATELLA_ASSERT(DefaultTextBuffer!=nullptr);
-		AddTextBufferLine(DefaultTextBuffer, 0, TextPermanentlyIgnoring, TALK_EVENT_STATUS_MESSAGE, nullptr, 0);
+		PATELLA_ASSERT(MessagesBuffer()!=nullptr);
+		AddTextBufferLine(MessagesBuffer(), 0, TextPermanentlyIgnoring, TALK_EVENT_STATUS_MESSAGE, nullptr, 0);
 		ConsoleChanged = true;
 	}
 }
@@ -659,7 +660,7 @@ void patella::TTalk::AddConsoleText(uint32 StatementID, const char *Text, int Ta
 	}
 	}
 	if (Broadcast) {
-		TTalkBuffer *TargetBuffer = DefaultTextBuffer;
+		TTalkBuffer *TargetBuffer = MessagesBuffer();
 		PATELLA_ASSERT(TargetBuffer!=nullptr);
 		AddTextBufferLine(TargetBuffer, StatementID, Text, TalkMode, Name, Time, Level); // Level: 8.60's broadcasters'
 		for (int i = ConsoleFilterList.min; i <= ConsoleFilterList.max; i++) {
@@ -682,12 +683,15 @@ void patella::TTalk::AddChannelNotice(const char *Addressee, const char *Text, i
 			TargetBuffer = Filter->TextBuffer;
 	}
 	if (TargetBuffer != nullptr)
-		AddTextBufferLine(TargetBuffer, 0, Text, TALK_BLUE_CONSOLE_MESSAGE, Addressee, 0);
+		// Patella-Plus: with the player's level from 8.00 on (Tibia.exe 8.00 FUN_00535290, 8.60 FUN_0054efe0).
+		AddTextBufferLine(TargetBuffer, 0, Text, TALK_BLUE_CONSOLE_MESSAGE, Addressee, 0, patella::HasSpeakerLevel(Preferences().GetClientVersion()) ? PlayerState().GetLevel() : 0);
 }
 void patella::TTalk::ClearDefaultTextBuffer()
 {
 	if (DefaultTextBuffer != nullptr)
 		DefaultTextBuffer->Clear();
+	if (ServerLogBuffer != nullptr)
+		ServerLogBuffer->Clear();
 	ConsoleChanged = true;
 }
 void patella::TTalk::ClearTextBuffer(TTalkBuffer *TextBuffer)
@@ -739,7 +743,7 @@ TTalkBuffer *patella::TTalk::CreateTextBuffer(int ReceiveTalkMode, int SendTalkM
 }
 void patella::TTalk::DeleteTextBuffer(TTalkBuffer *TextBuffer)
 {
-	if (TextBuffer != DefaultTextBuffer) {
+	if (TextBuffer != DefaultTextBuffer && TextBuffer != ServerLogBuffer) {
 		const int Filter = FindTextBuffer(TextBuffer, ConsoleFilterList);
 		PATELLA_ASSERT(Filter!=-1);
 		delete ConsoleFilterList(Filter);
@@ -1032,6 +1036,11 @@ void patella::TTalk::Init()
 	IgnoreListEnabled = true;
 	Reset();
 	DefaultTextBuffer = new (std::nothrow) TTalkBuffer(TALK_SAY);
+	ServerLogBuffer = new (std::nothrow) TTalkBuffer(TALK_SAY);
+}
+TTalkBuffer *patella::TTalk::MessagesBuffer() const
+{
+	return patella::HasServerLog(Preferences().GetClientVersion()) ? ServerLogBuffer : DefaultTextBuffer;
 }
 TPrivateChannel::TPrivateChannel(int TalkMode, int _ChannelID) : TChannelTalkBuffer(TalkMode, _ChannelID)
 {
@@ -1042,13 +1051,15 @@ void patella::TTalk::Exit()
 	ClearBuddyIgnore();
 	ClearTemporaryIgnore();
 	ClearIgnoreList();
-	if (DefaultTextBuffer != nullptr) {
-		DefaultTextBuffer->TTalkBuffer::~TTalkBuffer(); // non-virtual, by its qualified name
-		// Patella-Plus: the memory goes back the way Init's new got it (the original's free; AddressSanitizer's
-		// alloc-dealloc-mismatch).
-		::operator delete(DefaultTextBuffer);
+	for (TTalkBuffer **const Buffer : {&DefaultTextBuffer, &ServerLogBuffer}) {
+		if (*Buffer != nullptr) {
+			(*Buffer)->TTalkBuffer::~TTalkBuffer(); // non-virtual, by its qualified name
+			// Patella-Plus: the memory goes back the way Init's new got it (the original's free; AddressSanitizer's
+			// alloc-dealloc-mismatch).
+			::operator delete(*Buffer);
+		}
+		*Buffer = nullptr;
 	}
-	DefaultTextBuffer = nullptr;
 }
 
 // NOLINTEND(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)

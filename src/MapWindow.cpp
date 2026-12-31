@@ -1010,7 +1010,9 @@ void TMapWindow::DrawField(int posx, int posy, int FieldX, int FieldY, int Field
 	int x = FieldX, y = FieldY, z = FieldZ;
 	Map().MapToWorld(&x, &y, &z);
 	TObject Obj = Map().GetFirstObject(FieldX, FieldY, FieldZ);
-	if (Obj.Type == 0 && FieldZ == 0 && Mode == 0 && IsFieldVisible(FieldX, FieldY, 0))
+	// Patella-Plus: from 8.00 on also below what isn't a full ground.
+	const bool IsOpen = Obj.Type == 0 || (patella::IsBlackBelowPartGround(ObjectTypes().LoadedVersion) && !ObjectTypes().GetObjectFlag(Obj, FULLBANK));
+	if (IsOpen && FieldZ == 0 && Mode == 0 && IsFieldVisible(FieldX, FieldY, 0))
 		DrawFieldSprite(posx, posy, 0, false, 0, 0, nullptr);
 	bool Lying = false;
 	int Elevation = 0;

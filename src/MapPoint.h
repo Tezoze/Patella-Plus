@@ -91,10 +91,10 @@ inline void ClearPointObjects(TMapPoint &Point) noexcept
 }
 
 // AddObject's position for Obj: ground objects first, then borders, bottom objects, top objects, and new creatures
-// above the creatures, other objects below them. OBJECTS_PER_POINT on a full point when Obj belongs on top: AddObject
+// above the creatures (OldestFirst, 8.60's: below them), other objects below them. OBJECTS_PER_POINT on a full point when Obj belongs on top: AddObject
 // then drops it. GetFlag is GetObjectFlag, passed as a parameter.
 template <class FlagFunction>
-[[nodiscard]] int AddPosition(const TMapPoint &Point, const TObject &Obj, FlagFunction GetFlag)
+[[nodiscard]] int AddPosition(const TMapPoint &Point, const TObject &Obj, bool OldestFirst, FlagFunction GetFlag)
 {
 	int Position;
 	for (Position = 0; Position < PointObjectCount(Point); Position++) {
@@ -111,7 +111,7 @@ template <class FlagFunction>
 					if (GetFlag(Obj.Type, TOP) && !GetFlag(Here.Type, TOP))
 						break;
 					if (GetFlag(Obj.Type, TOP) == GetFlag(Here.Type, TOP)
-						&& (Obj.Type == CREATURE || Here.Type != CREATURE))
+						&& ((Obj.Type == CREATURE && !OldestFirst) || Here.Type != CREATURE))
 						break;
 				}
 			}

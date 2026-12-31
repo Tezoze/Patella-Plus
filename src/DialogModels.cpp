@@ -564,7 +564,7 @@ void EndTutorialHint(int Hint)
 			else if (!InToken) Line.push_back(Letter == '\n' ? ' ' : Letter);
 		}
 		Talk().AddConsoleText(0, Line.c_str(), TALK_EVENT_STATUS_MESSAGE, nullptr, -1, 0);
-		Interaction().AddMessage(MESSAGE_SHOW_DEFAULT_CHANNEL, 0, 0);
+		Interaction().AddMessage(MESSAGE_SHOW_SERVER_LOG, 0, 0);
 	}
 	Help().StartTutorialHighlight(Hint);
 	Close();

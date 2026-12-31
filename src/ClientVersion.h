@@ -71,6 +71,9 @@ inline constexpr std::array<int, 4> ClientVersions{CLIENT_VERSION_740, CLIENT_VE
 [[nodiscard]] constexpr bool HasAddons(int Version) { return Version >= CLIENT_VERSION_800; }
 // Stamina in the player's statistics (0xa0) and its bar in the skills window.
 [[nodiscard]] constexpr bool HasStamina(int Version) { return Version >= CLIENT_VERSION_800; }
+// The lowest level's field is black below everything that isn't a full ground (FULLBANK), not only where it is empty: else
+// what was there before shows through (Tibia.exe 8.00 FUN_004dc110, 8.60 FUN_004f1620).
+[[nodiscard]] constexpr bool IsBlackBelowPartGround(int Version) { return Version >= CLIENT_VERSION_800; }
 // The speaker's level after the name in talk (0xaa), shown in the console.
 [[nodiscard]] constexpr bool HasSpeakerLevel(int Version) { return Version >= CLIENT_VERSION_800; }
 // The player's states are a word (0xa2), bit 8 drowning.
@@ -118,6 +121,11 @@ inline constexpr std::array<int, 4> ClientVersions{CLIENT_VERSION_740, CLIENT_VE
 [[nodiscard]] constexpr int GamemasterRights(int Version) { return Version >= CLIENT_VERSION_860 ? 20 : 32; }
 // A new creature's guild war emblem, every creature's unpassable byte (0x61, 0x62, 0x92), black skull, shields 5-10.
 [[nodiscard]] constexpr bool HasCreatureMarks860(int Version) { return Version >= CLIENT_VERSION_860; }
+// A creature that steps on a field goes behind those already there (Tibia.exe 8.60 FUN_004e2d60); 7.72's and 8.00's newest is in front
+// (8.00 FUN_004ce0f0). The server counts the same way, so another order would move the wrong creature.
+[[nodiscard]] constexpr bool HasCreaturesOldestFirst(int Version) { return Version >= CLIENT_VERSION_860; }
+// Info and status messages in the console and the time before each line begin on, and are kept apart from the older versions'.
+[[nodiscard]] constexpr bool HasConsoleOptions860(int Version) { return Version >= CLIENT_VERSION_860; }
 // The stack position after the field in AddObject (0x6a).
 [[nodiscard]] constexpr bool HasAddObjectPosition(int Version) { return Version >= CLIENT_VERSION_860; }
 // Capacity a quad in hundredths of an ounce (0xa0).
@@ -128,6 +136,8 @@ inline constexpr std::array<int, 4> ClientVersions{CLIENT_VERSION_740, CLIENT_VE
 [[nodiscard]] constexpr bool HasAttackSequence(int Version) { return Version >= CLIENT_VERSION_860; }
 // 8.60's talk modes and text message classes, the NPCs channel (0xfffe), its close packet 0x9e.
 [[nodiscard]] constexpr bool UsesTalkModes860(int Version) { return Version >= CLIENT_VERSION_860; }
+// The console's second tab, "Server Log": it gets the server's and the client's own messages, not "Default".
+[[nodiscard]] constexpr bool HasServerLog(int Version) { return Version >= CLIENT_VERSION_860; }
 // The NPC trade window (0x79-0x7c both ways).
 [[nodiscard]] constexpr bool HasNpcTrade(int Version) { return Version >= CLIENT_VERSION_860; }
 // Tutorial hints (0xdc).

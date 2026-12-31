@@ -20,7 +20,7 @@ namespace patella {
 class TChats {
 public:
 	struct TChat {
-		std::string Key;   // the same as long as it is open: "default", "channel-5", "private-Anna"
+		std::string Key;   // the same as long as it is open: "default", "log", "channel-5", "private-Anna"
 		std::string Title; // trimmed
 		TTalkBuffer *Buffer;
 		bool IsUnread = false; // lines came while it wasn't in front; for that one it means nothing
@@ -48,8 +48,7 @@ public:
 	[[nodiscard]] TTalkLine *FindLine(std::string_view Key, int Id) const;
 	void Look(); // for new lines
 
-	void Show(std::string_view Key); // these do nothing where there is no such channel
-	void ShowDefault();
+	void Show(std::string_view Key);            // these do nothing where there is no such channel
 	void Move(std::string_view Key, int Place); // from 0
 	void Close(std::string_view Key);           // never the first one
 	void Clear(std::string_view Key);

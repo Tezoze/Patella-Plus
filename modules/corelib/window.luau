@@ -129,11 +129,11 @@ function Window.setHeight(self: Window, height: number)
 end
 
 -- keepsHeight = true: one that is higher than most stays so until it is given a height, by the mouse or because its column is
--- shared anew.
+-- shared anew. One whose height stays shares nothing: it may have just opened, and others are about to make room for it.
 function Window.setLimits(self: Window, least: number, most: number?, keepsHeight: boolean?)
 	local height = if self.restored then self.restored.height else self.height
 	local sizes = sizesOf(height - FRAME, check.number(least, "least"), if most then check.number(most, "most") else nil)
-	if keepsHeight == true and height > sizes.most then
+	if keepsHeight == true and height >= sizes.least then
 		sizes.height = height
 		if self.restored == nil and not self.isClosed then
 			layout.setLimits(self, sizes.least, sizes.most)

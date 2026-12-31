@@ -517,7 +517,7 @@ public:
 			TChatView &Chat = View.All.emplace_back();
 			Chat.Key = text::Cp1252ToUtf8(Its.Key);
 			Chat.Title = text::Cp1252ToUtf8(Its.Title);
-			Chat.CanClose = !Buffer.IsDefault();
+			Chat.CanClose = !Buffer.IsDefault() && !Buffer.IsServerLog();
 			Chat.CanWrite = Buffer.CanWrite();
 			Chat.HasVolume = Buffer.AcceptMessages();
 			Chat.ShowsServerMessages = Buffer.ShowMessages;
@@ -1005,7 +1005,7 @@ public:
 	std::string CloseChat(std::string_view Key) override
 	{
 		return WithChat(Key, [](TChats &All, const std::string &Its) -> std::string {
-			if (All.Find(Its)->Buffer->IsDefault()) return "this channel can't be closed";
+			if (All.Find(Its)->Buffer->IsDefault() || All.Find(Its)->Buffer->IsServerLog()) return "this channel can't be closed";
 			if (const char *Reason = Obstacle()) return Reason;
 			All.Close(Its);
 			return {};
@@ -1015,7 +1015,8 @@ public:
 	{
 		return WithChat(Key, [IsOn](const TChats &All, const std::string &Its) -> std::string {
 			TTalkBuffer &Buffer = *All.Find(Its)->Buffer;
-			if (Buffer.IsDefault()) return "this channel always has them";
+			if (Buffer.IsServerLog()) return "this channel always has them";
+			if (Buffer.IsDefault()) return HasServerLog(::Preferences().GetClientVersion()) ? "this channel never has them" : "this channel always has them";
 			Buffer.ShowMessages = IsOn;
 			return {};
 		});

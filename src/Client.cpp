@@ -56,10 +56,10 @@ TNetworkSession &NetworkSessionAdapter()
 // accessors.
 class TMapConsoleAdapter final : public TMapConsole {
 public:
-	bool HasDefaultConsole() override { return Talk().DefaultTextBuffer != nullptr; }
+	bool HasDefaultConsole() override { return Talk().MessagesBuffer() != nullptr; }
 	void AddDefaultConsoleLine(const char *Message) override
 	{
-		Talk().AddTextBufferLine(Talk().DefaultTextBuffer, 0, Message, TALK_EVENT_STATUS_MESSAGE, nullptr, 0);
+		Talk().AddTextBufferLine(Talk().MessagesBuffer(), 0, Message, TALK_EVENT_STATUS_MESSAGE, nullptr, 0);
 		Talk().SetConsoleChanged();
 	}
 };

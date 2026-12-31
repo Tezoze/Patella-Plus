@@ -3,6 +3,7 @@
 #include "Map.h"
 #include "ClientVersion.h"
 #include "Objects.h"
+#include "Preferences.h"
 #include "Utils.h"
 #include "sysinc.h"
 #include "AutomapLayer.h"
@@ -315,7 +316,7 @@ void patella::TMap::AddObject(int rx, int ry, int rz, TObject Obj)
 	PATELLA_ASSERT_VALUES(In(ry,0,MAPSIZE_Y-1), ry);
 	PATELLA_ASSERT_VALUES(In(rz,0,MAPSIZE_Z-1), rz);
 	const TMapPoint &Point = Fields(FieldNumber(rx, ry, rz));
-	const int Position = AddPosition(Point, Obj, [this](int Type, int Flag) { return ObjectTypes.GetObjectFlag(Type, Flag); });
+	const int Position = AddPosition(Point, Obj, patella::HasCreaturesOldestFirst(Preferences().GetClientVersion()), [this](int Type, int Flag) { return ObjectTypes.GetObjectFlag(Type, Flag); });
 	if (Position < OBJECTS_PER_POINT)
 		InsertObject(rx, ry, rz, Position, Obj);
 }

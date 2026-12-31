@@ -52,6 +52,7 @@ const char *const TextWalking = "Walking with W, A, S and D. Press Enter to writ
 std::string KeyOf(TTalkBuffer &Buffer)
 {
 	if (Buffer.IsDefault()) return "default";
+	if (Buffer.IsServerLog()) return "log";
 	if (Buffer.IsRuleViolationChannel()) return "violations";
 	if (Buffer.IsRuleViolation()) return Buffer.GetReceiveTalkMode() == TALK_GAMEMASTER_ANSWER ? "request" : std::format("report-{}", Buffer.GetAddressee());
 	if (Buffer.GetReceiveTalkMode() == TALK_MODS) return "mods";
@@ -122,6 +123,7 @@ bool TChats::TChat::IsFlashing() const { return IsUnread && FlashEnd != 0 && ::I
 TChats::TChats() : InFront(::Talk().DefaultTextBuffer), SwitchTime(::Interaction().GetActionNumber() + QuietActions), NextVolume(TALK_SAY), Walks(::Preferences().GetWasdWalking()), WalksAgain(false)
 {
 	Append(::Talk().DefaultTextBuffer, "Default");
+	if (HasServerLog(::Preferences().GetClientVersion())) Append(::Talk().ServerLogBuffer, "Server Log");
 	int *Channels = nullptr;
 	const int Count = ::Preferences().GetOpenChannels(&Channels);
 	const std::vector<int> Stored(Channels, Channels + Count);
@@ -210,8 +212,6 @@ void TChats::Show(std::string_view Key)
 	if (TChat *const Its = Get(Key)) BringToFront(*Its);
 }
 
-void TChats::ShowDefault() { Show("default"); }
-
 void TChats::Move(std::string_view Key, int Place)
 {
 	const auto Its = std::ranges::find(Chats, Key, &TChat::Key);
@@ -224,7 +224,7 @@ void TChats::Move(std::string_view Key, int Place)
 void TChats::Close(std::string_view Key)
 {
 	const auto Its = std::ranges::find(Chats, Key, &TChat::Key);
-	if (Its == Chats.end() || Its->Buffer->IsDefault()) return;
+	if (Its == Chats.end() || Its->Buffer->IsDefault() || Its->Buffer->IsServerLog()) return;
 	if (Its->Buffer == InFront) BringToFront(std::next(Its) != Chats.end() ? *std::next(Its) : *std::prev(Its)); // the first one is never closed
 	TTalkBuffer *const Buffer = Its->Buffer;
 	Buffer->SetLocked(true);

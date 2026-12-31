@@ -488,11 +488,12 @@ std::vector<TSwitch> ConsoleSwitches()
 {
 	using namespace buildconfig;
 	const bool Is800 = UsesInterface800(VersionNow());
-	return {{"infoMessages", "Show Info Messages in Console", IsForced(OptionInfoMessages), &TPreferences::GetInfoMessages, &TPreferences::SetInfoMessages, true, "What you look at, and other information", Fresh().InfoMessages},
+	const bool Is860 = HasConsoleOptions860(VersionNow());
+	return {{"infoMessages", "Show Info Messages in Console", IsForced(OptionInfoMessages), &TPreferences::GetInfoMessages, &TPreferences::SetInfoMessages, true, "What you look at, and other information", Is860 ? Fresh().InfoMessages860 : Fresh().InfoMessages},
 		{"eventMessages", "Show Event Messages in Console", IsForced(OptionEventMessages), &TPreferences::GetEventMessages, &TPreferences::SetEventMessages, true, "Loot, damage and advances", Fresh().EventMessages},
-		{"statusMessages", "Show Status Messages in Console", IsForced(OptionStatusMessages), &TPreferences::GetStatusMessages, &TPreferences::SetStatusMessages, true, "The short white lines below the map", Fresh().StatusMessages},
-		{"timeStamps", Is800 ? "Show Timestamps in Console" : "Show Timestamp in Console", IsForced(OptionTimeStamps), &TPreferences::GetTimeStamps, &TPreferences::SetTimeStamps, true, "The time before each line", Fresh().TimeStamps},
-		{"levelsInConsole", "Show Levels in Console", IsForced(OptionLevelsInConsole) || !Is800, &TPreferences::GetLevelsInConsole, &TPreferences::SetLevelsInConsole, true, "The level behind the name of who speaks", Fresh().LevelsInConsole},
+		{"statusMessages", "Show Status Messages in Console", IsForced(OptionStatusMessages), &TPreferences::GetStatusMessages, &TPreferences::SetStatusMessages, true, "The short white lines below the map", Is860 ? Fresh().StatusMessages860 : Fresh().StatusMessages},
+		{"timeStamps", Is800 ? "Show Timestamps in Console" : "Show Timestamp in Console", IsForced(OptionTimeStamps), &TPreferences::GetTimeStamps, &TPreferences::SetTimeStamps, true, "The time before each line", Is860 ? Fresh().TimeStamps860 : Fresh().TimeStamps},
+		{"levelsInConsole", "Show Levels in Console", IsForced(OptionLevelsInConsole) || !Is800, &TPreferences::GetLevelsInConsole, &TPreferences::SetLevelsInConsole, true, "The level behind the name of who speaks", Is860 ? Fresh().LevelsInConsole : Fresh().LevelsInConsole800},
 		{"privateMessages", "Show Private Messages in Game Window", IsForced(OptionPrivateMessages), &TPreferences::GetPrivateMessages, &TPreferences::SetPrivateMessages, true, "Private messages also stand over the map", Fresh().PrivateMessages}};
 }
 

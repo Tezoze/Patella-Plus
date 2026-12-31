@@ -559,6 +559,8 @@ void TMainWindow::OpenContainer(int Container) const
 	patella::OpenPart(Container + CONTAINER_WINDOW);
 }
 
+// The server has closed it, so it isn't told. The original's window did so all the same (Tibia.exe 8.60 FUN_00434830), which could
+// close the next bag with this number.
 void TMainWindow::CloseContainer(int Container) const
 {
 	patella::ClosePart(Container + CONTAINER_WINDOW);

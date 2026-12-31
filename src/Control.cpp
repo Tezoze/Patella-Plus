@@ -313,8 +313,8 @@ void patella::TGUI::EnterGame()
 	Talk.Reset();
 	Talk.ShowPermanentIgnoreWarning();
 	for (const std::string &Line : AutomapLines) { // Patella-Plus
-		if (Talk.DefaultTextBuffer != nullptr)
-			Talk.AddTextBufferLine(Talk.DefaultTextBuffer, 0, Line.c_str(), TALK_EVENT_STATUS_MESSAGE, nullptr, 0);
+		if (Talk.MessagesBuffer() != nullptr)
+			Talk.AddTextBufferLine(Talk.MessagesBuffer(), 0, Line.c_str(), TALK_EVENT_STATUS_MESSAGE, nullptr, 0);
 		Talk.SetConsoleChanged();
 	}
 	Map().SetAmbientLight(-1, 0);
@@ -1403,14 +1403,14 @@ void patella::TGUI::ProcessEvents()
 			ModalWindow = CreateReportOffenceDialog((int)Param1);
 			break;
 		// Patella-Plus: 8.60's NPCs tab, opened by the first NPC talk (message 0x37) and kept (OpenChannel takes the
-		// buffer that ReceiveTalk made).
+		// buffer that ReceiveTalk made). With 1 it is only brought to the front, if it is still open (FUN_00427950).
 		case MESSAGE_OPEN_NPC_CHANNEL:
-			if (Param1 == 0 || MainWindow->Chats->Current().Buffer->IsDefault())
-				MainWindow->Chats->Open(TALK_NPC_FROM, TALK_NPC_TO, nullptr, TALK_NPC_CHANNEL, "NPCs");
+			if (Param1 == 0) MainWindow->Chats->Open(TALK_NPC_FROM, TALK_NPC_TO, nullptr, TALK_NPC_CHANNEL, "NPCs");
+			else MainWindow->Chats->Show("npcs");
 			break;
-		// Patella-Plus: 8.60's default tab shown (message 0x39, FUN_00427ce0).
-		case MESSAGE_SHOW_DEFAULT_CHANNEL:
-			MainWindow->Chats->ShowDefault();
+		// Patella-Plus: 8.60's "Server Log" shown (message 0x39, FUN_00427ce0).
+		case MESSAGE_SHOW_SERVER_LOG:
+			MainWindow->Chats->Show("log");
 			break;
 		default:
 			TERROR1("unknown message type", Type);
