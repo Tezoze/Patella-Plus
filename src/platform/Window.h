@@ -1,7 +1,7 @@
 // Window.h: IWindow, the platform's windows and display. Portable: no platform header.
 //
 // What the client asks of the desktop besides its own window's events: the message boxes (Player.cpp FatalError, the
-// start's two), the other top-level windows (InitInstance's count of the Tibia clients, CountTibiaWindows) and the
+// start's one), the other top-level windows (InitInstance's count of the Tibia clients, CountTibiaWindows) and the
 // display's modes (the Graphics Options dialog's list, vulkan/SurfaceVulkan.cpp GetFullscreenModes; the desktop's
 // own, CreateSurfaces' depth check; the fullscreen mode's change, CreateSurfaces and ExitDisplay). Each goes through
 // the process's IWindow (platform/Platform.h), which is TSdlWindow (platform/SdlPlatform.h). The frame window itself
