@@ -199,6 +199,77 @@ local kinds: { [string]: (question: Question) -> View } = {
 		return { dialog = dialog }
 	end,
 
+	-- Of the server, with its own buttons and perhaps a list to choose from. Long names need wider buttons than a dialog has.
+	["server-dialog"] = function(question)
+		local values = question.values
+		local WIDTH = 320
+		local pressed = 0
+		local list: any
+		local isWide = false
+		for _, its in values.buttons do
+			isWide = isWide or #its.text > 7
+		end
+		local function press(id: number)
+			pressed = id
+			question.answer("answer")
+		end
+		local small: { any } = {}
+		for index, its in if isWide then {} else values.buttons do
+			small[index] = { id = tostring(its.id), text = its.text }
+		end
+		local dialog = corelib.dialog({
+			title = values.title, width = math.max(WIDTH, if isWide then #values.buttons * 92 else 0), buttons = small,
+			onButton = function(id: string)
+				press(tonumber(id) :: number)
+			end,
+			onKey = function(key: string)
+				if key == "Return" then
+					press(values.enter)
+				elseif key == "Escape" then
+					press(values.escape)
+				elseif list and (key == "Up" or key == "Down") then
+					list.move(if key == "Up" then -1 else 1)
+				end
+			end,
+		})
+		local inside = ui.load("dialogs.rml", { parent = dialog.content })
+		inside:setClass("is-text", true)
+		local text = ui.create("div", inside)
+		text:setClass("message", true)
+		setMessage(text, values.text)
+		if #values.choices > 0 then
+			local place = ui.create("div", inside)
+			place:setClass("choices", true)
+			local height = math.min(#values.choices, 10) * 14 + 6
+			place:setStyle("height", `{height}px`)
+			local rows = {}
+			for index, its in values.choices do
+				rows[index] = its.text
+			end
+			list = corelib.form(place, question.note):list({ name = "choice", x = 0, y = 0, width = WIDTH, height = height, rows = rows, selected = 1, onDouble = function()
+				press(values.enter)
+			end })
+		end
+		if isWide then
+			local place = ui.create("div", inside)
+			place:setClass("wide-buttons", true)
+			local form = corelib.form(place)
+			for index, its in values.buttons do
+				form:button({ x = (index - 1) * 92, y = 0, class = "large", id = `button-{its.id}`, text = its.text, onClick = function()
+					press(its.id)
+				end })
+			end
+			place:setStyle("width", `{#values.buttons * 92 - 6}px`)
+		end
+		return {
+			dialog = dialog,
+			values = function(): any
+				local choice = if list then values.choices[list.selected()] else nil
+				return { button = pressed, choice = if choice then choice.id else 0 }
+			end,
+		}
+	end,
+
 	hints = function(question)
 		local values = question.values
 		local list: any

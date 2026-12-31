@@ -197,7 +197,7 @@ public:
 	// Colors: the four outfit colours (TCreature::Colors); a fixed extent, passed as the pointer was.
 	// Addons (Patella-Plus): 8.00's addon bits, each drawn over the outfit from its pattern row.
 	void DrawOutfit(int Surface, int x, int y, int Size, int OutfitNumber, patella::TSpan<const int, 4> Colors,
-		TRGBColor Highlight, TRect Clip, TFont Font, int Addons = 0);
+		TRGBColor Highlight, TRect Clip, TFont Font, int Addons = 0, int Mount = 0); // Mount: 10.98's
 
 	// Pictures.
 	void DrawPicture(int Surface, int x, int y, int PictureNumber);

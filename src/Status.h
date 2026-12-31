@@ -18,6 +18,8 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <string>
+#include <utility>
 #include <vector>
 
 // "In(rightid,0,RIGHT_ANY-1)"; CheckRight treats RIGHT_ANY as "any right".
@@ -42,8 +44,8 @@ struct TMessage {
 struct TCharacter {
 	TFixedString<30> Name;
 	TFixedString<30> World;
-	uint32 IP;                  // as received
-	TFixedString<16> IPAddress; // dotted text
+	uint32 IP;                   // as received
+	TFixedString<100> IPAddress; // dotted text; Patella-Plus: 10.98's may be a host's name
 	int Port;
 };
 
@@ -79,6 +81,10 @@ public:
 	void SetAccount(int Number, const char *Password);
 	void SetAccountName(const char *Name, const char *Password);
 	void SetCharacter(int Number, const char *Name, const char *World, const uint8 *Address, int Port);
+	void SetCharacter(int Number, const char *Name, const char *World, const char *Host, int Port); // Patella-Plus: 10.98's
+	// Patella-Plus: what 10.98's login server gives for the game login, in the place of the account and its password.
+	void SetSessionKey(std::string Key) { SessionKey = std::move(Key); }
+	[[nodiscard]] const std::string &GetSessionKey() const { return SessionKey; }
 	void SetActiveCharacter(int Number);
 	[[nodiscard]] const char *GetCharacterName(int Number) const;
 	[[nodiscard]] const char *GetCharacterWorld(int Number) const;
@@ -98,7 +104,8 @@ private:
 	int AccountNumber{};
 	// Patella-Plus: 8.60's account name (Tibia.exe 8.60 DAT_0079cf04, 31 bytes), empty with an account number.
 	TFixedString<31> AccountName{};
-	int ConnectionState{}; // see SetConnectionState
+	std::string SessionKey; // Patella-Plus
+	int ConnectionState{};  // see SetConnectionState
 
 	// SetAccount copies up to 30 bytes of the password.
 	static_assert(sizeof(AccountPassword) == 30, "SetAccount's buffer");

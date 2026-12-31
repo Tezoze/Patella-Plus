@@ -11,7 +11,7 @@
 #include <memory>
 
 // Number of skin entries; the terminator of the table in TSkins::Init.
-inline constexpr int LASTSKIN = 303; // Patella-Plus: 262 with 8.00's drowning icon, 263-302 8.60's
+inline constexpr int LASTSKIN = 318; // Patella-Plus: 262 with 8.00's drowning icon, 263-302 8.60's, 303-317 10.98's
 
 // One rectangle in the GUI picture.
 struct TSkin {
@@ -376,6 +376,22 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	SKIN_MARK_17 = 300,
 	SKIN_MARK_18 = 301,
 	SKIN_MARK_19 = 302,
+	// Patella-Plus: 10.98's (Tibia.exe 10.98), in its Tibia.pic only (patella::HasFiles1098).
+	SKIN_MAP_SKULL_6 = 303, // also in the battle list, as all of these
+	SKIN_STATE_SKULL_6 = 304,
+	SKIN_MAP_SHIELD_9 = 305, // of a party that is not the player's
+	SKIN_MAP_WAR_EMBLEM_4 = 306,
+	SKIN_MAP_WAR_EMBLEM_5 = 307,
+	SKIN_MAP_HELPERS = 308, // five or more fight beside it
+	SKIN_MAP_SUMMON_OWN = 309,
+	SKIN_MAP_SUMMON_OTHER = 310,
+	SKIN_MAP_BUBBLE_1 = 311, // an NPC's: it talks
+	SKIN_MAP_BUBBLE_2 = 312, // it trades
+	SKIN_MAP_BUBBLE_3 = 313, // it has a quest
+	SKIN_MAP_BUBBLE_5 = 314, // 4 is 2 and 3 in turn
+	SKIN_STATE_BLEEDING = 315,
+	SKIN_SPELLS = 316,       // the pictures of all spells, 20x20 each
+	SKIN_SPELL_GROUPS = 317, // of the four groups, in the row below greyed
 };
 
 // Patella-Plus: the skin of an automap mark's type, SKIN_MARK_0 plus it, 8.60's types 14-19 from SKIN_MARK_14 on.
@@ -744,7 +760,7 @@ public:
 	TSkins &operator=(TSkins &&) = delete;
 	~TSkins() = default;
 
-	void Init();
+	void Init(int Version); // Patella-Plus: the client version, whose Tibia.pic has some of them elsewhere
 	void Exit();
 
 	// Skins.cpp's data, then GUI.cpp's.

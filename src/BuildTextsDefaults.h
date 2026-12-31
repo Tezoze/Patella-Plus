@@ -31,6 +31,7 @@ inline constexpr const char *ClientVersion740 = "Patella\nVersion 7.40";
 // Patella-Plus: the same lines when 8.00 is the client version.
 inline constexpr const char *ClientVersion800 = "Patella\nVersion 8.00";
 inline constexpr const char *ClientVersion860 = "Patella\nVersion 8.60";
+inline constexpr const char *ClientVersion1098 = "Patella\nVersion 10.98";
 // The caption of the box of an error that ends the program, of the box of an internal error, and that box's text.
 inline constexpr const char *ErrorCaption = "Tibia Error";
 inline constexpr const char *InternalErrorCaption = "Tibia Error - Debug Assertion";

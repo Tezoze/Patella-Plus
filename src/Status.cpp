@@ -606,10 +606,19 @@ void patella::TSession::SetCharacter(int Number, const char *Name, const char *W
 	Character->Name.Assign(Name);
 	Character->World.Assign(World);
 	Character->IP = *reinterpret_cast<const uint32 *>(Address);
-	TStringBuffer(Character->IPAddress, sizeof(Character->IPAddress))
+	TStringBuffer(Character->IPAddress, 16)
 		.Format("{}.{}.{}.{}", Address[0], Address[1], Address[2], Address[3]); // at most 15 characters
 	Character->IPAddress[15] = 0;
 	Character->Port = Port;
+}
+
+void patella::TSession::SetCharacter(int Number, const char *Name, const char *World, const char *Host, int Port)
+{
+	static constexpr std::array<uint8, 4> None{};
+	SetCharacter(Number, Name, World, None.data(), Port);
+	PATELLA_ASSERT(Host!=nullptr);
+	PATELLA_ASSERT_VALUES(strlen(Host)<100, strlen(Host));
+	Characters[Number].IPAddress.Assign(Host);
 }
 
 void patella::TSession::SetActiveCharacter(int Number)

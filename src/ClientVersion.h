@@ -12,9 +12,10 @@ inline constexpr int CLIENT_VERSION_740 = 740;
 inline constexpr int CLIENT_VERSION_772 = 772;
 inline constexpr int CLIENT_VERSION_800 = 800;
 inline constexpr int CLIENT_VERSION_860 = 860;
+inline constexpr int CLIENT_VERSION_1098 = 1098;
 
 // Every version, in the login dialog's order; 7.72 is the default.
-inline constexpr std::array<int, 4> ClientVersions{CLIENT_VERSION_740, CLIENT_VERSION_772, CLIENT_VERSION_800, CLIENT_VERSION_860};
+inline constexpr std::array<int, 5> ClientVersions{CLIENT_VERSION_740, CLIENT_VERSION_772, CLIENT_VERSION_800, CLIENT_VERSION_860, CLIENT_VERSION_1098};
 
 [[nodiscard]] constexpr bool IsClientVersion(int Version)
 {
@@ -24,11 +25,13 @@ inline constexpr std::array<int, 4> ClientVersions{CLIENT_VERSION_740, CLIENT_VE
 	return false;
 }
 
-// The folder of a version's data files, relative to the client's data folder: data/740, data/772, data/800, data/860. Without
-// it (or without Tibia.dat in it) the files are the data folder's own, as before.
+// The folder of a version's data files, relative to the client's data folder: data/740, data/772, data/800, data/860,
+// data/1098. Without it (or without Tibia.dat in it) the files are the data folder's own, as before.
 [[nodiscard]] constexpr const char *GameDataFolder(int Version)
 {
 	switch (Version) {
+	case CLIENT_VERSION_1098:
+		return "data/1098";
 	case CLIENT_VERSION_860:
 		return "data/860";
 	case CLIENT_VERSION_800:
@@ -44,6 +47,8 @@ inline constexpr std::array<int, 4> ClientVersions{CLIENT_VERSION_740, CLIENT_VE
 [[nodiscard]] constexpr const char *ClientVersionName(int Version)
 {
 	switch (Version) {
+	case CLIENT_VERSION_1098:
+		return "10.98";
 	case CLIENT_VERSION_860:
 		return "8.60";
 	case CLIENT_VERSION_800:
@@ -145,7 +150,7 @@ inline constexpr std::array<int, 4> ClientVersions{CLIENT_VERSION_740, CLIENT_VE
 // Automap marks (0xdd).
 [[nodiscard]] constexpr bool HasAutomapMarks(int Version) { return Version >= CLIENT_VERSION_860; }
 // The "Report Offence" wizard (0xf2 sent) and the answer to a report (0xf2 received).
-[[nodiscard]] constexpr bool HasReportOffence(int Version) { return Version >= CLIENT_VERSION_860; }
+[[nodiscard]] constexpr bool HasReportOffence(int Version) { return Version == CLIENT_VERSION_860; }
 // Shared experience in the party menu (0xa8).
 [[nodiscard]] constexpr bool HasSharedExperience(int Version) { return Version >= CLIENT_VERSION_860; }
 // Tibia.dat's flag 31, "look through": no data, not the object looked at.
@@ -174,5 +179,38 @@ inline constexpr std::array<int, 4> ClientVersions{CLIENT_VERSION_740, CLIENT_VE
 // replaced by '?', found by 8.60's link pattern (which the clipboard's link warning uses too); the console's account
 // data warning checks the password alone, not the account.
 [[nodiscard]] constexpr bool HasLinkMasking(int Version) { return Version >= CLIENT_VERSION_860; }
+
+// --- Since 10.98 (rea-out/notes/1098-wire.md) -----------------------------------------------------------------------
+
+// Tibia.dat's flags of 10.98 (FlagOfByte in Objects.cpp), the time of each animation phase, an outfit's own pictures for
+// standing and for walking and the row of its rider; sprite numbers are quads, here and in Tibia.spr.
+[[nodiscard]] constexpr bool HasFiles1098(int Version) { return Version >= CLIENT_VERSION_1098; }
+// The login server gives a session key for the game login, and the worlds apart from the characters (0x28, 0x64).
+[[nodiscard]] constexpr bool HasSessionKey(int Version) { return Version >= CLIENT_VERSION_1098; }
+// The game login is answered in two steps: 0x17 and 0x0a, which the client answers with 0x0f, then the server's 0x0f.
+[[nodiscard]] constexpr bool HasPendingState(int Version) { return Version >= CLIENT_VERSION_1098; }
+// After an object's type a mark byte, then its data byte, then an animation phase if it is animated; a field begins with
+// a word of its environment.
+[[nodiscard]] constexpr bool HasObjectMarks(int Version) { return Version >= CLIENT_VERSION_1098; }
+// Mounts, creature types, speech bubbles, the marks that stay and the helpers (0x61, 0x62, 0x8e, 0x90-0x95).
+[[nodiscard]] constexpr bool HasMounts(int Version) { return Version >= CLIENT_VERSION_1098; }
+// A creature that is not among a field's first ten objects is named by its ID instead of its place (0x6b, 0x6c, 0x6d).
+[[nodiscard]] constexpr bool HasCreaturePlaces(int Version) { return Version >= CLIENT_VERSION_1098; }
+// Containers with more objects than they show, their places words (0x6e, 0x70-0x72).
+[[nodiscard]] constexpr bool HasContainerPages(int Version) { return Version >= CLIENT_VERSION_1098; }
+// 10.98's statistics and skills (0xa0, 0xa1): words, two more numbers of capacity, each skill with its own value.
+[[nodiscard]] constexpr bool HasStats1098(int Version) { return Version >= CLIENT_VERSION_1098; }
+// The time until a spell and its group can be used again (0xa4, 0xa5), and the bar that shows it.
+[[nodiscard]] constexpr bool HasCooldowns(int Version) { return Version >= CLIENT_VERSION_1098; }
+// The Store with its coins and its inbox, the Market, the server's own dialogs and the unjustified kills (ServerPackets.cpp).
+[[nodiscard]] constexpr bool HasStore(int Version) { return Version >= CLIENT_VERSION_1098; }
+// 10.98's numbers of the talk modes and message classes, and the numbers of damage that come with a message (0xb4).
+[[nodiscard]] constexpr bool UsesTalkModes1098(int Version) { return Version >= CLIENT_VERSION_1098; }
+// The answer to a ping is a packet of its own (0x1e); the client sends its own pings with 0x1d.
+[[nodiscard]] constexpr bool HasPingAnswer(int Version) { return Version >= CLIENT_VERSION_1098; }
+// Whom the player may attack is a mode of its own (0xa0 sent, 0xa7 received).
+[[nodiscard]] constexpr bool HasPvpMode(int Version) { return Version >= CLIENT_VERSION_1098; }
+// The packets of 10.98's own windows (0xd2 with icons, store, market, server dialogs): read here, not yet all shown.
+[[nodiscard]] constexpr bool HasPackets1098(int Version) { return Version >= CLIENT_VERSION_1098; }
 
 } // namespace patella

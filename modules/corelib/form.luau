@@ -14,6 +14,7 @@ type Control = { set: (value: any) -> (), get: () -> any }
 
 export type Row = string | { text: string, class: string }
 export type List = {
+	element: Element,
 	setRows: (rows: { Row }) -> (),
 	select: (index: number) -> (), -- 0: none. Nobody hears of it
 	move: (by: number) -> (), -- as with a key: the player's choice
@@ -510,6 +511,7 @@ function Form.list(self: Form, options: Place & { name: string?, rows: { Row }, 
 		end)
 	end
 	local list: List = {
+		element = element,
 		setRows = setRows,
 		select = function(index)
 			select(index, true)

@@ -155,7 +155,8 @@ private:
 	int ReceiveRead{};             // start of the next unread packet
 	// A frame whose inner length runs past it is dropped in PrepareNextPacket, so ReceiveBuffer's reads stay inside the
 	// frame: Tibia.exe read on past ReceiveData, into SendData.
-	std::array<uint8, 0x4000> ReceiveData{};
+	// Patella-Plus: the original's 0x4000 bytes are too few for a map of 10.98; every frame fits now, whose length is a word.
+	std::array<uint8, 0x10008> ReceiveData{};
 	std::array<uint8, 0x800> SendData{};
 	platform::TWindowHandle NetworkWindow{}; // the window the lookup is started for
 	void (*CloseCallback)(){};
@@ -185,7 +186,7 @@ private:
 
 	// Their sizes are byte counts: InitServerList clears Servers and PrepareNextPacket the header with a memset,
 	// OnReceive receives into what is left of ReceiveData.
-	static_assert(sizeof(Servers) == NUMBEROFSERVER * sizeof(TServer) && sizeof(ReceiveData) == 0x4000
+	static_assert(sizeof(Servers) == NUMBEROFSERVER * sizeof(TServer) && sizeof(ReceiveData) == 0x10008
 			&& sizeof(PacketHeader) == 16,
 		"Network.cpp's arrays");
 };

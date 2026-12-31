@@ -24,7 +24,7 @@ namespace fs = std::filesystem;
 using TObject = std::map<std::string, TJson>;
 
 constexpr std::string_view StyleFile = "style.rcss", ImageFolder = "images/";
-constexpr std::array Versions = {740, 772, 800, 860};
+constexpr std::array Versions = {740, 772, 800, 860, 1098};
 constexpr std::string_view ReadMe = R"(These are the client's own pictures, one PNG for each frame, button and icon.
 
 - Change the ones you like, and delete the others: the client uses its own for them.

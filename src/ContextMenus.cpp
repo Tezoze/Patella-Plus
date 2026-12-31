@@ -56,6 +56,22 @@ int PartyRole(int Shield)
 		return Shield % 2 != 0 ? PARTY_MEMBER : PARTY_LEADER;
 	return Shield;
 }
+
+// Patella-Plus: whether the lowest object of a field in view is a ground (10.98 asks this for "Browse Field").
+bool HasGround(int x, int y, int z)
+{
+	Map().WorldToMap(&x, &y, &z);
+	if (!In(x, 0, MAPSIZE_X - 1) || !In(y, 0, MAPSIZE_Y - 1) || !In(z, 0, MAPSIZE_Z - 1))
+		return false;
+	const TObject First = Map().GetMapObject(x, y, z, 0);
+	return First.Type > CREATURE && ObjectTypes().GetObjectFlag(First.Type, BANK);
+}
+
+bool IsMounted(uint32 CreatureID)
+{
+	const TCreature *const Creature = Creatures().GetCreature(CreatureID);
+	return Creature != nullptr && Creature->Mount != 0;
+}
 } // namespace
 
 // --- THelpBubble ---------------------------------------------------------------
@@ -283,6 +299,8 @@ TObjectContextMenu::TObjectContextMenu()
 	}
 	if (ObjectTypes().GetObjectFlag(UsedObject, ROTATE))
 		AddEntry(EVENT_MENU_ROTATE, "Rotate", nullptr);
+	if (patella::HasContainerPages(Preferences().GetClientVersion()) && LookedObjectX != POSITION_NOT_ON_MAP && HasGround(LookedObjectX, LookedObjectY, LookedObjectZ))
+		AddEntry(EVENT_MENU_BROWSE_FIELD, "Browse Field", nullptr); // Patella-Plus
 	Separator = true;
 	if (LookedObject != CREATURE && !ObjectTypes().GetObjectFlag(LookedObject, UNMOVE)
 		&& ObjectTypes().GetObjectFlag(LookedObject, TAKE))
@@ -292,6 +310,8 @@ TObjectContextMenu::TObjectContextMenu()
 	if (CreatureID != 0) {
 		if (CreatureID == PlayerState().GetID()) {
 			AddEntry(EVENT_MENU_SET_OUTFIT, "Set Outfit", nullptr);
+			if (patella::HasMounts(Preferences().GetClientVersion()))
+				AddEntry(EVENT_MENU_MOUNT, IsMounted(CreatureID) ? "Dismount" : "Mount", nullptr); // Patella-Plus
 			if (PlayerState().IsInParty() && !PlayerState().IsInFight()) {
 				// Patella-Plus: 8.60's leader switches the shared experience (Tibia.exe 8.60 FUN_00452bb0, event 0x2728).
 				if (patella::HasSharedExperience(Preferences().GetClientVersion()) && PlayerState().IsPartyLeader())
@@ -426,6 +446,12 @@ void TObjectContextMenu::HandleEvent(int Event)
 		break;
 	case EVENT_MENU_SET_OUTFIT:
 		Communication().SendRequestOutfit();
+		break;
+	case EVENT_MENU_MOUNT: // Patella-Plus
+		Communication().SendMount(!IsMounted(CreatureID));
+		break;
+	case EVENT_MENU_BROWSE_FIELD: // Patella-Plus
+		Communication().SendBrowseField(LookedObjectX, LookedObjectY, LookedObjectZ);
 		break;
 	case EVENT_MENU_MOVE_UP:
 		PATELLA_ASSERT_VALUES(LookedObjectX==0xFFFF, LookedObjectX);

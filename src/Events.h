@@ -97,8 +97,13 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	// Patella-Plus, not in the original: a module's menu (ModFrames.h), at the mouse. Its number is that of MESSAGE_STARTPATCHER,
 	// which nothing sends here.
 	MESSAGE_MOD_MENU = 0x48,
-	MESSAGE_MOD_SETTINGS_DIALOG = 0x49,         // Patella-Plus, not in the original: the settings of the mod that was chosen on the Mods page
-	MESSAGE_LAST = MESSAGE_MOD_SETTINGS_DIALOG, // the highest that AddMessage takes: a new one moves it
+	MESSAGE_MOD_SETTINGS_DIALOG = 0x49, // Patella-Plus, not in the original: the settings of the mod that was chosen on the Mods page
+	// Patella-Plus: 10.98's (ShopDialogModels.cpp). Param1 of the first: the number of the server's dialog.
+	MESSAGE_SERVER_DIALOG = 0x4a,
+	MESSAGE_MARKET_DIALOG = 0x4b,
+	MESSAGE_STORE_DIALOG = 0x4c,
+	MESSAGE_PREMIUM_DIALOG = 0x4d,
+	MESSAGE_LAST = MESSAGE_PREMIUM_DIALOG, // the highest that AddMessage takes: a new one moves it
 };
 
 enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
@@ -160,6 +165,10 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_DEVICE_AUTOMATIC = 800,
 	EVENT_DEVICE_GPU = 801,
 	EVENT_DEVICE_CPU = 802,
+	EVENT_STORE = 804,     // Patella-Plus: 10.98's, the next four too
+	EVENT_STORE_NOW = 805, // the answer Yes in a fight
+	EVENT_STORE_INBOX = 806,
+	EVENT_PREMIUM = 807,
 	EVENT_REPORT_OFFENCE = 803, // Patella-Plus: 8.60's Ctrl+J (Tibia.exe 8.60 FUN_004d4ea0, event 0x323)
 	// TOptionsDialog and TGraphicsOptionsDialog.
 	EVENT_OPTIONS_NETWORK = 400,
@@ -213,6 +222,8 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
 	EVENT_MENU_RULE_VIOLATION = 10023,
 	EVENT_MENU_SHARED_EXPERIENCE = 10024, // Patella-Plus: 8.60's (Tibia.exe 8.60's event 0x2728)
 	EVENT_MENU_REPORT_OFFENCE = 10025,    // Patella-Plus: 8.60's "Report Offence" (Tibia.exe 8.60's event 0x2729)
+	EVENT_MENU_BROWSE_FIELD = 10026,      // Patella-Plus: 10.98's (its 0x2721)
+	EVENT_MENU_MOUNT = 10027,             // Patella-Plus: 10.98's "Mount" or "Dismount" (its 0x2719)
 	EVENT_MENU_PRIVATE_MESSAGE = 10100,
 	EVENT_MENU_SERVER_MESSAGES = 10100,
 	EVENT_MENU_IGNORE = 10101,

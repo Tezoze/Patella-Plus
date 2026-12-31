@@ -353,6 +353,8 @@ constexpr TOption Options[] = {
 	BarOption<5>("actionBar7"),
 	BarOption<6>("actionBar8"),
 	BarOption<7>("actionBar9"),
+	{"cooldownBar", buildconfig::IsForced(buildconfig::OptionCooldownBar), [] { return ::Preferences().GetCooldownBar(); }, [](bool Value) { ::Preferences().SetCooldownBar(Value); }},
+	{"offlineTrainingBar", buildconfig::IsForced(buildconfig::OptionOfflineTrainingBar), [] { return ::Preferences().GetOfflineTrainingBar(); }, [](bool Value) { ::Preferences().SetOfflineTrainingBar(Value); }},
 };
 static_assert(std::size(Options) == WordCount(OptionWords));
 static_assert(std::ranges::all_of(Options, [](const TOption &Its) { return WordIndex(OptionWords, Its.Name) == static_cast<std::size_t>(&Its - Options); }));
@@ -367,7 +369,7 @@ const TOption *FindOption(std::string_view Name)
 
 // The main window's events, in the order of CommandWords.
 constexpr int CommandEvents[] = {EVENT_LOGOUT, EVENT_LEAVE_QUESTION, EVENT_CHARACTER_LIST, EVENT_OPTIONS, EVENT_QUESTS, EVENT_TOGGLE_FULLSCREEN, EVENT_BUG_REPORT, EVENT_HELP, EVENT_HELP_MODE, EVENT_TUTOR_HELP, EVENT_REPORT,
-	EVENT_RULE_VIOLATION, EVENT_REPORT_OFFENCE, EVENT_REQUEST_CHANNELS, EVENT_IGNORE_LIST, EVENT_OPTIONS_HOTKEYS};
+	EVENT_RULE_VIOLATION, EVENT_REPORT_OFFENCE, EVENT_REQUEST_CHANNELS, EVENT_IGNORE_LIST, EVENT_OPTIONS_HOTKEYS, EVENT_STORE, EVENT_STORE_INBOX, EVENT_PREMIUM};
 static_assert(std::size(CommandEvents) == WordCount(CommandWords));
 
 class TClientGame final : public IModGame {
@@ -402,6 +404,9 @@ public:
 		if (Feature == "npcTrade") return HasNpcTrade(Client);
 		if (Feature == "addons") return HasAddons(Client);
 		if (Feature == "reportOffence") return HasReportOffence(Client);
+		if (Feature == "details") return HasStats1098(Client);
+		if (Feature == "store") return HasStore(Client);
+		if (Feature == "cooldowns") return HasCooldowns(Client);
 		return Feature == "experienceBar" && HasExperienceBar(Client);
 	}
 
@@ -410,7 +415,7 @@ public:
 		TPlayerView View;
 		const TCreature *Creature = PlayerCreature();
 		if (!IsInGame() || Creature == nullptr) return View;
-		const TPlayerState &State = ::PlayerState();
+		TPlayerState &State = ::PlayerState();
 		View.Id = Creature->CreatureID;
 		View.Name = text::Cp1252ToUtf8(Creature->Name.Chars);
 		View.Level = State.GetLevel();
@@ -429,10 +434,25 @@ public:
 		View.Target = OpponentView(::Creatures().GetAttackID());
 		View.Following = OpponentView(::Creatures().GetFollowID());
 		for (int Skill = 0; Skill < SKILLS; ++Skill)
-			View.Skills[static_cast<std::size_t>(Skill)] = {State.GetSkillValue(Skill), State.GetSkillProgress(Skill)};
+			View.Skills[static_cast<std::size_t>(Skill)] = {State.GetSkillValue(Skill), State.GetSkillProgress(Skill), HasStats1098(Version()) ? State.GetDetails().BaseSkills[static_cast<std::size_t>(Skill)] : State.GetSkillValue(Skill)};
+		if (HasStats1098(Version())) {
+			const TPlayerDetails &Its = State.GetDetails();
+			View.Details = {Creature->Speed, Its.BaseSpeed, Its.Food, Its.OfflineTraining, Its.ExperienceRate, Its.BaseMagicLevel, Its.Bonuses[0], Its.Bonuses[1], Its.Bonuses[2], Its.Bonuses[3], Its.Bonuses[4], Its.Bonuses[5]};
+			const TUnjustifiedPoints &Kills = ::Communication().Unjustified;
+			View.Details.DayKills = Kills.Percent[0];
+			View.Details.DayKillsLeft = Kills.Left[0];
+			View.Details.WeekKills = Kills.Percent[1];
+			View.Details.WeekKillsLeft = Kills.Left[1];
+			View.Details.MonthKills = Kills.Percent[2];
+			View.Details.MonthKillsLeft = Kills.Left[2];
+			View.Details.SkullDays = Kills.SkullDays;
+		}
+		if (HasCooldowns(Version()))
+			for (const std::int64_t Now = TPlayerState::CooldownClock(); const TCooldown &Its : State.GetCooldowns())
+				View.Cooldowns.push_back({Its.IsGroup, Its.Number, Its.Length, Its.End - Now, Its.End});
 		View.Conditions = {State.IsPoisoned(), State.IsBurning(), State.IsElectrified(), State.IsDrunk(), State.IsManaShielded(),
 			State.IsParalyzed(), State.IsHasted(), State.IsInFight(), State.IsDrowning(), State.IsFreezing(), State.IsDazzled(),
-			State.IsCursed(), State.IsStrengthened(), State.IsPZBlocked(), State.IsInPZ()};
+			State.IsCursed(), State.IsStrengthened(), State.IsPZBlocked(), State.IsInPZ(), State.IsBleeding()};
 		for (int Slot = 1; Slot <= BODY_POSITIONS; ++Slot)
 			if (const TObject &Object = *::Inventory().GetBodyObject(Slot); Object.Type != 0)
 				View.Equipment[static_cast<std::size_t>(Slot) - 1] = ItemView(Object);
@@ -547,6 +567,11 @@ public:
 			View.Icon = ::Inventory().GetContainerObject(Container).Type;
 			View.HasUp = ::Inventory().HasContainerParent(Container);
 			View.Opening = ::Inventory().GetContainerOpening(Container);
+			if (::Inventory().HasContainerPages(Container)) {
+				const int Places = (std::max)(View.Capacity, 1);
+				View.Page = ::Inventory().GetContainerFirst(Container) / Places + 1;
+				View.Pages = (std::max)((::Inventory().GetContainerTotal(Container) + Places - 1) / Places, 1);
+			}
 			for (int Index = 0; Index < ::Inventory().GetContainerObjectCount(Container); ++Index)
 				View.Items.push_back(ItemView(::Inventory().GetContainerContent(Container, Index)));
 			Views.push_back(std::move(View));

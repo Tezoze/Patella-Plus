@@ -59,7 +59,11 @@ TWindow *CreateEditListDialog(int *HouseData, const char *Text);
 TWindow *CreateOutfitDialog(int *Data, const char *Names); // Names: 8.00's (Patella-Plus), else nullptr
 TWindow *CreateQuestLogDialog(int SelectedQuest);          // Patella-Plus: 8.00
 TWindow *CreateQuestLineDialog(int QuestID);               // Patella-Plus: 8.00
-TWindow *CreateDeathDialog();                              // Patella-Plus: 8.00
+TWindow *CreateServerDialog(uint32 Id);                    // Patella-Plus: 10.98, as the next three
+TWindow *CreateMarketDialog();
+TWindow *CreateStoreDialog();
+TWindow *CreatePremiumDialog();
+TWindow *CreateDeathDialog(); // Patella-Plus: 8.00
 TWindow *CreateBugReportDialog();
 TWindow *CreateNewChannelDialog(int NumberOfChannels, int *ChannelIDs, const char (*ChannelNames)[30]); // NOLINT(modernize-avoid-c-arrays): the names as Communication.cpp allocates them, 30 bytes each
 TWindow *CreateInviteDialog();

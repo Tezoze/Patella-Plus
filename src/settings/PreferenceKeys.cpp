@@ -553,6 +553,8 @@ void WritePreferences(TSettingsFile &File, const TPreferenceValues &Values)
 	Put(File, "MagLevelBar", YesNo(Values.MagLevelBar));
 	Put(File, "StaminaBar", YesNo(Values.StaminaBar));
 	Put(File, "ExperienceBar", YesNo(Values.ExperienceBar)); // Patella-Plus: 8.60
+	Put(File, "CooldownBar", YesNo(Values.CooldownBar));     // Patella-Plus: 10.98
+	Put(File, "OfflineTrainingBar", YesNo(Values.OfflineTrainingBar));
 	Put(File, "LevelsInConsole", YesNo(Values.LevelsInConsole));
 	Put(File, "LevelsInConsole800", YesNo(Values.LevelsInConsole800));
 	Put(File, "AmbientLight", Number(Values.AmbientLight));
@@ -755,6 +757,8 @@ std::vector<std::string> ReadPreferences(const TSettingsFile &File, TPreferenceV
 	Read.Flag("MagLevelBar", Values.MagLevelBar);
 	Read.Flag("StaminaBar", Values.StaminaBar);
 	Read.Flag("ExperienceBar", Values.ExperienceBar); // Patella-Plus: 8.60
+	Read.Flag("CooldownBar", Values.CooldownBar);     // Patella-Plus: 10.98
+	Read.Flag("OfflineTrainingBar", Values.OfflineTrainingBar);
 	Read.Flag("LevelsInConsole", Values.LevelsInConsole);
 	Read.Flag("LevelsInConsole800", Values.LevelsInConsole800);
 	Read.Number("AmbientLight", Values.AmbientLight);

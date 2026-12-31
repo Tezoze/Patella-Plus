@@ -1,0 +1,6 @@
+{
+	"id": "game_cooldowns",
+	"name": "Cooldown Bar",
+	"api": 1,
+	"needs": ["corelib", "game_interface"]
+}

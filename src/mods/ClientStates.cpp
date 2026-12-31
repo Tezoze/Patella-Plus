@@ -65,6 +65,7 @@ constexpr TState States860[] = {
 	{"protectionZone", "You are within a protection zone"},
 	{"skull", {}},
 	{"guildWar", "You are involved in a guild war"},
+	{"bleeding", "You are bleeding"}, // 10.98's bit 15: never set in 8.60
 };
 
 struct TSkull {
@@ -77,6 +78,7 @@ constexpr TSkull Skulls[] = {
 	{PK_WHITE, {"skull-3", "You have attacked an unmarked player"}},
 	{PK_RED, {"skull-4", "You have killed too many unmarked players"}},
 	{PK_BLACK, {"skull-5", "You have excessively killed unmarked players"}},
+	{PK_ORANGE, {"skull-6", "You may suffer revenge from your former victim"}},
 };
 
 using TCondition = bool (*)(const TPlayerState &);
@@ -97,6 +99,7 @@ constexpr TCondition Conditions[] = {
 	[](const TPlayerState &Its) { return Its.IsStrengthened(); },
 	[](const TPlayerState &Its) { return Its.IsPZBlocked(); },
 	[](const TPlayerState &Its) { return Its.IsInPZ(); },
+	[](const TPlayerState &Its) { return Its.IsBleeding(); },
 };
 static_assert(std::size(Conditions) == WordCount(ConditionWords));
 
@@ -118,7 +121,7 @@ std::vector<TStateView> PlayerStates()
 		for (const TState &Its : States) {
 			if (Its.Icon == "skull") {
 				for (const TSkull &Skull : Skulls)
-					if (Skull.Flag == Player.GetSkull() && (Skull.Flag != PK_BLACK || HasSkins860(Version))) Add(Skull.State);
+					if (Skull.Flag == Player.GetSkull() && (Skull.Flag != PK_BLACK || HasSkins860(Version)) && (Skull.Flag != PK_ORANGE || HasMounts(Version))) Add(Skull.State);
 			} else if (Its.Icon == "guildWar") {
 				if (IsInGuildWar()) Add(Its);
 			} else if (const auto Condition = WordIndex(ConditionWords, Its.Icon); Condition && Conditions[*Condition](Player)) {

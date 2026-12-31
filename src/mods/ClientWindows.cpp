@@ -68,7 +68,7 @@ using TSurfacePointer = std::unique_ptr<SDL_Surface, TSurfaceEnd>;
 ui::TArea AreaOf(int Skin)
 {
 	const int Version = ::Preferences().GetClientVersion();
-	if ((Skin == SKIN_STATE_DROWNING && !HasStateWord(Version)) || (Skin > SKIN_STATE_DROWNING && !HasSkins860(Version))) return {}; // its picture has something else there
+	if ((Skin == SKIN_STATE_DROWNING && !HasStateWord(Version)) || (Skin > SKIN_STATE_DROWNING && !HasSkins860(Version)) || (Skin > SKIN_MARK_19 && !HasFiles1098(Version))) return {}; // its picture has something else there
 	const TSkin &Its = ::Skins()[Skin];
 	return {Its.x, Its.y, Its.width, Its.height};
 }
@@ -101,9 +101,9 @@ ui::TArea Inside(const ui::TArea &Its, const TRect &Size)
 ui::TSkinParts Alone(int Skin) { return SkinFrame(SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_NONE, Skin, SKIN_NONE, SKIN_NONE, SKIN_NONE, SKIN_NONE); }
 
 // The marks beside a creature's name, from 1 on; shield-5 to shield-8, skull-5 and the emblems are only in 8.60's files.
-constexpr std::array Skulls{SKIN_BATTLE_SKULL_1, SKIN_BATTLE_SKULL_2, SKIN_BATTLE_SKULL_3, SKIN_BATTLE_SKULL_4, SKIN_BATTLE_SKULL_5};
-constexpr std::array Shields{SKIN_BATTLE_SHIELD_1, SKIN_BATTLE_SHIELD_2, SKIN_BATTLE_SHIELD_3, SKIN_BATTLE_SHIELD_4, SKIN_BATTLE_SHIELD_5, SKIN_BATTLE_SHIELD_6, SKIN_BATTLE_SHIELD_7, SKIN_BATTLE_SHIELD_8};
-constexpr std::array Emblems{SKIN_BATTLE_WAR_EMBLEM_1, SKIN_BATTLE_WAR_EMBLEM_2, SKIN_BATTLE_WAR_EMBLEM_3};
+constexpr std::array Skulls{SKIN_BATTLE_SKULL_1, SKIN_BATTLE_SKULL_2, SKIN_BATTLE_SKULL_3, SKIN_BATTLE_SKULL_4, SKIN_BATTLE_SKULL_5, SKIN_MAP_SKULL_6};
+constexpr std::array Shields{SKIN_BATTLE_SHIELD_1, SKIN_BATTLE_SHIELD_2, SKIN_BATTLE_SHIELD_3, SKIN_BATTLE_SHIELD_4, SKIN_BATTLE_SHIELD_5, SKIN_BATTLE_SHIELD_6, SKIN_BATTLE_SHIELD_7, SKIN_BATTLE_SHIELD_8, SKIN_MAP_SHIELD_9};
+constexpr std::array Emblems{SKIN_BATTLE_WAR_EMBLEM_1, SKIN_BATTLE_WAR_EMBLEM_2, SKIN_BATTLE_WAR_EMBLEM_3, SKIN_MAP_WAR_EMBLEM_4, SKIN_MAP_WAR_EMBLEM_5};
 
 constexpr std::array VipIcons{SKIN_BUDDY_ICON_1, SKIN_BUDDY_ICON_2, SKIN_BUDDY_ICON_3, SKIN_BUDDY_ICON_4, SKIN_BUDDY_ICON_5, SKIN_BUDDY_ICON_6, SKIN_BUDDY_ICON_7, SKIN_BUDDY_ICON_8, SKIN_BUDDY_ICON_9, SKIN_BUDDY_ICON_10};
 
@@ -183,8 +183,11 @@ constexpr TSingleSkin SingleSkins[] = {
 	{"slot", SKIN_CONTAINER_SLOT},
 	{"slot-body", SKIN_SLOT_FRAME},
 	{"slot-highlight", SKIN_SLOT_HIGHLIGHT},
+	{"spell-groups", SKIN_SPELL_GROUPS},
+	{"spells", SKIN_SPELLS},
 	{"stand", SKIN_STAND_BUTTON_UP},
 	{"stand-down", SKIN_STAND_BUTTON_DOWN},
+	{"state-bleeding", SKIN_STATE_BLEEDING},
 	{"state-burning", SKIN_STATE_BURNING},
 	{"state-cursed", SKIN_STATE_CURSED},
 	{"state-dazzled", SKIN_STATE_DAZZLED},
@@ -205,6 +208,7 @@ constexpr TSingleSkin SingleSkins[] = {
 	{"state-skull-3", SKIN_STATE_SKULL_3},
 	{"state-skull-4", SKIN_STATE_SKULL_4},
 	{"state-skull-5", SKIN_STATE_SKULL_5},
+	{"state-skull-6", SKIN_STATE_SKULL_6},
 	{"state-strengthened", SKIN_STATE_STRENGTHENED},
 	{"states", SKIN_PLAYER_STATES_BACKGROUND},
 	{"states-edge", SKIN_PLAYER_STATES_EDGE_RIGHT},
@@ -246,7 +250,7 @@ bool ReadItem(int Id, int Count, ui::TThing &Out)
 	const int Phases = Types.GetObjectPhases(Id);
 	Out.ExactSize = Types.GetObjectExactSize(Id);
 	if (Phases <= 0 || Out.ExactSize <= 0) return false;
-	const int Phase = ::Interaction().GetActionNumber() / 5 % Phases + 1;
+	const int Phase = Types.GetObjectPhase(Id);
 	for (int Layer = 1; Layer <= Types.GetObjectLayers(Id); ++Layer)
 		for (int Column = 1; Column <= Types.GetObjectWidth(Id); ++Column)
 			for (int Row = 1; Row <= Types.GetObjectHeight(Id); ++Row)
@@ -259,9 +263,11 @@ bool ReadItem(int Id, int Count, ui::TThing &Out)
 }
 
 // As TGraphics::DrawOutfit.
-bool ReadOutfit(const ui::TOutfit &Outfit, ui::TThing &Out)
+bool ReadOutfit(const ui::TOutfit &Its, ui::TThing &Out)
 {
 	const TObjectTypes &Types = ::ObjectTypes();
+	ui::TOutfit Outfit = Its;
+	Outfit.Type = Types.GetStandingOutfit(Outfit.Type);
 	Out.ExactSize = Types.GetOutfitExactSize(Outfit.Type); // it throws where there is none
 	if (Outfit.Type <= 0 || Out.ExactSize <= 0) return false;
 	Out.Colors = {OutfitColor(Outfit.Head), OutfitColor(Outfit.Body), OutfitColor(Outfit.Legs), OutfitColor(Outfit.Feet)};
@@ -271,7 +277,7 @@ bool ReadOutfit(const ui::TOutfit &Outfit, ui::TThing &Out)
 		for (int Column = 1; Column <= Types.GetOutfitWidth(Outfit.Type); ++Column)
 			for (int Row = 1; Row <= Types.GetOutfitHeight(Outfit.Type); ++Row) {
 				const auto Sprite = [&](int Layer) { return Types.GetOutfitSpriteNumber(Outfit.Type, Column, Row, Layer, DIRECTION_SOUTH, 1, Pattern); };
-				if (const int Its = Sprite(1); Its != 0) Out.Parts.push_back({Its, HasMask ? Sprite(2) : 0, Column, Row});
+				if (const int First = Sprite(1); First != 0) Out.Parts.push_back({First, HasMask ? Sprite(2) : 0, Column, Row});
 			}
 	}
 	return true;
@@ -326,6 +332,7 @@ constexpr TSingleSkin ClientSkins[] = {
 	{"map-skull-3", SKIN_MAP_SKULL_3},
 	{"map-skull-4", SKIN_MAP_SKULL_4},
 	{"map-skull-5", SKIN_MAP_SKULL_5},
+	{"map-skull-6", SKIN_MAP_SKULL_6},
 	{"map-shield-1", SKIN_MAP_SHIELD_1},
 	{"map-shield-2", SKIN_MAP_SHIELD_2},
 	{"map-shield-3", SKIN_MAP_SHIELD_3},
@@ -334,9 +341,19 @@ constexpr TSingleSkin ClientSkins[] = {
 	{"map-shield-6", SKIN_MAP_SHIELD_6},
 	{"map-shield-7", SKIN_MAP_SHIELD_7},
 	{"map-shield-8", SKIN_MAP_SHIELD_8},
+	{"map-shield-9", SKIN_MAP_SHIELD_9},
 	{"map-emblem-1", SKIN_MAP_WAR_EMBLEM_1},
 	{"map-emblem-2", SKIN_MAP_WAR_EMBLEM_2},
 	{"map-emblem-3", SKIN_MAP_WAR_EMBLEM_3},
+	{"map-emblem-4", SKIN_MAP_WAR_EMBLEM_4},
+	{"map-emblem-5", SKIN_MAP_WAR_EMBLEM_5},
+	{"map-helpers", SKIN_MAP_HELPERS},
+	{"map-summon-own", SKIN_MAP_SUMMON_OWN},
+	{"map-summon-other", SKIN_MAP_SUMMON_OTHER},
+	{"map-bubble-1", SKIN_MAP_BUBBLE_1},
+	{"map-bubble-2", SKIN_MAP_BUBBLE_2},
+	{"map-bubble-3", SKIN_MAP_BUBBLE_3},
+	{"map-bubble-5", SKIN_MAP_BUBBLE_5},
 	{"map-mark-highlight", SKIN_MARK_HIGHLIGHT},
 	{"cursor-arrow", SKIN_CURSOR_DEFAULT},
 	{"cursor-resize", SKIN_CURSOR_RESIZE},
@@ -520,7 +537,19 @@ public:
 			if (std::string Bytes = Its.Colors.empty() ? std::string() : WritePng(Its); !Bytes.empty()) Result.emplace_back(Name, std::move(Bytes));
 		};
 		ui::TPixels All;
-		if (Try([&] { return ::Graphics().ReadPicture(1, All.Colors, All.Width, All.Height); })) Write(StartImage, All);
+		if (Try([&] { return ::Graphics().ReadPicture(1, All.Colors, All.Width, All.Height); })) {
+			if (HasFiles1098(::ObjectTypes().LoadedVersion)) { // it fills only a part of the picture
+				ui::TPixels Its;
+				Its.Width = (std::min)(550, All.Width);
+				Its.Height = (std::min)(440, All.Height);
+				for (int y = 0; y < Its.Height; ++y) {
+					const auto Row = All.Colors.begin() + static_cast<std::ptrdiff_t>(y) * All.Width;
+					Its.Colors.insert(Its.Colors.end(), Row, Row + Its.Width);
+				}
+				All = std::move(Its);
+			}
+			Write(StartImage, All);
+		}
 		if (!ClientSkins(All, true)) return {};
 		for (const TSkinImage &Its : SkinImages()) {
 			std::vector<ui::TSkinParts> States(Its.Count());

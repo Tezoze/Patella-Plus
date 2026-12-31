@@ -236,10 +236,14 @@ public:
 	[[nodiscard]] bool GetMagLevelBar() const;
 	void SetLevelBar(bool Value);
 	void SetMagLevelBar(bool Value);
-	[[nodiscard]] bool GetStaminaBar() const;      // Patella-Plus: 8.00
-	void SetStaminaBar(bool Value);                // Patella-Plus: 8.00
-	[[nodiscard]] bool GetExperienceBar() const;   // Patella-Plus: 8.60
-	void SetExperienceBar(bool Value);             // Patella-Plus: 8.60
+	[[nodiscard]] bool GetStaminaBar() const;    // Patella-Plus: 8.00
+	void SetStaminaBar(bool Value);              // Patella-Plus: 8.00
+	[[nodiscard]] bool GetExperienceBar() const; // Patella-Plus: 8.60
+	void SetExperienceBar(bool Value);           // Patella-Plus: 8.60
+	[[nodiscard]] bool GetCooldownBar() const;   // Patella-Plus: 10.98
+	void SetCooldownBar(bool Value);
+	[[nodiscard]] bool GetOfflineTrainingBar() const; // Patella-Plus: 10.98
+	void SetOfflineTrainingBar(bool Value);
 	[[nodiscard]] bool GetLevelsInConsole() const; // Patella-Plus: 8.00
 	void SetLevelsInConsole(bool Value);           // Patella-Plus: 8.00
 	[[nodiscard]] int GetAmbientLight() const;     // Patella-Plus: 8.00's, 0-128
@@ -321,6 +325,8 @@ private:
 	bool MagLevelBar{};
 	bool StaminaBar{};         // Patella-Plus
 	bool ExperienceBar{};      // Patella-Plus: 8.60
+	bool CooldownBar{};        // Patella-Plus: 10.98
+	bool OfflineTrainingBar{}; // Patella-Plus: 10.98
 	bool LevelsInConsole{};    // Patella-Plus
 	bool LevelsInConsole800{}; // Patella-Plus: 8.00's
 	int AmbientLight{};        // Patella-Plus

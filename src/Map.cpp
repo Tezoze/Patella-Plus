@@ -13,9 +13,12 @@
 #include "common.h"
 #include "compat/span.h"
 #include "types/FixedString.h"
+#include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -26,6 +29,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -405,7 +409,12 @@ int patella::TMap::GetGraphicalEffectPhase(TEffectId EffectNumber) const
 {
 	PATELLA_ASSERT_VALUES(In(EffectNumberOf(EffectNumber),0,EFFECTS-1), EffectNumberOf(EffectNumber));
 	PATELLA_ASSERT_VALUES(Effects.Get(EffectNumber).Status==1, Effects.Get(EffectNumber).Status);
-	return Effects.Get(EffectNumber).Phase;
+	const TEffect &Effect = Effects.Get(EffectNumber);
+	if (Effect.Type > 0 && ObjectTypes.HasEffectTimes(Effect.Type)) { // Patella-Plus: at its end the last one, until ProcessEffects comes
+		const int Phase = ObjectTypes.GetEffectPhaseAt(Effect.Type, GetMilliseconds() - Effect.StartTime);
+		return Phase != 0 ? Phase : ObjectTypes.GetEffectPhases(Effect.Type);
+	}
+	return Effect.Phase;
 }
 
 int patella::TMap::GetTextualEffectColor(TEffectId EffectNumber) const
@@ -493,7 +502,30 @@ void patella::TMap::AddGraphicalEffect(int rx, int ry, int rz, int Type)
 	if (Number != TEffectId::None) {
 		Effects[Number].Type = Type;
 		Effects[Number].Phase = 1;
+		Effects[Number].StartTime = GetMilliseconds();
 	}
+}
+
+// Numbers that come together over one field in one colour are added up, as in Tibia.exe 10.98.
+void patella::TMap::AddNumberEffect(int rx, int ry, int rz, int Color, uint32 Number)
+{
+	TFixedString<12> Text;
+	if (In(rx, 0, MAPSIZE_X - 1) && In(ry, 0, MAPSIZE_Y - 1) && In(rz, 0, MAPSIZE_Z - 1)) {
+		for (TEffectId Its = Fields(FieldNumber(rx, ry, rz)).EffectNumber; Its != TEffectId::None; Its = Effects[Its].Next) {
+			TEffect &Effect = Effects[Its];
+			if (Effect.Status != 2 || Effect.Type != Color || Effect.TextPhase > 1)
+				continue;
+			uint32 Before = 0;
+			const std::string_view Old = Effect.Text.Chars;
+			if (const auto [End, Error] = std::from_chars(Old.data(), Old.data() + Old.size(), Before); Error != std::errc() || End != Old.data() + Old.size())
+				continue;
+			Text.Format("{}", (std::min)(static_cast<std::uint64_t>(Before) + Number, std::uint64_t{999999999}));
+			Effect.Text.Assign(Text);
+			return;
+		}
+	}
+	Text.Format("{}", (std::min)(Number, uint32{999999999}));
+	AddTextualEffect(rx, ry, rz, Color, Text);
 }
 
 void patella::TMap::AddTextualEffect(int rx, int ry, int rz, int Color, const char *Text)
@@ -594,8 +626,13 @@ void patella::TMap::ProcessEffects()
 		TEffect &Effect = Effects[EffectIdOf(i)];
 		switch (Effect.Status) {
 		case 1:
-			Effect.Phase++;
 			PATELLA_ASSERT_VALUES(Effect.Type > 0, Effect.Type);
+			if (ObjectTypes.HasEffectTimes(Effect.Type)) { // Patella-Plus
+				if (ObjectTypes.GetEffectPhaseAt(Effect.Type, GetMilliseconds() - Effect.StartTime) == 0)
+					DeleteEffect(EffectIdOf(i));
+				break;
+			}
+			Effect.Phase++;
 			if (Effect.Phase > ObjectTypes.GetEffectPhases(Effect.Type))
 				DeleteEffect(EffectIdOf(i));
 			break;

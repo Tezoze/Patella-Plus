@@ -1,0 +1,17 @@
+/* The styles of all modules are of one screen: each rule here begins with .game-market or .game-market-offers. */
+.game-market .slot { position: absolute; width: 34px; height: 34px; decorator: skin(slot); }
+.game-market .slot item { position: absolute; left: 1px; top: 1px; width: 32px; height: 32px; }
+.game-market .right { text-align: right; }
+.game-market .corelib-list .owned { color: #ffffff; }
+
+.game-market-offers { position: absolute; color: #b0b0b0; }
+.game-market-offers > .head { position: absolute; left: 0; top: 0; right: 12px; height: 14px; color: #909090; }
+.game-market-offers > .rows { position: absolute; left: 0; top: 14px; right: 0; bottom: 0; box-sizing: border-box; border: 1px transparent; overflow: hidden scroll; decorator: skin(list) border-box; }
+.game-market-offers .row { position: relative; height: 14px; }
+.game-market-offers .row.selected { background-color: #707070; color: #ffffff; }
+.game-market-offers .head > div, .game-market-offers .row > div { position: absolute; top: 0; height: 14px; line-height: 14px; overflow: hidden; clip: always; white-space: nowrap; pointer-events: none; }
+.game-market-offers .name { left: 3px; width: 110px; }
+.game-market-offers .amount { left: 113px; width: 44px; text-align: right; }
+.game-market-offers .price { left: 159px; width: 66px; text-align: right; }
+.game-market-offers .total { left: 227px; width: 80px; text-align: right; }
+.game-market-offers .until { left: 314px; width: 111px; }

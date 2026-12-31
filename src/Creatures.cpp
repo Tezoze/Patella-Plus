@@ -10,7 +10,10 @@
 #include "common.h"
 #include "platform/Platform.h"
 #include "types/FixedString.h"
+#include <algorithm>
 #include <array>
+#include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -101,7 +104,7 @@ void patella::TPlayerState::ClearSteps()
 
 void patella::TCreatures::HideAll()
 {
-	for (int i = 0; i < CREATURES; i++)
+	for (int i = 0; i < Slots; i++)
 		Creatures[i].Visible = false;
 }
 
@@ -303,9 +306,36 @@ bool patella::TPlayerState::IsInPZ() const
 	return (PlayerState >> 14 & 1) != 0;
 }
 
+bool patella::TPlayerState::IsBleeding() const
+{
+	return (PlayerState >> 15 & 1) != 0;
+}
+
 void patella::TPlayerState::SetStamina(int Minutes)
 {
 	PlayerStamina = Minutes;
+}
+
+// Patella-Plus: 10.98's.
+std::int64_t patella::TPlayerState::CooldownClock()
+{
+	return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void patella::TPlayerState::StartCooldown(bool IsGroup, int Number, std::int64_t Length)
+{
+	std::erase_if(Cooldowns, [&](const TCooldown &Its) { return Its.IsGroup == IsGroup && Its.Number == Number; });
+	if (Length <= 0)
+		return;
+	const auto Place = IsGroup ? std::ranges::find(Cooldowns, false, &TCooldown::IsGroup) : Cooldowns.end();
+	Cooldowns.insert(Place, {IsGroup, Number, Length, CooldownClock() + Length});
+}
+
+const std::vector<patella::TCooldown> &patella::TPlayerState::GetCooldowns()
+{
+	if (!Cooldowns.empty())
+		std::erase_if(Cooldowns, [Now = CooldownClock()](const TCooldown &Its) { return Its.End <= Now; });
+	return Cooldowns;
 }
 
 // Patella-Plus, not in the original.
@@ -449,8 +479,9 @@ void TCreature::StartMovement(int dx, int dy, int Waypoints)
 	}
 	MoveDirection = Direction;
 	int Duration;
-	if (Speed > 0)
-		Duration = Waypoints * 1000 / Speed;
+	const int StepSpeed = GetStepSpeed();
+	if (StepSpeed > 0)
+		Duration = Waypoints * 1000 / StepSpeed;
 	else
 		Duration = 1000;
 	// Beat is the game login's word (Communication.cpp ReceiveGameLogin): a 0 from the server throws a TMyException
@@ -464,8 +495,8 @@ void TCreature::StartMovement(int dx, int dy, int Waypoints)
 	StepDuration = Duration;
 	StepEnd = GetMilliseconds() + Duration;
 	if (dx != 0 && dy != 0) {
-		if (Speed > 0)
-			Duration = Waypoints * 3000 / Speed;
+		if (StepSpeed > 0)
+			Duration = Waypoints * 3000 / StepSpeed;
 		else
 			Duration = 1000;
 	}
@@ -498,6 +529,31 @@ int TCreature::GetAnimationPhase(int AvailablePhases, int FrameTime) const
 	if (Distance <= abs(DeltaY))
 		Distance = abs(DeltaY);
 	return Distance / 8 % (AvailablePhases - 1) + 2;
+}
+
+bool TCreature::IsWalking() const
+{
+	return Moving && GetMilliseconds() < StepEnd;
+}
+
+// The pictures of a walk go round in 280 to 720 milliseconds, longer with a longer step of 100 to 550 (Tibia.exe 10.98
+// FUN_00411320). By the clock, offset by its ID, so that a next step goes on where the last one was.
+int TCreature::GetWalkPhase(int AvailablePhases) const
+{
+	PATELLA_ASSERT_VALUES(AvailablePhases>=1, AvailablePhases);
+	const int Round = 280 + 440 * (std::clamp(StepDuration, 100, 550) - 100) / 450;
+	const int PhaseTime = (std::max)(Round / AvailablePhases, 1);
+	return (GetMilliseconds() + static_cast<int>(CreatureID % 1024)) / PhaseTime % AvailablePhases + 1;
+}
+
+int TCreature::GetStepSpeed() const
+{
+	const std::array<double, 3> &Law = Creatures().SpeedLaw;
+	if (Law[0] == 0)
+		return Speed;
+	if (Speed <= -Law[1])
+		return 1;
+	return (std::max)(static_cast<int>(Law[0] * std::log(Speed + Law[1]) + Law[2] + 0.5), 1);
 }
 
 // --- The player's walk -----------------------------------------------------
@@ -723,6 +779,7 @@ TCreature *patella::TCreatures::AddCreature(uint32 RemoveID, uint32 NewCreatureI
 	}
 	if (Index == -1)
 		Index = CREATURES - 1;
+	Slots = (std::max)(Slots, Index + 1);
 	TCreature *Creature = &Creatures[Index];
 	if (Creature->CreatureID == 0)
 		Creature->NextOpponent = NOT_AN_OPPONENT;
@@ -732,6 +789,11 @@ TCreature *patella::TCreatures::AddCreature(uint32 RemoveID, uint32 NewCreatureI
 	Creature->SkullTime = 0;
 	Creature->WarEmblem = 0;
 	Creature->Unpassable = true;
+	Creature->Mount = 0;
+	Creature->CreatureType = CREATURE_TYPE_PLAYER;
+	Creature->SpeechBubble = 0;
+	Creature->PermanentMark = 0;
+	Creature->Helpers = 0;
 	Creature->CreatureID = NewCreatureID;
 	return Creature;
 }
@@ -739,7 +801,7 @@ TCreature *patella::TCreatures::AddCreature(uint32 RemoveID, uint32 NewCreatureI
 TCreature *patella::TCreatures::GetCreature(uint32 CreatureID)
 {
 	PATELLA_ASSERT(CreatureID!=0);
-	for (int i = 0; i < CREATURES; i++) {
+	for (int i = 0; i < Slots; i++) {
 		if (Creatures[i].CreatureID == CreatureID)
 			return &Creatures[i];
 	}
@@ -750,7 +812,7 @@ TCreature *patella::TCreatures::GetCreature(uint32 CreatureID)
 void patella::TCreatures::UpdateSkulls()
 {
 	const std::int64_t Now = patella::platform::Platform().Clock.WallSeconds();
-	for (int i = 0; i < CREATURES; i++) {
+	for (int i = 0; i < Slots; i++) {
 		TCreature *Creature = &Creatures[i];
 		if (Creature->SkullTime != 0 && !Creature->SkullKept(Now)) {
 			Creature->SkullTime = 0;
@@ -772,7 +834,7 @@ bool patella::TCreatures::MoveCreatures()
 {
 	bool Result = false;
 	const int Now = GetMilliseconds();
-	for (int i = 0; i < CREATURES; i++) {
+	for (int i = 0; i < Slots; i++) {
 		TCreature *Creature = &Creatures[i];
 		if (!Creature->Moving)
 			continue;
@@ -932,15 +994,19 @@ TCreatureMarks patella::TPlayerState::GetMarks(const TCreature &Creature) const
 	if (In(Flag, PARTY_INVITER, PARTY_LEADER)) {
 		if (Flag != PARTY_INVITER || !IsInParty())
 			Marks.Shield = Flag;
+	} else if (Flag == PARTY_OTHER && patella::HasMounts(Preferences().GetClientVersion())) {
+		Marks.Shield = 9;
 	} else if (Marks860 && In(Flag, 5, 10)) {
 		Marks.Shield = Flag > 8 ? Flag - 2 : Flag;
 		Marks.ShieldBlinks = Flag == 7 || Flag == 8;
 	}
-	if (In(Creature.PKFlag, PK_YELLOW, Marks860 ? PK_BLACK : PK_RED)) {
+	const bool Marks1098 = patella::HasMounts(Preferences().GetClientVersion());
+	if (In(Creature.PKFlag, PK_YELLOW, Marks1098 ? PK_ORANGE : Marks860 ? PK_BLACK
+																		: PK_RED)) {
 		Marks.Skull = Creature.PKFlag;
 		Marks.SkullBlinks = Creature.SkullTime != 0 && Creature.SkullKept(patella::platform::Platform().Clock.WallSeconds());
 	}
-	if (Marks860 && In(Creature.WarEmblem, 1, 3))
+	if (Marks860 && In(Creature.WarEmblem, 1, Marks1098 ? 5 : 3))
 		Marks.Emblem = Creature.WarEmblem;
 	return Marks;
 }
@@ -1017,7 +1083,7 @@ bool patella::TCreatures::IsOpponent(TCreature *Creature)
 int patella::TCreatures::GetNumberOfOpponents()
 {
 	int Number = 0;
-	for (int i = 0; i < CREATURES; i++) {
+	for (int i = 0; i < Slots; i++) {
 		TCreature *Creature = &Creatures[i];
 		if (Creature->CreatureID == 0)
 			continue;
@@ -1054,7 +1120,8 @@ void patella::TCreatures::ListOpponents(std::vector<const TCreature *> &Result)
 	const uint32 PlayerID = PlayerState.GetPlayerID();
 	if (PlayerID == 0 || GetCreature(PlayerID) == nullptr)
 		return;
-	for (TCreature &Creature : Creatures) {
+	for (int i = 0; i < Slots; i++) {
+		TCreature &Creature = Creatures[i];
 		if (IsOpponent(&Creature))
 			Result.push_back(&Creature);
 	}
@@ -1336,6 +1403,7 @@ void patella::TCreatures::Init()
 void patella::TCreatures::Reset()
 {
 	memset(Creatures.data(), 0, sizeof(Creatures));
+	Slots = 0;
 	for (int i = 0; i < CREATURES; i++)
 		Creatures[i].CreatureID = 0;
 	FirstOpponent = -1;
@@ -1378,6 +1446,8 @@ void patella::TPlayerState::Reset()
 	PlayerMagicLevelProgress = 0;
 	PlayerCapacity = 0;
 	PlayerCapacityHundredths = 0; // Patella-Plus
+	Details = {};                 // Patella-Plus
+	Cooldowns.clear();            // Patella-Plus
 	PlayerState = 0;
 	HasStats = false;  // Patella-Plus
 	HasSkills = false; // Patella-Plus

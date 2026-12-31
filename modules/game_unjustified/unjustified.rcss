@@ -1,0 +1,8 @@
+/* The styles of all modules are of one screen: each rule here begins with .unjustified. */
+.unjustified { width: 100%; height: 100%; box-sizing: border-box; padding: 5px 8px; decorator: skin(background); }
+.unjustified .line { position: relative; height: 16px; }
+.unjustified .name { position: absolute; left: 0; top: 0; }
+.unjustified .bar { position: absolute; box-sizing: border-box; left: 46px; top: 3px; right: 18px; height: 9px; border: 1px #000000; background-color: #282828; }
+.unjustified .fill { height: 7px; }
+.unjustified .left { position: absolute; right: 0; top: 0; }
+.unjustified .skull { height: 14px; white-space: nowrap; }

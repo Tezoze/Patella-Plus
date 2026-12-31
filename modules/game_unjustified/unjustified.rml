@@ -1,0 +1,16 @@
+<rml>
+<head>
+	<title>Unjustified Points</title>
+	<link type="text/rcss" href="unjustified.rcss"/>
+</head>
+<body>
+	<div class="unjustified">
+		<div class="line" data-for="line : lines" data-attr-tooltip="line.tooltip">
+			<div class="name">{{line.name}}</div>
+			<div class="bar"><div class="fill" data-style-width="line.percent + '%'" data-style-background-color="line.color"/></div>
+			<div class="left">{{line.left}}</div>
+		</div>
+		<div class="skull">{{skull}}</div>
+	</div>
+</body>
+</rml>

@@ -11,11 +11,18 @@
 #include "Talk.h" // IWYU pragma: keep
 #include "Status.h"
 #include "Protocol.h" // the packet types of the Send functions and of ReceivePackets (Control.cpp), named
+#include "Shops.h"
 #include <array>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
+// Patella-Plus: one of 10.98's mounts that the player has (ReceiveOutfit).
+struct TMountEntry {
+	int Type;
+	std::string Name;
+};
 // Patella-Plus: 8.00's quest log (ReceiveQuestLog), a block of the message queue for the quest log dialog.
 struct TQuestEntry {
 	int ID;
@@ -54,6 +61,8 @@ struct TServerAutomapMark {
 	int Icon;
 	std::string Text;
 };
+
+class TCreature;
 
 namespace patella {
 
@@ -105,6 +114,7 @@ public:
 	void SendLogout();
 	void SendPing();
 	void SendServerPing(); // Patella-Plus
+	void SendEnterWorld(); // Patella-Plus: 10.98
 	void PrepareMovement();
 	void SendWalk();
 	void SendStopWalk();
@@ -150,12 +160,16 @@ public:
 	void SendStopAttackAndWalk();
 	void SendRefreshField(int x, int y, int z);
 	void SendRefreshContainer(int Container);
+	void SendBrowseField(int x, int y, int z);        // Patella-Plus: 10.98's, what lies there in a window as a container's
+	void SendContainerPage(int Container, int First); // Patella-Plus: 10.98's, First: the place of the page's first object
+	void SendMount(bool Mounts);                      // Patella-Plus: 10.98's, onto the mount or down from it
 	void SendRequestOutfit();
-	void SendOutfit(int OutfitType, const int *Colors, int Addons = 0); // Addons: 8.00's
-	void SendRequestQuestLog();                                         // Patella-Plus: 8.00
-	void SendRequestQuestLine(int QuestID);                             // Patella-Plus: 8.00
+	void SendOutfit(int OutfitType, const int *Colors, int Addons = 0, int Mount = 0); // Addons: 8.00's; Mount: 10.98's
+	void SendRequestQuestLog();                                                        // Patella-Plus: 8.00
+	void SendRequestQuestLine(int QuestID);                                            // Patella-Plus: 8.00
 	void SendAddBuddy(const char *Name);
 	void SendRemoveBuddy(uint32 CharacterID);
+	void SendEditBuddy(uint32 CharacterID, const char *Description, int Icon, bool Notify);
 	void SendBugReport(const char *Text);
 	void SendRuleViolationReport(const char *Name, uint8 Reason, uint8 Action, const char *Comment, uint32 StatementID, bool IPBanishment);
 	// Patella-Plus: 8.60's.
@@ -167,11 +181,27 @@ public:
 	void SendCloseNpcTrade();
 	void SendReportOffence(int Type, int Reason, const char *Name, const char *Comment, const char *Translation,
 		uint32 StatementID);
+	// Patella-Plus: 10.98's (ServerPackets.cpp).
+	void SendServerDialog(std::uint32_t Id, int Button, int Choice); // Choice: 0 where there was none
+	void SendLeaveMarket();
+	void SendBrowseMarket(int What); // a ware, or MARKET_OWN_*
+	void SendCreateOffer(bool Sells, int Ware, int Amount, std::uint32_t Price, bool IsAnonymous);
+	void SendCancelOffer(const TMarketOffer &Offer);
+	void SendAcceptOffer(const TMarketOffer &Offer, int Amount);
+	void SendOpenStore(const std::string &Category = {});
+	void SendBrowseStore(const std::string &Category);
+	void SendBuyOffer(std::uint32_t Offer, const std::string &NewName = {});
+	void SendGiftCoins(const std::string &Name, std::uint32_t Amount);
+	void SendRequestHistory(std::uint32_t Page);
+	void SendOpenStoreInbox();
 	void ReceiveLoginError();
 	void ReceiveLoginMessage();
 	void ReceiveMessageOfTheDay();
 	void ReceiveUpdateRequest(); // packets 0x1e, 0x1f and 0x20 (the patcher removed)
 	void ReceiveCharacterList();
+	void ReceiveSessionKey(); // Patella-Plus: 10.98's, as the two after it
+	void ReceiveWorldsAndCharacters();
+	void ReceiveTokenAnswer(bool IsRight);
 	void ReceiveLoginServerOverloaded();
 	void ReceiveGameLogin();
 	void ReceiveGamemasterActions();
@@ -183,6 +213,9 @@ public:
 	int ReadObjectData(int Type);       // Patella-Plus
 	int ReadAddons(int OutfitType = 0); // Patella-Plus
 	uint32 ReadCreature(int Type, int x, int y, int z);
+	uint32 ReadCreature1098(int Type, int x, int y, int z);                               // Patella-Plus
+	void ReadOutfit1098(TCreature &Creature);                                             // Patella-Plus
+	bool ReadCreaturePlace(int &rx, int &ry, int &rz, int &Position, uint32 &CreatureID); // Patella-Plus: 10.98
 	void ReadField(int rx, int ry, int rz);
 	void ReadMap(int xmin, int ymin, int xmax, int ymax);
 	void ReceiveMap();
@@ -195,6 +228,7 @@ public:
 	void ReceiveChangeObject();
 	void ReceiveDeleteObject();
 	void ReceiveMoveCreature();
+	bool MoveCreature(TCreature &Creature, int dx, int dy, int dz, const TObject &Bank);
 	void ReceiveOpenContainer(int &Container);
 	void ReceiveCloseContainer(int &Container);
 	void ReceiveContainerAddObject();
@@ -219,11 +253,13 @@ public:
 	void ReceiveEditText();
 	void ReceiveEditHouseText();
 	void ReceivePlayerStats();
+	void ReceivePlayerStats1098(); // Patella-Plus
 	void ReceivePlayerSkills();
 	void ReceivePlayerIcons();
 	void ReceiveCancelAttack();
 	void ReceiveTalk();
 	void ReceiveChannelList();
+	void SkipChannelMembers(); // Patella-Plus: 10.98
 	void ReceiveOpenChannel();
 	void ReceiveOpenPrivateConversation();
 	void ReceiveRuleViolationChannel();
@@ -252,6 +288,27 @@ public:
 	void ReceiveTutorialHint();
 	void ReceiveAutomapMark();
 	void ReceiveReportAnswer();
+	// Patella-Plus: 10.98's.
+	void ReceiveCreatureFrame();
+	void ReceiveCreatureHelpers();
+	void ReceiveCreatureType();
+	void ReceiveFightModes();
+	bool ReceiveUnshown(int Type);
+	void ClearServerWindows(); // at the login
+	std::string ReadText();
+	void ReadCoins();
+	void SkipPictures();
+	void ReceiveServerDialog();
+	void ReceiveMarketEnter();
+	void ReceiveMarketDetail();
+	void ReceiveMarketBrowse();
+	void ReceiveStore();
+	void ReceiveStoreOffers();
+	void ReceiveStoreHistory();
+	void ReceiveStoreAnswer(bool IsGood);
+	void ReceivePurchaseData();
+	void ReceiveUnjustifiedPoints();
+	void ReceiveBasicData();
 
 	// Data. Public: Control.cpp writes OutfitRequested and the packet types (ReceivePackets, InitWindow), and Session
 	// is what the accessor Session() gives.
@@ -281,6 +338,15 @@ public:
 	// Patella-Plus: the wall clock's time of the last Report Offence sent (SendReportOffence), 0 when its answer came
 	// (0xf2) or none was sent: 8.60 keeps it the same way (Tibia.exe 8.60 FUN_0051d1a0) [inference: to throttle reports].
 	std::int64_t ReportOffenceTime{};
+	// Patella-Plus: 10.98's.
+	std::vector<TMountEntry> Mounts;                      // Patella-Plus: 10.98's, that the outfit dialog offers
+	std::map<std::uint32_t, TServerDialog> ServerDialogs; // those that are open or wait for it, by their numbers
+	TMarket Market;
+	TStore Store;
+	TUnjustifiedPoints Unjustified;
+	TPremium Premium;
+	int StoreInbox{};                        // the object in the place STORE_INBOX_POSITION, 0 none
+	int CurrentMount{};                      // the player's, as the outfit dialog's packet has it
 	int LastPacketIndex{};                   // Control.cpp's: next slot in LastPacketTypes
 	std::array<uint8, 10> LastPacketTypes{}; // Control.cpp's: the last ten packet types, a ring
 	TSession Session;                        // Status.cpp's
@@ -294,6 +360,8 @@ private:
 	// Patella-Plus: 8.60's sequence number of attack and follow (Tibia.exe 8.60 DAT_0063da40): one counter for both,
 	// raised before each SendAttack and SendFollow, never reset; 0xa3 cancels the attack only for 0 or the last number.
 	uint32 AttackSequence{};
+	uint8 PvpMode{};  // Patella-Plus: 10.98's, 0 the most careful: as the server set it last
+	int OwnChannel{}; // Patella-Plus: the player's private channel, for its invitations
 
 	TNetwork &Network;
 	// TMapState's objects.

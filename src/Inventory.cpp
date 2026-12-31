@@ -5,6 +5,7 @@
 #include "Utils.h"
 #include "common.h"
 #include "types/FixedString.h"
+#include <algorithm>
 #include <array>
 #include <cstring>
 
@@ -71,6 +72,9 @@ void patella::TInventory::OpenContainer(int Container, TObject Object, const cha
 	Containers[Container].Count = 0;
 	Containers[Container].Capacity = Capacity;
 	Containers[Container].Opening = ++Openings;
+	Containers[Container].First = 0;
+	Containers[Container].Total = 0;
+	Containers[Container].HasPages = false;
 }
 
 void patella::TInventory::CloseContainer(int Container)
@@ -134,6 +138,63 @@ bool patella::TInventory::DeleteContainerObject(int Container, int Position)
 	return Containers[Container].Count == CONTAINER_OBJECTS - 1;
 }
 
+void patella::TInventory::SetContainerPage(int Container, bool HasPages, int Total, int First)
+{
+	PATELLA_ASSERT_VALUES(IsContainerOpen(Container), Container);
+	Containers[Container].HasPages = HasPages;
+	Containers[Container].Total = Total;
+	Containers[Container].First = First;
+}
+
+// An object before the page moves nothing on it that the server does not send again; a full page loses its last one.
+void patella::TInventory::InsertContainerObjectAt(int Container, int Place, TObject Object)
+{
+	PATELLA_ASSERT_VALUES(IsContainerOpen(Container), Container);
+	TContainer &Its = Containers[Container];
+	Its.Total++;
+	const int Position = Place - Its.First;
+	const int Most = (std::min)(Its.Capacity, CONTAINER_OBJECTS);
+	if (!In(Position, 0, (std::min)(Its.Count, Most - 1)))
+		return;
+	if (Its.Count >= Most)
+		Its.Count = Most - 1;
+	for (int i = Its.Count; i > Position; i--)
+		Its.Objects[i] = Its.Objects[i - 1];
+	Its.Objects[Position] = Object;
+	Its.Count++;
+}
+
+void patella::TInventory::DeleteContainerObjectAt(int Container, int Place, const TObject *Next)
+{
+	PATELLA_ASSERT_VALUES(IsContainerOpen(Container), Container);
+	TContainer &Its = Containers[Container];
+	if (Its.Total > 0)
+		Its.Total--;
+	if (!In(Place - Its.First, 0, Its.Count - 1))
+		return;
+	static_cast<void>(DeleteContainerObject(Container, Place - Its.First));
+	if (Next != nullptr)
+		AppendContainerObject(Container, *Next);
+}
+
+int patella::TInventory::GetContainerFirst(int Container) const
+{
+	PATELLA_ASSERT_VALUES(IsContainerOpen(Container), Container);
+	return Containers[Container].First;
+}
+
+int patella::TInventory::GetContainerTotal(int Container) const
+{
+	PATELLA_ASSERT_VALUES(IsContainerOpen(Container), Container);
+	return Containers[Container].Total;
+}
+
+bool patella::TInventory::HasContainerPages(int Container) const
+{
+	PATELLA_ASSERT_VALUES(IsContainerOpen(Container), Container);
+	return Containers[Container].HasPages;
+}
+
 int patella::TInventory::GetContainerObjectCount(int Container) const
 {
 	PATELLA_ASSERT_VALUES(In(Container,0,OPEN_CONTAINERS-1), Container);
@@ -175,6 +236,12 @@ int patella::TInventory::GetContainerOpening(int Container) const
 {
 	PATELLA_ASSERT_VALUES(In(Container,0,OPEN_CONTAINERS-1), Container);
 	return Containers[Container].Opening;
+}
+
+void patella::TInventory::KeepContainerOpening(int Container, int Opening)
+{
+	PATELLA_ASSERT_VALUES(IsContainerOpen(Container), Container);
+	Containers[Container].Opening = Opening;
 }
 
 bool patella::TInventory::HasContainerParent(int Container) const

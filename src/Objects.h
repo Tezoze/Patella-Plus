@@ -5,8 +5,11 @@
 
 #include "common.h"
 #include "Container.h"
+#include "Script.h"
 #include <cstddef>
 #include <memory>
+#include <string>
+#include <vector>
 
 // A reference to an object (passed by value); Data is the count where the object has one. The default constructor
 // clears the object, written with default member initializers so that the type stays an aggregate. An object converts
@@ -88,6 +91,16 @@ enum : int {  // NOLINT(cppcoreguidelines-use-enum-class): int constants ("The o
 	LOOKTHROUGH = 31,
 };
 
+// Patella-Plus: what 10.98's Tibia.dat says of an object that the Market trades.
+struct TMarketWare {
+	int Category; // 1 to 23
+	int Ware;     // the object type that stands for it in the packets
+	int Picture;  // the one that is shown
+	std::string Name;
+	int Vocations; // a bit each: 1 knight, 2 paladin, 3 sorcerer, 4 druid; 0 all
+	int Level;
+};
+
 // One Tibia.dat entry; the same layout serves objects, outfits,
 // effects and missiles.
 struct TProperties {
@@ -99,7 +112,7 @@ struct TProperties {
 	int PatternHeight;
 	int PatternDepth;
 	int Phases;
-	uint16 *Sprites;  // Width*Height*Layers*PatternWidth*PatternHeight*PatternDepth*Phases
+	uint32 *Sprites;  // Width*Height*Layers*PatternWidth*PatternHeight*PatternDepth*Phases
 	uint8 Flags[4];   // bit Flag%8 of Flags[Flag/8]; NOLINT(modernize-avoid-c-arrays): an assertion reads *(int*)Entry.Flags
 	int Waypoints;    // BANK
 	int MaxLength;    // WRITE and WRITEONCE
@@ -110,6 +123,11 @@ struct TProperties {
 	int Elevation;    // HEIGHT
 	int AutomapColor; // AUTOMAP
 	int LensHelp;     // LENSHELP
+	// Patella-Plus: 10.98's animation (0 without one): where its phases' milliseconds begin in TObjectTypes::PhaseTimes, less one,
+	// and how often it plays: -1 to and fro, 0 for ever, else that many times.
+	int FirstTime;
+	int Loops;
+	bool IsAsync; // each such object plays for itself
 };
 
 // The byte of Flag's bit, Flags[Flag / 8], for every flag up to 0xff as the original indexes it: a flag above 31 is a
@@ -162,10 +180,18 @@ public:
 	[[nodiscard]] int GetObjectPatternHeight(int Type) const;
 	[[nodiscard]] int GetObjectPatternDepth(int Type) const;
 	[[nodiscard]] int GetObjectPhases(int Type) const;
+	// Patella-Plus: the phase of an animated object now: each has half a second before 10.98, its own time since. Place: another number
+	// for each object that should not play in step with the others.
+	[[nodiscard]] int GetObjectPhase(int Type, int Place = 0) const;
 	[[nodiscard]] int GetObjectSpriteNumber(int Type, int X, int Y, int Layer, int PatternX, int PatternY, int PatternZ,
 		int Phase) const;
 
 	// Outfits; Direction 0-3 selects the pattern column.
+	// Patella-Plus: 10.98 has own pictures of an outfit that stands (their sizes too): as an outfit of the number this gives.
+	[[nodiscard]] int GetStandingOutfit(int Number) const;
+	[[nodiscard]] bool IsOutfit(int Number) const; // Patella-Plus: whether Tibia.dat has it
+	// Patella-Plus: the phase of an outfit whose pictures move by the clock (10.98: all that are not walking).
+	[[nodiscard]] int GetOutfitPhase(int Number) const;
 	[[nodiscard]] bool GetOutfitFlag(int Number, int Flag) const;
 	[[nodiscard]] int GetOutfitBrightness(int Number) const;
 	[[nodiscard]] int GetOutfitLightColor(int Number) const;
@@ -177,9 +203,10 @@ public:
 	[[nodiscard]] int GetOutfitLayers(int Number) const;
 	[[nodiscard]] int GetOutfitPhases(int Number) const;
 	// Patella-Plus: PatternY, the outfit's pattern row; rows 2 and 3 are 8.00's addons 1 and 2 (1 without them).
-	[[nodiscard]] int GetOutfitSpriteNumber(int Number, int X, int Y, int Layer, int Direction, int Phase, int PatternY = 1) const;
+	[[nodiscard]] int GetOutfitSpriteNumber(int Number, int X, int Y, int Layer, int Direction, int Phase, int PatternY = 1, int PatternZ = 1) const;
 	[[nodiscard]] int GetOutfitPatternHeight(int Number) const; // Patella-Plus
 	[[nodiscard]] int GetOutfitPatternWidth(int Number) const;  // Patella-Plus: its directions
+	[[nodiscard]] int GetOutfitPatternDepth(int Number) const;  // Patella-Plus: 2 with own pictures of a rider
 
 	// Effects.
 	[[nodiscard]] bool GetEffectFlag(int Number, int Flag) const;
@@ -189,6 +216,9 @@ public:
 	[[nodiscard]] int GetEffectHeight(int Number) const;
 	[[nodiscard]] int GetEffectLayers(int Number) const;
 	[[nodiscard]] int GetEffectPhases(int Number) const;
+	// Patella-Plus: the phase of an effect that old in milliseconds, 0 when it has ended (only 10.98 has times: HasEffectTimes).
+	[[nodiscard]] int GetEffectPhaseAt(int Number, int Age) const;
+	[[nodiscard]] bool HasEffectTimes(int Number) const;
 	[[nodiscard]] int GetEffectSpriteNumber(int Number, int X, int Y, int Layer, int Phase) const;
 
 	// Missiles; Direction 0-7 clockwise from north.
@@ -205,6 +235,8 @@ public:
 	void GetLiquidPattern(TObject &Obj, int *PatternX, int *PatternY) const;
 	void GetHangPattern(TObject &Obj, int *PatternX, int *PatternY) const;
 
+	[[nodiscard]] const std::vector<TMarketWare> &GetMarketWares() const { return MarketWares; } // Patella-Plus: 10.98's, each ware once
+
 	void Release();
 	void Load(const char *FileName, int Version);
 	void Init(int Version);
@@ -212,12 +244,19 @@ public:
 
 private:
 	void LoadTable(const char *FileName); // Patella-Plus
+	void LoadProperties(TReadBinaryFile &File, TProperties &Entry);
+	void LoadPictures(TReadBinaryFile &File, TProperties &Entry);
+	void LoadOutfit(TReadBinaryFile &File, int Number, int Outfits);
+	[[nodiscard]] int PhaseAt(const TProperties &Entry, int Time) const;
 
 	// The four tables own their arrays (std::unique_ptr; the entries' Sprites stay raw, freed by Release).
 	std::unique_ptr<array<TProperties>> MissileProperties;
 	std::unique_ptr<array<TProperties>> EffectProperties;
 	std::unique_ptr<array<TProperties>> OutfitProperties;
 	std::unique_ptr<array<TProperties>> ObjectProperties; // from 100
+	std::vector<TMarketWare> MarketWares;                 // Patella-Plus
+	std::vector<int> PhaseTimes;                          // Patella-Plus: of all animations of 10.98, each phase's milliseconds
+	int NumberOfOutfits{};                                // Patella-Plus: OutfitProperties has twice as many where they stand apart
 
 public:
 	uint32 DatSignature{}; // sent at login

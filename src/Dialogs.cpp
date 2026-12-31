@@ -135,6 +135,26 @@ TWindow *CreateQuestLineDialog(int QuestID)
 	return patella::MakeModuleDialog(patella::QuestModel(QuestID));
 }
 
+TWindow *CreateServerDialog(uint32 Id)
+{
+	return patella::MakeModuleDialog(patella::ServerDialogModel(Id));
+}
+
+TWindow *CreateMarketDialog()
+{
+	return patella::MakeModuleDialog(patella::MarketModel());
+}
+
+TWindow *CreateStoreDialog()
+{
+	return patella::MakeModuleDialog(patella::StoreModel());
+}
+
+TWindow *CreatePremiumDialog()
+{
+	return patella::MakeModuleDialog(patella::PremiumModel());
+}
+
 TWindow *CreateDeathDialog()
 {
 	return patella::MakeModuleDialog(patella::DeathModel());

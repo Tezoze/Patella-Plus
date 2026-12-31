@@ -9,6 +9,7 @@ local interface = modules.require("game_interface")
 local ROW = 37 -- the height of four places beside each other
 local AROUND = 7 -- above and below them
 local LEAST = 41
+local FOOTER = 20 -- what has pages has the buttons for them below
 
 type Bag = { window: any, data: any, opening: number, isEnding: boolean }
 local bags: { [string]: Bag } = {} -- by the client's name of the window, such as "bag-0"
@@ -19,8 +20,12 @@ local function current(name: string): Container?
 	return if isKnown then containers.get(tonumber(string.sub(name, 5)) :: number) else nil
 end
 
-local function heightFor(places: number): number
-	return math.max((places + 3) // 4 * ROW + AROUND, LEAST)
+local function heightFor(places: number, bag: Container): number
+	return math.max((places + 3) // 4 * ROW + AROUND, LEAST) + if bag.pages > 0 then FOOTER else 0
+end
+
+local function leastFor(bag: Container): number
+	return LEAST + if bag.pages > 0 then FOOTER else 0
 end
 
 -- The places from the first on, the empty ones, too.
@@ -38,16 +43,23 @@ end
 local function refresh(name: string, bag: Container)
 	local its = bags[name]
 	local window = its.window
-	its.data.slots = slotsOf(name, bag)
+	its.data.slots, its.data.page, its.data.pages = slotsOf(name, bag), bag.page, bag.pages
 	window:setTitle(bag.name)
 	window:setIcon(bag.icon)
 	window:setUp(bag.hasUp)
-	window:setLimits(LEAST, heightFor(math.max(bag.capacity, #bag.items)), true)
+	window:setLimits(leastFor(bag), heightFor(math.max(bag.capacity, #bag.items), bag), true)
 	if its.opening ~= bag.opening then
 		-- Another bag in the same window: a new page is at its top.
 		its.opening = bag.opening
 		window.content.text = ""
-		ui.load("bag.rml", { parent = window.content, data = its.data })
+		ui.load("bag.rml", {
+			parent = window.content, data = its.data,
+			actions = {
+				turn = function(button: string)
+					client.press(name, button)
+				end,
+			},
+		})
 	end
 end
 
@@ -63,11 +75,11 @@ local function open(name: string, place: Place?, isRefused: boolean?)
 	end
 	local window: any = corelib.window({
 		id = name, title = bag.name, icon = bag.icon, hasUp = bag.hasUp,
-		height = if place and place.height then place.height else heightFor(#bag.items),
-		minHeight = LEAST, maxHeight = heightFor(math.max(bag.capacity, #bag.items)),
+		height = if place and place.height then place.height else heightFor(#bag.items, bag),
+		minHeight = leastFor(bag), maxHeight = heightFor(math.max(bag.capacity, #bag.items), bag),
 		canFloat = options.get("floatingWindows"),
 	})
-	local its: Bag = { window = window, data = ui.data({ name = name, slots = {} }), opening = -1, isEnding = false }
+	local its: Bag = { window = window, data = ui.data({ name = name, slots = {}, page = 0, pages = 0 }), opening = -1, isEnding = false }
 	bags[name] = its
 	refresh(name, bag)
 	window:onUp(function()

@@ -279,6 +279,8 @@ const std::vector<TPlayerEvent> &PlayerEvents()
 		{FindEvent("player", "onEquipment"), [](const TPlayerView &Now, TPlayerView &Seen, const TChanged &Changed) { CompareEach<&TPlayerView::Equipment>(SlotWords, Now, Seen, Changed); }},
 		{FindEvent("player", "onStates"), CompareSilently<&TPlayerView::States>},
 		{FindEvent("player", "onFightModes"), CompareSilently<&TPlayerView::FightModes>},
+		{FindEvent("player", "onDetails"), CompareSilently<&TPlayerView::Details>},
+		{FindEvent("player", "onCooldowns"), CompareSilently<&TPlayerView::Cooldowns>},
 	};
 	return Events;
 }
@@ -366,7 +368,7 @@ void Match(const TList<TView> &Before, const TList<TView> &Now, TVisit Visit)
 
 bool IsSame(const TContainerView &One, const TContainerView &Other)
 {
-	return One.Name == Other.Name && One.Capacity == Other.Capacity && One.Icon == Other.Icon && One.HasUp == Other.HasUp && One.Opening == Other.Opening && One.Items == Other.Items;
+	return One.Name == Other.Name && One.Capacity == Other.Capacity && One.Icon == Other.Icon && One.HasUp == Other.HasUp && One.Opening == Other.Opening && One.Page == Other.Page && One.Pages == Other.Pages && One.Items == Other.Items;
 }
 
 // What the Battle window shows of a creature: not where it stands.

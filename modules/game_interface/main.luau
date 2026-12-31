@@ -28,6 +28,7 @@ local screen, layer, topElement = idIn(page, "screen"), idIn(page, "layer"), idI
 local left, middle, right = idIn(screen, "left"), idIn(screen, "middle"), idIn(screen, "right")
 local mapElement, splitter, consoleElement = idIn(middle, "map"), idIn(middle, "splitter"), idIn(middle, "console")
 local barElement, divider = idIn(middle, "under-map"), idIn(middle, "divider")
+local overElement = idIn(middle, "over-console")
 local besideElements = { left = idIn(middle, "beside-left"), right = idIn(middle, "beside-right") }
 local gap, background = idIn(middle, "gap"), idIn(middle, "background")
 local panelElement, rows = idIn(right, "panel"), idIn(right, "rows")
@@ -43,6 +44,7 @@ local console: Console? = nil -- while a module makes it; else the map has its r
 local isStarting = true -- what is open already is told before any timer runs
 local isSaved = false -- this set of modules came while the game was open: the player has saved a file
 local mapHeight = 0
+local overHeight = 0 -- of the row above the console
 local barHeight = 0 -- between the splitter and the console, or below the map, or beside the console; 0: there is none
 local chatWidth: number? = nil -- that the player wants beside the bar
 local WIDER_MAP = if isModern then "wider-map-modern" else "wider-map" -- each layout has its own
@@ -74,7 +76,8 @@ end
 
 -- The console is not lower than the bar beside it.
 local function leastOfConsole(itsConsole: Console): number
-	return if isModern then math.max(itsConsole.minHeight, barHeight) else itsConsole.minHeight
+	local least = itsConsole.minHeight + overHeight
+	return if isModern then math.max(least, barHeight) else least
 end
 
 local function mostOfMap(itsMap: Part, itsConsole: Console): number
@@ -227,7 +230,9 @@ local function layOut(isAnew: boolean)
 		corelib.put(barElement, 0, below - barHeight, middleWidth, barHeight)
 		corelib.put(divider, 0, 0, 0, 0)
 	end
-	corelib.put(consoleElement, 0, below, consoleWidth, now)
+	local over = if itsConsole then math.min(overHeight, now) else 0
+	corelib.put(overElement, 0, below, consoleWidth, over)
+	corelib.put(consoleElement, 0, below + over, consoleWidth, now - over)
 
 	corelib.put(left, 0, 0, leftWidth, height)
 	for index, side in leftSide do
@@ -892,6 +897,19 @@ return {
 		local at = checkSide(side)
 		elementOfBar(at).text = ""
 		modules.call(changeBar, { side = at, size = 0, step = 1 })
+	end,
+
+	-- A row above the console, as wide and as high as that; the console gives the room. 0: there is none. Gives the element for it.
+	showOverConsole = function(size: number): Element
+		if size ~= 0 and not isHeight(size) then
+			error("size must be a number from 0 to 100000", 2)
+		end
+		modules.call(function()
+			overHeight = size // 1
+			overElement:setStyle("display", if overHeight > 0 then "block" else "none")
+			layOut(isLaidOut)
+		end)
+		return overElement
 	end,
 
 	-- A row over the whole width, above all else, as high as that; 0: there is none. Gives the element for it.

@@ -590,6 +590,12 @@ void TPreferences::SetExperienceBar(bool Value)
 	ExperienceBar = Value;
 }
 
+// Patella-Plus: 10.98
+bool TPreferences::GetCooldownBar() const { return patella::buildconfig::Enforce(patella::buildconfig::OptionCooldownBar, CooldownBar); }
+void TPreferences::SetCooldownBar(bool Value) { CooldownBar = Value; }
+bool TPreferences::GetOfflineTrainingBar() const { return patella::buildconfig::Enforce(patella::buildconfig::OptionOfflineTrainingBar, OfflineTrainingBar); }
+void TPreferences::SetOfflineTrainingBar(bool Value) { OfflineTrainingBar = Value; }
+
 bool TPreferences::GetLevelsInConsole() const
 {
 	return patella::buildconfig::Enforce(patella::buildconfig::OptionLevelsInConsole, patella::HasConsoleOptions860(GetClientVersion()) ? LevelsInConsole : LevelsInConsole800);
@@ -786,6 +792,7 @@ void TPreferences::SetDefaults(TTalkLists &Lists)
 	MagLevelBar = true;
 	StaminaBar = true;
 	ExperienceBar = true; // Patella-Plus: 8.60
+	CooldownBar = OfflineTrainingBar = true;
 	LevelsInConsole = true;
 	LevelsInConsole800 = false;
 	AmbientLight = 32;
@@ -1350,6 +1357,8 @@ patella::settings::TPreferenceValues TPreferences::GetValues(TTalkLists &Lists)
 	Values.MagLevelBar = MagLevelBar;
 	Values.StaminaBar = StaminaBar;
 	Values.ExperienceBar = ExperienceBar; // Patella-Plus: 8.60
+	Values.CooldownBar = CooldownBar;     // Patella-Plus: 10.98
+	Values.OfflineTrainingBar = OfflineTrainingBar;
 	Values.LevelsInConsole = LevelsInConsole;
 	Values.LevelsInConsole800 = LevelsInConsole800;
 	Values.AmbientLight = AmbientLight;
@@ -1481,6 +1490,8 @@ void TPreferences::SetValues(const patella::settings::TPreferenceValues &Values,
 	MagLevelBar = Values.MagLevelBar;
 	StaminaBar = Values.StaminaBar;
 	ExperienceBar = Values.ExperienceBar; // Patella-Plus: 8.60
+	CooldownBar = Values.CooldownBar;     // Patella-Plus: 10.98
+	OfflineTrainingBar = Values.OfflineTrainingBar;
 	LevelsInConsole = Values.LevelsInConsole;
 	LevelsInConsole800 = Values.LevelsInConsole800;
 	AmbientLight = std::clamp(Values.AmbientLight, 0, 128);
@@ -1562,6 +1573,8 @@ void TPreferences::ApplyFixedOptions()
 	MagLevelBar = Enforce(OptionMagLevelBar, MagLevelBar);
 	StaminaBar = Enforce(OptionStaminaBar, StaminaBar);
 	ExperienceBar = Enforce(OptionExperienceBar, ExperienceBar); // Patella-Plus: 8.60
+	CooldownBar = Enforce(OptionCooldownBar, CooldownBar);       // Patella-Plus: 10.98
+	OfflineTrainingBar = Enforce(OptionOfflineTrainingBar, OfflineTrainingBar);
 	LevelsInConsole = Enforce(OptionLevelsInConsole, LevelsInConsole);
 	LevelsInConsole800 = Enforce(OptionLevelsInConsole, LevelsInConsole800);
 	AmbientLight = Enforce(OptionAmbientLight, AmbientLight);

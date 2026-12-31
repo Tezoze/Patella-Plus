@@ -1,0 +1,6 @@
+{
+	"id": "game_market",
+	"name": "Market",
+	"api": 1,
+	"needs": ["corelib"]
+}

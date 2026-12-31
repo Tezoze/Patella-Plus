@@ -15,8 +15,8 @@
 #include <cstdint>
 #include <vector>
 
-inline constexpr int CREATURES = 150; // slots in the creature table (loops up to 0x96)
-inline constexpr int BUDDIES = 200;   // "NumberOfBuddies<BUDDIES"
+inline constexpr int CREATURES = 1300; // slots in the creature table: 10.98's; the original's loops end at 150 (0x96)
+inline constexpr int BUDDIES = 200;    // "NumberOfBuddies<BUDDIES"
 
 // TCreature::NextOpponent of a creature that is not in the battle list.
 inline constexpr int NOT_AN_OPPONENT = 0x7fffffff;
@@ -32,6 +32,7 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants, enumera
 	PK_WHITE = 3,  // "You have attacked an unmarked player"
 	PK_RED = 4,    // "You have killed too many unmarked players"
 	PK_BLACK = 5,  // Patella-Plus: 8.60's black skull
+	PK_ORANGE = 6, // Patella-Plus: 10.98's, one the player may take revenge on
 };
 
 // The values of TCreature::PARTYFlag, the party shield beside the name: the creature's part in a party as the player
@@ -47,6 +48,16 @@ enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants, enumera
 	PARTY_INVITEE = 2,
 	PARTY_MEMBER = 3, // of the player's party ("Pass Leadership to <name>"); the player: the menu offers nothing
 	PARTY_LEADER = 4, // the player: may invite, revoke an invitation and pass the leadership
+	PARTY_OTHER = 11, // Patella-Plus: 10.98's, in a party that is not the player's (5 to 10 are 8.60's, with shared experience)
+};
+
+// Patella-Plus: what 10.98's server says a creature is.
+enum : int { // NOLINT(cppcoreguidelines-use-enum-class): int constants
+	CREATURE_TYPE_PLAYER = 0,
+	CREATURE_TYPE_MONSTER = 1,
+	CREATURE_TYPE_NPC = 2,
+	CREATURE_TYPE_OWN_SUMMON = 3,
+	CREATURE_TYPE_OTHER_SUMMON = 4,
 };
 
 // One entry of the creature table.
@@ -62,6 +73,9 @@ public:
 	void StartMovement(int dx, int dy, int Waypoints);
 	void SetMark(int Value);
 	[[nodiscard]] int GetAnimationPhase(int AvailablePhases, int FrameTime) const; // FrameTime: Patella-Plus
+	[[nodiscard]] int GetWalkPhase(int AvailablePhases) const;                     // Patella-Plus: 10.98's, all of whose phases walk
+	[[nodiscard]] bool IsWalking() const;                                          // Patella-Plus: a step's animation runs
+	[[nodiscard]] int GetStepSpeed() const;                                        // Patella-Plus: Waypoints * 1000 / it is a step's time
 	// Ours: the skull SetSkull kept (Delay) is still shown at Now, the wall clock's 64-bit time: SkullTime is set, and
 	// Now is from it to four seconds after it.
 	[[nodiscard]] bool SkullKept(std::int64_t Now) const
@@ -103,6 +117,12 @@ public:
 	std::int64_t SkullTime; // the wall clock's time when a skull was removed (0: none); it stays four seconds longer
 	int WarEmblem;          // Patella-Plus: 8.60's guild war emblem, 0 none, 1-3 (only a new creature, 0x61, sends it)
 	bool Unpassable;        // Patella-Plus: 8.60's, the creature blocks the way (0x61, 0x62, 0x92); true in 7.72 and 8.00
+	// Patella-Plus: 10.98's, 0 before it.
+	int Mount;         // the outfit below it, 0 none
+	int CreatureType;  // CREATURE_TYPE_*
+	int SpeechBubble;  // what an NPC offers, 0 none
+	int PermanentMark; // the colour of a frame that stays, plus 1; 0 none
+	int Helpers;       // the players of its fight: from 5 on a mark shows it
 };
 
 // Patella-Plus: what the battle list shows beside a creature's name: the numbers of the pictures, 0 for none.
@@ -186,6 +206,8 @@ public:
 	// The beat, the battle and follow targets and the buddy list's lookups.
 	void HideAll();
 	void SetBeat(int Value);
+	// Patella-Plus: 10.98's speed of a step, A * ln(speed + B) + C (Tibia.exe 10.98 FUN_004a7900); the login brings it.
+	void SetSpeedLaw(double A, double B, double C) { SpeedLaw = {A, B, C}; }
 	static bool IsPlayer(uint32 CreatureID);
 	void SetAttackID(uint32 CreatureID);    // clears the follow target
 	void SetFollowID(uint32 CreatureID);    // clears the attack target
@@ -254,13 +276,35 @@ private:
 	uint32 HighlightID{};
 	uint32 FollowID{};
 	uint32 AttackID{};
-	int Beat{};         // step durations are rounded up to a multiple
-	int LastOpponent{}; // battle list ends (slot numbers, -1: empty)
+	int Beat{};                       // step durations are rounded up to a multiple
+	std::array<double, 3> SpeedLaw{}; // Patella-Plus: 10.98's (SetSpeedLaw), else 0
+	int Slots{};                      // Patella-Plus: every slot from here on is free
+	int LastOpponent{};               // battle list ends (slot numbers, -1: empty)
 	int FirstOpponent{};
 	std::array<TCreature, CREATURES> Creatures{};
 
 	// Reset clears the table with a memset over its size.
 	static_assert(sizeof(Creatures) == CREATURES * sizeof(TCreature), "Creatures");
+};
+
+// Patella-Plus: what 10.98's server tells of the player besides (ReceivePlayerStats1098, ReceivePlayerSkills). Base: without spells and
+// equipment.
+struct TPlayerDetails {
+	int BaseSpeed = 0;
+	int Food = 0;             // seconds
+	int OfflineTraining = 0;  // minutes
+	int ExperienceRate = 100; // percent
+	int BaseMagicLevel = 0;
+	std::array<int, SKILLS> BaseSkills{};
+	std::array<int, 6> Bonuses{}; // percent: critical hits, life leech and mana leech, each its chance and its amount
+	bool operator==(const TPlayerDetails &) const = default;
+};
+
+// Patella-Plus: a spell, or one of the four groups of spells, that the player cannot use before End.
+struct TCooldown {
+	bool IsGroup = false;
+	int Number = 0;
+	std::int64_t Length = 0, End = 0; // milliseconds; End by TPlayerState::CooldownClock
 };
 
 // Creatures.cpp's player state: PlayerID, the statistics and skills, the state icons and the walk (the steps, the
@@ -289,6 +333,12 @@ public:
 	void SetCapacityHundredths(int Hundredths); // Patella-Plus: 8.60's capacity, in 1/100 oz
 	void SetState(int State);
 	void SetStamina(int Minutes); // Patella-Plus: 8.00's stamina
+	// Patella-Plus: 10.98's.
+	void SetDetails(const TPlayerDetails &Its) { Details = Its; }
+	[[nodiscard]] const TPlayerDetails &GetDetails() const { return Details; }
+	void StartCooldown(bool IsGroup, int Number, std::int64_t Length); // in milliseconds
+	[[nodiscard]] const std::vector<TCooldown> &GetCooldowns();        // those that are not over, the groups first
+	[[nodiscard]] static std::int64_t CooldownClock();                 // milliseconds
 	// Patella-Plus, for the mods: the server has sent the statistics, the skills; both since the last Reset.
 	void NoteStats();
 	void NoteSkills();
@@ -323,6 +373,7 @@ public:
 	[[nodiscard]] bool IsStrengthened() const; // Patella-Plus: 8.60's bit 12
 	[[nodiscard]] bool IsPZBlocked() const;    // Patella-Plus: 8.60's bit 13, may not log out or enter a protection zone
 	[[nodiscard]] bool IsInPZ() const;         // Patella-Plus: 8.60's bit 14, in a protection zone
+	[[nodiscard]] bool IsBleeding() const;     // Patella-Plus: 10.98's bit 15
 	[[nodiscard]] int GetStamina() const;      // Patella-Plus: 8.00's stamina in minutes (0 in 7.72)
 	[[nodiscard]] int GetStep(int Step) const;
 	void StartStep();
@@ -377,9 +428,11 @@ private:
 	std::array<int, 15> ExperienceMinutes{};
 	std::array<int, 15> ExperienceGains{};
 	int PlayerSoul{};
-	int PlayerStamina{}; // Patella-Plus
-	bool HasStats{};     // Patella-Plus
-	bool HasSkills{};    // Patella-Plus
+	int PlayerStamina{};              // Patella-Plus
+	TPlayerDetails Details;           // Patella-Plus
+	std::vector<TCooldown> Cooldowns; // Patella-Plus
+	bool HasStats{};                  // Patella-Plus
+	bool HasSkills{};                 // Patella-Plus
 	int PlayerMaxMana{};
 	int PlayerMana{};
 	int PlayerMagicLevelProgress{};

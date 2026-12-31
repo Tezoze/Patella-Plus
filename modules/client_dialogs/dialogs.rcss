@@ -10,6 +10,9 @@
 
 .client-dialog .moved { position: absolute; left: 0; top: 0; width: 32px; height: 32px; }
 
+.client-dialog .choices { position: relative; margin-top: 6px; }
+.client-dialog .wide-buttons { position: absolute; right: -5px; bottom: -50px; height: 20px; }
+
 .client-dialog .frame { position: absolute; left: 0; top: 0; right: 0; bottom: 0; decorator: skin(frame); color: #b0b0b0; }
 .client-dialog .version { text-align: center; }
 

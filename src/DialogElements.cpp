@@ -615,7 +615,7 @@ void TOutfitIcon::Draw(int Surface, int x, int y)
 		// pixels short of the icon's lower right one. 8.60's (Tibia.exe 8.60 FUN_0046ab50) is twice the exact size and 32
 		// pixels short: its sprites are 64 pixels wide, as much as STRETCH_SURFACE holds.
 		const bool Is860 = patella::HasOutfitArrows(Preferences().GetClientVersion());
-		const int ExactSize = ObjectTypes().GetOutfitExactSize(Outfit);
+		const int ExactSize = ObjectTypes().GetOutfitExactSize(ObjectTypes().GetStandingOutfit(Outfit));
 		const int DrawSize = Is860 ? ExactSize * 2 : ExactSize * Size / 64;
 		const int Offset = Size - DrawSize - (Is860 ? 32 : 16);
 		Graphics().DrawOutfit(Surface, x + Offset, y + Offset, DrawSize, Outfit, Colors, Highlight, TRect(x, y, Size, Height),
@@ -675,17 +675,28 @@ constexpr std::array<TRect, TUTORIALHINTIMAGES> TutorialHintImages{{
 }};
 } // namespace
 
-TRect TutorialHintImage(int Image) { return TutorialHintImages.at(static_cast<std::size_t>(Image)); }
+TRect TutorialHintImage(int Image)
+{
+	// 10.98 has the picture of 9 and 10, the NPC trade window's upper and lower part, in one (its table at 0x86ffd8).
+	if (patella::HasFiles1098(ObjectTypes().LoadedVersion)) {
+		if (Image == 9)
+			return {305, 355, 175, 76};
+		if (Image == 10)
+			return {305, 431, 175, 106};
+	}
+	return TutorialHintImages.at(static_cast<std::size_t>(Image));
+}
 
 TTutorialHintImage::TTutorialHintImage(int _Image) : Image(_Image)
 {
 	PATELLA_ASSERT_VALUES(Image>=0&&Image<TUTORIALHINTIMAGES, Image);
-	TComponent::SetSize(TutorialHintImages[Image].width, TutorialHintImages[Image].height);
+	const TRect Part = TutorialHintImage(Image);
+	TComponent::SetSize(Part.width, Part.height);
 }
 
 void TTutorialHintImage::Draw(int Surface, int x, int y)
 {
-	const TRect &Part = TutorialHintImages[Image];
+	const TRect Part = TutorialHintImage(Image);
 	Graphics().DrawPicturePart(Surface, x, y, 2, Part.x, Part.y, Part.width, Part.height);
 }
 

@@ -18,13 +18,14 @@
 #	                      8-bit inside, Unicode at the platform boundary)
 #	Network.cpp           the connection's buffers, the frames and the XTEA, the servers (TNetwork)
 #	Communication.cpp     the packets: the senders and the receive handlers (TCommunication)
+#	ServerPackets.cpp     those of 10.98's Market, Store and server dialogs, both ways (TCommunication's too)
 #	Objects.cpp, Map.cpp, Creatures.cpp, Inventory.cpp
 #	                      the game state (TMapState's TObjectTypes, TMap, TCreatures and TPlayerState, TInventory)
 #
 #	Preferences.cpp, Status.cpp, Talk.cpp, Help.cpp, Script.cpp, sysinc.cpp, graphics.cpp, Client.cpp
 #	                      the preferences, the session and the messages, the consoles, the hints, the script and
 #	                      binary files, the error texts, the sprite and picture caches, the one TClient
-#	GUI.cpp, DialogWindow.cpp, DialogElements.cpp, Dialogs.cpp, DialogModels.cpp, LoginDialogModels.cpp, TextDialogModels.cpp, OptionDialogModels.cpp, GameDialogModels.cpp, ModFrames.cpp, ScreenWindow.cpp,
+#	GUI.cpp, DialogWindow.cpp, DialogElements.cpp, Dialogs.cpp, DialogModels.cpp, LoginDialogModels.cpp, TextDialogModels.cpp, OptionDialogModels.cpp, GameDialogModels.cpp, ShopDialogModels.cpp, ModFrames.cpp, ScreenWindow.cpp,
 #	ItemSlots.cpp, Minimap.cpp, NpcTradeWindow.cpp, ContextMenus.cpp, Chats.cpp, MapWindow.cpp, MainWindow.cpp, Control.cpp
 #	                      the GUI's logic, the windows and the dialogs, and the main loop's control
 #
@@ -58,6 +59,7 @@ set(patella_core_sources
 list(APPEND patella_core_sources
 	src/Network.cpp
 	src/Communication.cpp
+	src/ServerPackets.cpp
 	src/Objects.cpp
 	src/AutomapFile.cpp
 	src/Map.cpp
@@ -83,6 +85,7 @@ list(APPEND patella_core_sources
 	src/TextDialogModels.cpp
 	src/OptionDialogModels.cpp
 	src/GameDialogModels.cpp
+	src/ShopDialogModels.cpp
 	src/ModFrames.cpp
 	src/ScreenWindow.cpp
 	src/ItemSlots.cpp
