@@ -1402,7 +1402,8 @@ void patella::TGUI::ProcessEvents()
 		// Patella-Plus: 8.60's NPCs tab, opened by the first NPC talk (message 0x37) and kept (OpenChannel takes the
 		// buffer that ReceiveTalk made).
 		case MESSAGE_OPEN_NPC_CHANNEL:
-			MainWindow->Chats->Open(TALK_NPC_FROM, TALK_NPC_TO, nullptr, TALK_NPC_CHANNEL, "NPCs");
+			if (Param1 == 0 || MainWindow->Chats->Current().Buffer->IsDefault())
+				MainWindow->Chats->Open(TALK_NPC_FROM, TALK_NPC_TO, nullptr, TALK_NPC_CHANNEL, "NPCs");
 			break;
 		// Patella-Plus: 8.60's default tab shown (message 0x39, FUN_00427ce0).
 		case MESSAGE_SHOW_DEFAULT_CHANNEL:
