@@ -1979,11 +1979,15 @@ void THost::FollowSkin()
 			if (Stamps && SkinStamps && *Stamps != *SkinStamps) WantsSkin = true;
 			if (Stamps) SkinStamps = std::move(Stamps);
 		}
-		if (!WantsSkin && (Skin->empty() || SkinVersion == Game.Version())) return;
-		const bool IsSame = !WantsSkin; // and only the version is another
+		std::string Needed = Settings.NeededSkin();
+		const bool HasOtherFiles = Needed != NeededSkin || SkinVersion != Game.Version();
+		if (Needed != NeededSkin) WantsSkin = true;
+		NeededSkin = std::move(Needed);
+		const std::string &Seen = NeededSkin.empty() ? *Skin : NeededSkin;
+		if (!WantsSkin && (Seen.empty() || !HasOtherFiles)) return;
 		WantsSkin = false;
 		SkinVersion = Game.Version();
-		if (IsSame) { // they went with the other version's files
+		if (HasOtherFiles) { // they went with the other files
 			UsedSkin.Picture.clear();
 			UsedSkin.Images.clear();
 			if (Parts.SetSkinImages) (void)Parts.SetSkinImages({});
@@ -1991,11 +1995,11 @@ void THost::FollowSkin()
 		SkinProblem.clear();
 		std::string Name = "Skins";
 		TSkinFiles Files;
-		if (!Skin->empty()) {
+		if (!Seen.empty()) {
 			const std::vector<TSkinPackage> All = AllSkins(Folders.Skins, Parts.OwnSkins);
-			const auto Its = std::ranges::find_if(All, [this](const TSkinPackage &One) { return One.Package.Problem.empty() && One.Package.Id == *Skin; });
+			const auto Its = std::ranges::find_if(All, [&Seen](const TSkinPackage &One) { return One.Package.Problem.empty() && One.Package.Id == Seen; });
 			if (Its == All.end()) {
-				SkinProblem = std::format("there is no skin \"{}\"", *Skin);
+				SkinProblem = std::format("there is no skin \"{}\"", Seen);
 			} else {
 				Name = Its->Package.Name;
 				if (auto Read = ReadSkin(*Its, SkinVersion))

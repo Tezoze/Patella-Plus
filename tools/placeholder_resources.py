@@ -4,8 +4,8 @@ Usage: python -I tools/placeholder_resources.py <outdir>
 
 Hosted CI builds the full client but has no Tibia.exe and must never get it; others may have none. Patella.rc takes
 cursor_132.cur, cursor_137.cur and icon_128.ico from the include path; on a machine with Tibia.exe they come from
-tools/extract_resources.py. Here the same file names hold a crosshair, a magnifier and a solid square (the icon), each
-calculated from the few lines below; they are not CipSoft's pictures and not made from them.
+tools/extract_resources.py. Here the same file names hold a crosshair and a magnifier, each calculated from the few
+lines below, and the client's own icon, packaging/patella.ico; they are not CipSoft's pictures and not made from them.
 
 cmake/Resources.cmake says when a build gets them. resources.tsv (the marker the build depends on) says what they are.
 """
@@ -35,10 +35,6 @@ def dib(xor_pixel, and_pixel):
 	xor_rows = b"".join(reversed(rows_top_down(xor_pixel)))
 	and_rows = b"".join(reversed(rows_top_down(and_pixel)))
 	return header + table + xor_rows + and_rows
-
-
-def inside(x, y, inset=4):
-	return inset <= x < SIZE - inset and inset <= y < SIZE - inset
 
 
 def crosshair(x, y):
@@ -72,10 +68,9 @@ def cursor_file(name):
 
 
 def icon_file():
-	"""A monochrome .ico: a solid white square on a transparent background."""
-	image = dib(inside, lambda x, y: not inside(x, y))
-	directory = struct.pack("<HHH", 0, 1, 1) + struct.pack("<BBBBHHII", SIZE, SIZE, 2, 0, 1, 1, len(image), 22)
-	return directory + image
+	"""The client's own icon."""
+	with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "packaging", "patella.ico"), "rb") as f:
+		return f.read()
 
 
 def main(argv):

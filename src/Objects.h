@@ -240,10 +240,12 @@ public:
 	void Release();
 	void Load(const char *FileName, int Version);
 	void Init(int Version);
+	void LoadNothing(int Version);                             // Patella-Plus: the version's files are missing
+	[[nodiscard]] bool HasFiles() const { return !IsNothing; } // Patella-Plus: false after LoadNothing
 	void Exit();
 
 private:
-	void LoadTable(const char *FileName); // Patella-Plus
+	void LoadTable(); // Patella-Plus
 	void LoadProperties(TReadBinaryFile &File, TProperties &Entry);
 	void LoadPictures(TReadBinaryFile &File, TProperties &Entry);
 	void LoadOutfit(TReadBinaryFile &File, int Number, int Outfits);
@@ -257,6 +259,7 @@ private:
 	std::vector<TMarketWare> MarketWares;                 // Patella-Plus
 	std::vector<int> PhaseTimes;                          // Patella-Plus: of all animations of 10.98, each phase's milliseconds
 	int NumberOfOutfits{};                                // Patella-Plus: OutfitProperties has twice as many where they stand apart
+	bool IsNothing = false;                               // Patella-Plus
 
 public:
 	uint32 DatSignature{}; // sent at login

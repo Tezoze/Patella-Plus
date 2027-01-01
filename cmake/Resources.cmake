@@ -8,6 +8,8 @@
 # sets PATELLA_RES_DIR, the folder with the pictures, and PATELLA_HAS_PLACEHOLDERS. Tibia.exe and the script are configure
 # dependencies, so a new Tibia.exe configures again. Needs Python3_EXECUTABLE (find_package(Python3 ... Interpreter)).
 #
+# The icon is always the client's own, packaging/patella.ico (drawn from patella.svg beside it), in either folder.
+#
 # The placeholders (tools/placeholder_resources.py): neutral pictures under the same file names, generated from nothing
 # but the script, in a folder of their own (res-placeholder). They are used
 # - where there is no Tibia.exe in the source tree and PATELLA_TIBIA_EXE names no other. Decided at each configure and
@@ -33,7 +35,7 @@ endfunction()
 
 function(patella_placeholder_resources out_dir)
 	set_property(DIRECTORY "${PROJECT_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-		"${PROJECT_SOURCE_DIR}/tools/placeholder_resources.py")
+		"${PROJECT_SOURCE_DIR}/tools/placeholder_resources.py" "${PROJECT_SOURCE_DIR}/packaging/patella.ico")
 	execute_process(
 		COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/placeholder_resources.py" "${out_dir}"
 		RESULT_VARIABLE placeholder_result
@@ -58,7 +60,7 @@ macro(patella_resource_pictures)
 		if(NOT PATELLA_TIBIA_EXE STREQUAL "${PROJECT_SOURCE_DIR}/Tibia.exe")
 			message(FATAL_ERROR "PATELLA_TIBIA_EXE names ${PATELLA_TIBIA_EXE}, which is missing")
 		endif()
-		message(STATUS "No Tibia.exe in ${PROJECT_SOURCE_DIR}: the client gets placeholder cursors and a placeholder icon")
+		message(STATUS "No Tibia.exe in ${PROJECT_SOURCE_DIR}: the client gets placeholder cursors")
 		set(PATELLA_HAS_PLACEHOLDERS ON)
 	endif()
 	if(PATELLA_HAS_PLACEHOLDERS)
@@ -67,5 +69,7 @@ macro(patella_resource_pictures)
 	else()
 		set(PATELLA_RES_DIR "${PROJECT_BINARY_DIR}/res")
 		patella_extract_resources("${PATELLA_TIBIA_EXE}" "${PATELLA_RES_DIR}")
+		set_property(DIRECTORY "${PROJECT_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/packaging/patella.ico")
+		file(COPY_FILE "${PROJECT_SOURCE_DIR}/packaging/patella.ico" "${PATELLA_RES_DIR}/icon_128.ico")
 	endif()
 endmacro()

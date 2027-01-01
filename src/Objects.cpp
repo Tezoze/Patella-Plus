@@ -2,12 +2,15 @@
 // and their accessors.
 
 #include "Objects.h"
+#include "ObjectTable.h"
 #include "BuildConfig.h"
 #include "ClientVersion.h"
 #include "Help.h" // HELP_NONE
 #include "Script.h"
 #include "Status.h" // Interaction
 #include "sysinc.h"
+#include "platform/FileSystem.h"
+#include "platform/Platform.h"
 #include "Container.h"
 #include "common.h"
 #include <algorithm>
@@ -787,6 +790,7 @@ void patella::TObjectTypes::Load(const char *FileName, int Version)
 {
 	PATELLA_ASSERT(FileName!=nullptr);
 	Release();
+	IsNothing = false;
 	LoadedVersion = Version;
 	PhaseTimes.clear();
 	MarketWares.clear();
@@ -834,33 +838,45 @@ void patella::TObjectTypes::Load(const char *FileName, int Version)
 	}
 	File.close();
 	if (patella::HasObjectTable(Version))
-		LoadTable(patella::buildconfig::ObjectTableFileName);
+		LoadTable();
 }
 
-// Patella-Plus, not in the original: gives a Tibia.dat older than the server the server's objects. The table is
-// the signature of the Tibia.dat it is for, the server's highest object type, then for each type from 100: Tibia.dat's
+// Patella-Plus, not in the original: gives a Tibia.dat older than the server the server's objects. The table is the client's
+// own (ObjectTable.h), or a file beside Tibia.dat: the signature of the Tibia.dat it is for, the server's highest object type, then for each type from 100: Tibia.dat's
 // number, the server's Waypoints and the server's flags. The pictures and what belongs to them stay Tibia.dat's. The
 // flags that say how the server reads and orders a field and how a creature walks (ServerFlags) must be the server's, or
 // the client and the server disagree about the map.
-void patella::TObjectTypes::LoadTable(const char *FileName)
+void patella::TObjectTypes::LoadTable()
 {
 	constexpr auto Bit = [](int Flag) { return uint32{1} << Flag; };
 	constexpr uint32 ServerFlags = Bit(BANK) | Bit(CLIP) | Bit(BOTTOM) | Bit(TOP) | Bit(CONTAINER) | Bit(CUMULATIVE) | Bit(FORCEUSE)
 		| Bit(MULTIUSE) | Bit(LIQUIDCONTAINER) | Bit(LIQUIDPOOL) | Bit(UNPASS) | Bit(UNMOVE) | Bit(UNTHROW) | Bit(AVOID) | Bit(TAKE)
 		| Bit(ROTATE);
-	TReadBinaryFile File;
-	File.open(FileName);
-	if (static_cast<uint32>(File.readQuad()) != DatSignature)
+	uint32 Signature = patella::OwnTableSignature;
+	std::vector<patella::TTableObject> Rows;
+	if (patella::platform::Platform().FileSystem.Exists(patella::buildconfig::ObjectTableFileName)) {
+		TReadBinaryFile File;
+		File.open(patella::buildconfig::ObjectTableFileName);
+		Signature = static_cast<uint32>(File.readQuad());
+		const int Last = File.readWord();
+		for (int i = 100; i <= Last; i++) {
+			const uint16 Number = File.readWord();
+			const uint16 Waypoints = File.readWord();
+			Rows.push_back({Number, Waypoints, static_cast<uint32>(File.readQuad())});
+		}
+	} else {
+		const auto Own = patella::OwnObjectTable();
+		Rows.assign(Own.begin(), Own.end());
+	}
+	if (Signature != DatSignature)
 		TERROR("the object table is not for this Tibia.dat");
-	const int Objects = File.readWord();
+	const int Objects = static_cast<int>(Rows.size()) + 99;
 	auto Table = std::make_unique<array<TProperties>>(100, Objects);
 	for (int i = 100; i <= Objects; i++)
 		(*Table)(i).Sprites = nullptr;
 	try {
 		for (int i = 100; i <= Objects; i++) {
-			const int Number = File.readWord();
-			const int Waypoints = File.readWord();
-			const uint32 Flags = static_cast<uint32>(File.readQuad());
+			const auto [Number, Waypoints, Flags] = Rows[static_cast<std::size_t>(i) - 100];
 			if (!In(Number, ObjectProperties->low(), ObjectProperties->high()))
 				TERROR1("unknown object in the object table", Number);
 			const TProperties &Source = (*ObjectProperties)(Number);
@@ -909,6 +925,32 @@ void patella::TObjectTypes::Init(int Version)
 	} catch (...) {
 		throw TProgramError{PROGRAM_ERROR::OBJECTS_FILE};
 	}
+}
+
+// Patella-Plus, not in the original: for a client without its files, which can't connect. One entry in each table, with a
+// sprite that is nothing.
+void patella::TObjectTypes::LoadNothing(int Version)
+{
+	Release();
+	IsNothing = true;
+	LoadedVersion = Version;
+	DatSignature = 0;
+	NumberOfOutfits = 0;
+	PhaseTimes.clear();
+	MarketWares.clear();
+	const auto Fill = [](std::unique_ptr<array<TProperties>> &Table, int Number) {
+		Table = std::make_unique<array<TProperties>>(Number, Number);
+		TProperties &Entry = (*Table)(Number);
+		Entry = {};
+		Entry.Width = Entry.Height = Entry.Layers = Entry.PatternWidth = Entry.PatternHeight = Entry.PatternDepth = Entry.Phases = 1;
+		Entry.ExactSize = 32;
+		Entry.LensHelp = HELP_NONE;
+		Entry.Sprites = new uint32[1]{}; // NOLINT(cppcoreguidelines-owning-memory): the entry's sprite table, deleted by TObjectTypes::Release
+	};
+	Fill(ObjectProperties, 100);
+	Fill(OutfitProperties, 1);
+	Fill(EffectProperties, 1);
+	Fill(MissileProperties, 1);
 }
 
 void patella::TObjectTypes::Exit()

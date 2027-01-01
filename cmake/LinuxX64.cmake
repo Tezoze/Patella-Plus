@@ -8,7 +8,7 @@
 # PATELLA_MSVC_RAND), so the client's random numbers are the ones of a Windows run with the same seed.
 #
 # Tibia.exe (PATELLA_TIBIA_EXE, or the environment's, which tools/build.py sets when it mounts the local copy into the
-# image) is only read for the cursors and the icon; without it the client gets placeholders, as on Windows
+# image) is only read for the cursors; without it the client gets placeholders, as on Windows
 # (cmake/Resources.cmake).
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -29,7 +29,7 @@ else()
 	set(patella_tibia_exe_default "${PROJECT_SOURCE_DIR}/Tibia.exe")
 endif()
 set(PATELLA_TIBIA_EXE "${patella_tibia_exe_default}" CACHE FILEPATH
-	"The original Tibia.exe: its cursors and icon are built into the Linux client")
+	"The original Tibia.exe: its cursors are built into the Linux client")
 # A build tree first configured without one has the source tree's name in its cache: the environment's comes first.
 if(NOT EXISTS "${PATELLA_TIBIA_EXE}" AND PATELLA_TIBIA_EXE STREQUAL "${PROJECT_SOURCE_DIR}/Tibia.exe")
 	set(PATELLA_TIBIA_EXE "${patella_tibia_exe_default}")

@@ -1,1 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><rect x="32" y="32" width="192" height="192" fill="#3b6ea5"/><rect x="64" y="64" width="128" height="128" fill="none" stroke="#fff" stroke-width="16"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+	<defs>
+		<linearGradient id="night" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1a2b"/><stop offset=".62" stop-color="#1d5068"/><stop offset="1" stop-color="#0d2635"/></linearGradient>
+		<linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fd0d8"/><stop offset="1" stop-color="#1f5a6c"/></linearGradient>
+		<radialGradient id="moon" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="#d3ebe6"/><stop offset="1" stop-color="#7fb0b2"/></radialGradient>
+		<radialGradient id="glow"><stop offset=".55" stop-color="#9fd6d6" stop-opacity=".5"/><stop offset="1" stop-color="#9fd6d6" stop-opacity="0"/></radialGradient>
+		<linearGradient id="gold" x1="0" y1="0" x2=".25" y2="1"><stop offset="0" stop-color="#ffe9ae"/><stop offset=".4" stop-color="#f0b352"/><stop offset=".75" stop-color="#c9772a"/><stop offset="1" stop-color="#8f4517"/></linearGradient>
+		<clipPath id="plate"><rect x="8" y="8" width="240" height="240" rx="52"/></clipPath>
+	</defs>
+	<rect x="8" y="8" width="240" height="240" rx="52" fill="url(#night)"/>
+	<g clip-path="url(#plate)">
+		<circle cx="176" cy="84" r="82" fill="url(#glow)"/>
+		<circle cx="176" cy="84" r="50" fill="url(#moon)"/>
+		<path d="M0 206 34 168 52 184 88 140 120 180 140 164 176 196 206 158 256 210V256H0Z" fill="#12384b"/>
+		<path d="M0 226 30 204 60 220 104 198 150 224 196 204 256 228V256H0Z" fill="#081723"/>
+	</g>
+	<path id="p" fill-rule="evenodd" d="M50 44C66 52 84 52 102 47 H130C178 47 208 74 208 112 208 152 176 178 132 178 125 178 118 177 112 175 V196C112 212 98 222 76 232 79 220 80 212 80 200V78C80 66 68 62 56 62Z M112 68V152C118 156 125 158 133 158 158 158 173 141 173 113 173 84 156 66 127 66 121 66 116 67 112 68Z" fill="url(#gold)" stroke="#1a0c05" stroke-width="9" stroke-linejoin="round" paint-order="stroke"/>
+	<path d="M60 49C74 55 88 55 103 50H130C171 51 199 73 204 104" fill="none" stroke="#fff6d8" stroke-width="3" stroke-linecap="round" opacity=".8"/>
+	<rect x="10.5" y="10.5" width="235" height="235" rx="49.5" fill="none" stroke="url(#rim)" stroke-width="5"/>
+</svg>

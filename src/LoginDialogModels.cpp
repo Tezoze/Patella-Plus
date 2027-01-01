@@ -72,29 +72,55 @@ std::string ApplyServer(const std::string &Text)
 	return {};
 }
 
-// Its data files (data/772, data/1098) are read where it is not the current one. With a message where its folder has no Tibia.dat; the
-// current version stays then.
-void SwitchClientVersion(int Version)
+// A build without skins has no look of its own, and no start without the files either.
+constexpr bool CanBeWithoutFiles = buildconfig::Enforce(buildconfig::OptionSkins, true);
+
+// The files of the client's version (data/772, data/1098), or nothing where they are missing.
+void ReadGameFiles()
 {
-	const int Current = Preferences().GetClientVersion();
-	if (Version == Current) return;
-	Preferences().SetClientVersion(Version);
-	if (!Preferences().SelectGameData() && Version != CLIENT_VERSION_772) {
-		Preferences().SetClientVersion(Current);
-		Preferences().SelectGameData();
-		const auto *const Name = ClientVersionName(Version);
-		if (HasObjectTable(Version)) TellProblem(std::format("The data files of {} are missing.\nPut Tibia.dat, Tibia.spr, Tibia.pic and {}\ninto the folder {}.", Name, buildconfig::ObjectTableFileName, GameDataFolder(Version)));
-		else TellProblem(std::format("The data files of {} are missing.\nPut Tibia.dat, Tibia.spr and Tibia.pic of {} into\nthe folder {}.", Name, Name, GameDataFolder(Version)));
-		return;
-	}
-	try {
-		ObjectTypes().Load(buildconfig::DataFileName, Version);
-	} catch (...) {
-		throw TProgramError{PROGRAM_ERROR::OBJECTS_FILE};
-	}
+	const int Version = Preferences().GetClientVersion();
+	if (Preferences().FindGameFiles() || !CanBeWithoutFiles) {
+		try {
+			ObjectTypes().Load(buildconfig::DataFileName, Version);
+		} catch (...) {
+			throw TProgramError{PROGRAM_ERROR::OBJECTS_FILE};
+		}
+	} else
+		ObjectTypes().LoadNothing(Version);
 	SkinData().Init(Version);
 	Graphics().ReloadFiles();
+}
+
+void SwitchClientVersion(int Version)
+{
+	if (Version == Preferences().GetClientVersion()) return;
+	Preferences().SetClientVersion(Version);
+	ReadGameFiles();
 	Preferences().SavePreferences(Talk());
+}
+
+// What the player must do before the client can connect.
+std::string MissingFilesText()
+{
+	const int Version = Preferences().GetClientVersion();
+	// 7.40 is played with the files of 7.55 (TObjectTypes::LoadTable).
+	std::string Text = HasObjectTable(Version)
+		? std::format("To play {} you need the files of the game client 7.55:\n{}, {} and {}.", ClientVersionName(Version), buildconfig::DataFileName, buildconfig::SpriteFileName, buildconfig::PictureFileName)
+		: std::format("To play {} you need the files of its game client:\n{}, {} and {}.", ClientVersionName(Version), buildconfig::DataFileName, buildconfig::SpriteFileName, buildconfig::PictureFileName);
+	Text += "\nPut them into this folder, then try again:\n";
+	const std::string Its = Preferences().GetGameFolder(Version);
+	// The window is as wide as its longest line: a long path goes on in the next one, after a separator.
+	constexpr std::size_t MaxLine = 50;
+	for (std::size_t From = 0; From < Its.size();) {
+		std::size_t Count = Its.size() - From;
+		if (Count > MaxLine) {
+			const std::size_t Separator = Its.find_last_of("/\\", From + MaxLine - 1);
+			Count = Separator != std::string::npos && Separator > From ? Separator + 1 - From : MaxLine;
+		}
+		Text.append("\n").append(Its, From, Count);
+		From += Count;
+	}
+	return Text;
 }
 
 // "Enter Game".
@@ -103,7 +129,7 @@ public:
 	explicit TLoginModel(void (*ItsOpenURL)(const char *URL)) : TDialogModel("login"), OpenURL(ItsOpenURL)
 	{
 		for (const int Known : ClientVersions)
-			if (Preferences().HasGameData(Known) || Known == Preferences().GetClientVersion()) Versions.push_back(Known);
+			if (CanBeWithoutFiles || Known == CLIENT_VERSION_772 || Known == Preferences().GetClientVersion() || Preferences().HasGameFolder(Known)) Versions.push_back(Known);
 		const settings::TServerValues &Its = Preferences().GetServerValues();
 		if constexpr (IsServerShown) LoginSecrets().FillServer(Its.Port != 0 && !Its.Address.empty() ? std::format("{}:{}", Its.Address, Its.Port) : std::string(Its.Address));
 		Open = this;
@@ -167,7 +193,7 @@ public:
 private:
 	static inline const TLoginModel *Open = nullptr;
 	void (*OpenURL)(const char *URL);
-	std::vector<int> Versions; // those with their data files
+	std::vector<int> Versions;
 	const char *Focus = "account";
 	bool HasNames = false;      // 8.60: the account is a name
 	static inline int Asks = 0; // for a password, of all these windows
@@ -201,6 +227,11 @@ private:
 	// It saves the login, or forgets a saved one. A bad server shows why, and nothing is sent.
 	static void LogIn(const TJson &Its)
 	{
+		// The player may have put them there since.
+		if (!ObjectTypes().HasFiles()) {
+			if (!Preferences().FindGameFiles()) return TellProblem(MissingFilesText());
+			ReadGameFiles();
+		}
 		TPreferences &Saved = Preferences();
 		const bool IsName = HasAccountNames(Saved.GetClientVersion());
 		const TSavedLogin Before = SavedLogin(IsName);
