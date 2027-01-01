@@ -1597,14 +1597,13 @@ void patella::TGUI::InitControl(bool Gamemaster)
 		::Interaction().InitStatus(Gamemaster, LinkCopyWarning);
 		::Help().Init();
 		Preferences().Init(::Talk());
-		// Patella-Plus: Tibia.dat after the options, which choose the client version and its data folder. Without that
-		// version's folder the data folder's own files are read, as 7.72's (the files the client had before).
-		if (!Preferences().SelectGameData() && Preferences().GetClientVersion() != patella::CLIENT_VERSION_772) {
-			patella::log::Warn("client version {}: its data files are missing; 7.72 instead", Preferences().GetClientVersion());
-			Preferences().SetClientVersion(patella::CLIENT_VERSION_772);
-			Preferences().SelectGameData();
-		}
-		ObjectTypes().Init(Preferences().GetClientVersion());
+		// Patella-Plus: Tibia.dat after the options, which choose the client version and its data folder. Without any files
+		// the client starts all the same, in the look "modern"; the login window then says what is missing.
+		if (!Preferences().ChooseGameFiles() && patella::buildconfig::Enforce(patella::buildconfig::OptionSkins, true)) {
+			patella::log::Warn("client version {}: no game files; the client starts without them", Preferences().GetClientVersion());
+			ObjectTypes().LoadNothing(Preferences().GetClientVersion());
+		} else
+			ObjectTypes().Init(Preferences().GetClientVersion());
 		::Talk().Init();
 		Graphics().Init(0xa00000);
 		SkinData().Init(Preferences().GetClientVersion());

@@ -9,6 +9,7 @@
 #include "BuildConfig.h"
 #include "ClientVersion.h"
 #include "Help.h" // Patella-Plus: TUTORIALHINTS
+#include "ObjectTable.h"
 #include "Script.h"
 #include "Utils.h"
 #include "types/IndexedVector.h"
@@ -17,6 +18,7 @@
 #include "log/Log.h"
 #include "settings/PreferenceKeys.h"
 #include "settings/Settings.h"
+#include "types/Cp1252.h"
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -26,6 +28,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <filesystem>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -478,28 +482,65 @@ void TPreferences::SetClientVersion(int Version)
 		ClientVersion = patella::buildconfig::Enforce(patella::buildconfig::OptionClientVersion, Version);
 }
 
-// Patella-Plus, not in the original: the client can switch to Version: its folder holds Tibia.dat, or it is 7.72, whose
-// files may be the data folder's own (the files the client had before).
-bool TPreferences::HasGameData(int Version)
-{
-	return Version == patella::CLIENT_VERSION_772 || FileSystem.HasGameDataFolder(patella::GameDataFolder(Version));
-}
-
 // Patella-Plus, not in the original: Tibia.dat, Tibia.spr and Tibia.pic from the version's folder (data/772, data/800)
-// where it has Tibia.dat, else from the data folder as before. True where the version's folder was taken; 7.40's needs
-// its object table too.
+// where it has Tibia.dat, else from the data folder as before. True where the version's folder was taken.
 bool TPreferences::SelectGameData()
 {
 	const int Version = GetClientVersion();
 	const char *Folder = patella::GameDataFolder(Version);
-	if (FileSystem.SetGameDataFolder(Folder)
-		&& (!patella::HasObjectTable(Version) || FileSystem.Exists(patella::buildconfig::ObjectTableFileName))) {
+	if (FileSystem.SetGameDataFolder(Folder)) {
 		patella::log::Info("client version {}: data files from {}", Version, Folder);
 		return true;
 	}
 	FileSystem.SetGameDataFolder(nullptr);
 	patella::log::Info("client version {}: no {} with {}; the data folder's files", Version, Folder, patella::buildconfig::DataFileName);
 	return false;
+}
+
+// Patella-Plus, not in the original: SelectGameData, and whether all files of the version are there. The data folder's own
+// files are only 7.72's.
+bool TPreferences::FindGameFiles()
+{
+	const int Version = GetClientVersion();
+	if (!(SelectGameData() || Version == patella::CLIENT_VERSION_772) || !FileSystem.Exists(patella::buildconfig::DataFileName)
+		|| !FileSystem.Exists(patella::buildconfig::SpriteFileName) || !FileSystem.Exists(patella::buildconfig::PictureFileName)) return false;
+	// The client's own table is only for the Tibia.dat of 7.55.
+	if (!patella::HasObjectTable(Version) || FileSystem.Exists(patella::buildconfig::ObjectTableFileName)) return true;
+	try {
+		TReadBinaryFile File;
+		File.open(patella::buildconfig::DataFileName);
+		return static_cast<uint32>(File.readQuad()) == patella::OwnTableSignature;
+	} catch (TMyException &) {
+		return false;
+	}
+}
+
+// Patella-Plus, not in the original: the version has a folder with a Tibia.dat.
+bool TPreferences::HasGameFolder(int Version) { return FileSystem.HasGameDataFolder(patella::GameDataFolder(Version)); }
+
+// Patella-Plus, not in the original: the whole path of the version's folder, which may not be there, for a text.
+std::string TPreferences::GetGameFolder(int Version) const
+{
+	std::error_code Error;
+	const std::filesystem::path Folder = std::filesystem::absolute(FileSystem.PathOf(patella::GameDataFolder(Version)), Error).make_preferred();
+	const std::u8string Path = Folder.u8string();
+	return patella::text::Utf8ToCp1252(std::string(Path.begin(), Path.end()));
+}
+
+// Patella-Plus, not in the original: at the start. Where the player's version has no files, another one that has them: 7.72
+// first. Where none has, the player's stays, and it is false.
+bool TPreferences::ChooseGameFiles()
+{
+	if (FindGameFiles()) return true;
+	const int Chosen = ClientVersion;
+	const auto Has = [this](int Version) {
+		ClientVersion = Version;
+		return GetClientVersion() == Version && FindGameFiles();
+	};
+	if (Chosen != patella::CLIENT_VERSION_772 && Has(patella::CLIENT_VERSION_772)) return true;
+	if (std::ranges::any_of(patella::ClientVersions, [&](int Version) { return Version != Chosen && Version != patella::CLIENT_VERSION_772 && Has(Version); })) return true;
+	ClientVersion = Chosen;
+	return FindGameFiles();
 }
 
 // Patella-Plus, not in the original: the modulus of the login's RSA. BuildConfig.h's override, else Patella.ini's

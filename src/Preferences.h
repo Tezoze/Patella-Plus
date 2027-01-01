@@ -219,11 +219,14 @@ public:
 	[[nodiscard]] int GetWalkFrameTime() const;
 	[[nodiscard]] const patella::settings::TServerValues &GetServerValues() const;
 	[[nodiscard]] const char *GetRsaModulus() const;
-	void SetServer(const char *Address, int Port); // Patella-Plus
-	[[nodiscard]] int GetClientVersion() const;    // Patella-Plus
-	void SetClientVersion(int Version);            // Patella-Plus
-	bool SelectGameData();                         // Patella-Plus
-	[[nodiscard]] bool HasGameData(int Version);   // Patella-Plus
+	void SetServer(const char *Address, int Port);              // Patella-Plus
+	[[nodiscard]] int GetClientVersion() const;                 // Patella-Plus
+	void SetClientVersion(int Version);                         // Patella-Plus
+	bool SelectGameData();                                      // Patella-Plus
+	bool FindGameFiles();                                       // Patella-Plus
+	[[nodiscard]] bool HasGameFolder(int Version);              // Patella-Plus
+	[[nodiscard]] std::string GetGameFolder(int Version) const; // Patella-Plus
+	bool ChooseGameFiles();                                     // Patella-Plus
 	void SetAttackMode(int Value);
 	void SetChaseMode(int Value);
 	void SetSecureMode(bool Value);

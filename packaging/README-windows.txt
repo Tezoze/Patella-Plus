@@ -5,8 +5,10 @@ This package has no game data. For each version you play you need your own copy 
 Tibia.pic, and a server to connect to. They belong to CipSoft GmbH and are not distributed here. Each version has a
 folder of its own in the data folder:
   data/772, data/800, data/860, data/1098
-  data/740   the files of 7.55, and the server's Objects.tbl
+  data/740   the files of 7.55 (and Objects.tbl, where your server has an item list of its own)
 The files of 7.72 may also lie in the data folder itself. Tibia.cfg is optional (its options are imported once).
+
+The client also starts without them, in its own look. When you log in, it says which files it needs and where they go.
 
 The client looks for the data folder, in this order:
   1. --data <folder> on the command line
@@ -21,5 +23,5 @@ You need a Vulkan 1.3 driver and the Vulkan loader (vulkan-1.dll), which every G
 Without a working GPU, choose "CPU" in the advanced graphics options: Mesa's lavapipe, in this folder, still needs that
 loader.
 
-A build from this project's CI has neutral placeholder cursors and a plain icon: the original pictures are CipSoft's.
+A build from this project's CI has neutral placeholder cursors: the original ones are CipSoft's.
 Licences: LICENSE, NOTICE and the folder licenses.

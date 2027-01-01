@@ -3,7 +3,7 @@
 # CPackConfig.cmake and no "package" target. The presets package-windows-x64 and package-linux-x64 set it, with
 # PATELLA_PLACEHOLDER_RESOURCES=ON.
 #
-# A package never holds CipSoft's files, and a local build embeds Tibia.exe's cursors and icon (cmake/Resources.cmake),
+# A package never holds CipSoft's files, and a local build embeds Tibia.exe's cursors (cmake/Resources.cmake),
 # so a package is only made from a build of the placeholder pictures (tools/placeholder_resources.py). Refused here at
 # configure time otherwise, with what an ordinary local build has; and again when the package is made, on the staged
 # files themselves: CPACK_PRE_BUILD_SCRIPTS (cmake/PackagePreBuild.cmake) runs tools/package_check.py --staged, which

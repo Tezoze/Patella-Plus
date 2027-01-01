@@ -189,6 +189,30 @@ void patella::TGraphics::LoadPictures(const char *FileName)
 	}
 }
 
+// Patella-Plus, not in the original: without files there are no sprites, and the pictures are of the sizes that the fonts
+// (InitFonts) and the frames and buttons (Skins.cpp) need, with nothing on them. A skin has its own over them.
+void patella::TGraphics::LoadFiles()
+{
+	IsNothing = !ObjectTypes().HasFiles();
+	if (!IsNothing) {
+		LoadSprites(patella::buildconfig::SpriteFileName);
+		LoadPictures(patella::buildconfig::PictureFileName);
+		return;
+	}
+	SpriteSignature = PictureSignature = 0;
+	NumberOfSprites = 0;
+	Sprites.reset();
+	constexpr std::array<std::pair<uint8, uint8>, 8> Sizes{{{20, 15}, {1, 1}, {8, 4}, {11, 18}, {16, 4}, {8, 2}, {8, 1}, {8, 4}}};
+	NumberOfPictures = static_cast<int>(Sizes.size());
+	Pictures = std::make_unique<TPicture[]>(Sizes.size()); // NOLINT(modernize-avoid-c-arrays): the member's type
+	for (std::size_t i = 0; i < Sizes.size(); i++) {
+		Pictures[i].TilesX = Sizes.at(i).first;
+		Pictures[i].TilesY = Sizes.at(i).second;
+		Pictures[i].ColorKey = TRGBColor(0, 0, 255);
+		Pictures[i].Offsets = nullptr;
+	}
+}
+
 // Decodes one tile of a picture like a sprite. The tile assertions are inside the inner try block, so a bad tile also
 // becomes PROGRAM_ERROR 5, like a file error; so does a run past the 1024th pixel (as in LoadSprite).
 void patella::TGraphics::LoadPictureTile(int PictureNumber, int TileX, int TileY, uint8 *Buffer)
@@ -196,37 +220,45 @@ void patella::TGraphics::LoadPictureTile(int PictureNumber, int TileX, int TileY
 	PATELLA_ASSERT_VALUES(In(PictureNumber,1,NumberOfPictures), PictureNumber, NumberOfPictures);
 	PATELLA_ASSERT(Buffer!=nullptr);
 	const TPicture &Picture = Pictures[PictureNumber - 1];
-	try {
-		TReadBinaryFile File;
-		File.open(PictureFileName);
-		PATELLA_ASSERT_VALUES(In(TileX,0,Picture.TilesX-1), TileX, Picture.TilesX-1);
-		PATELLA_ASSERT_VALUES(In(TileY,0,Picture.TilesY-1), TileY, Picture.TilesY-1);
-		File.seek(Picture.Offsets[Picture.TilesX * TileY + TileX]);
-		for (int i = 0; i < 32 * 32; i++) {
-			Buffer[i * 3] = (uint8)Picture.ColorKey.R;
-			Buffer[i * 3 + 1] = (uint8)Picture.ColorKey.G;
-			Buffer[i * 3 + 2] = (uint8)Picture.ColorKey.B;
+	if (IsNothing) { // Patella-Plus
+		for (std::size_t i = 0; i < std::size_t{32} * 32 * 3; i += 3) {
+			Buffer[i] = static_cast<uint8>(Picture.ColorKey.R);
+			Buffer[i + 1] = static_cast<uint8>(Picture.ColorKey.G);
+			Buffer[i + 2] = static_cast<uint8>(Picture.ColorKey.B);
 		}
-		const int Size = File.readWord();
-		int Read = 0;
-		int Pixel = 0;
-		while (Read < Size) {
-			Pixel += File.readWord();
-			const int Count = File.readWord();
-			Read += 4;
-			for (int i = 0; i < Count; i++) {
-				for (int c = 0; c < 3; c++) {
-					const uint8 Value = File.readByte();
-					PATELLA_ASSERT_VALUES(Pixel<32*32, Pixel);
-					Buffer[Pixel * 3 + c] = Value;
-				}
-				Read += 3;
-				Pixel++;
+	} else {
+		try {
+			TReadBinaryFile File;
+			File.open(PictureFileName);
+			PATELLA_ASSERT_VALUES(In(TileX,0,Picture.TilesX-1), TileX, Picture.TilesX-1);
+			PATELLA_ASSERT_VALUES(In(TileY,0,Picture.TilesY-1), TileY, Picture.TilesY-1);
+			File.seek(Picture.Offsets[Picture.TilesX * TileY + TileX]);
+			for (int i = 0; i < 32 * 32; i++) {
+				Buffer[i * 3] = (uint8)Picture.ColorKey.R;
+				Buffer[i * 3 + 1] = (uint8)Picture.ColorKey.G;
+				Buffer[i * 3 + 2] = (uint8)Picture.ColorKey.B;
 			}
+			const int Size = File.readWord();
+			int Read = 0;
+			int Pixel = 0;
+			while (Read < Size) {
+				Pixel += File.readWord();
+				const int Count = File.readWord();
+				Read += 4;
+				for (int i = 0; i < Count; i++) {
+					for (int c = 0; c < 3; c++) {
+						const uint8 Value = File.readByte();
+						PATELLA_ASSERT_VALUES(Pixel<32*32, Pixel);
+						Buffer[Pixel * 3 + c] = Value;
+					}
+					Read += 3;
+					Pixel++;
+				}
+			}
+			File.close();
+		} catch (TMyException &) {
+			throw TProgramError{PROGRAM_ERROR::PICTURES_DATA};
 		}
-		File.close();
-	} catch (TMyException &) {
-		throw TProgramError{PROGRAM_ERROR::PICTURES_DATA};
 	}
 	if (PictureNumber != SkinPictureNumber) return; // Patella-Plus
 	const auto Width = static_cast<std::size_t>(Picture.TilesX) * 32;
@@ -1256,8 +1288,7 @@ void patella::TGraphics::ReloadFiles()
 	MemoryCacheData.reset();
 	MemoryCache.reset();
 	Fonts.reset();
-	LoadSprites(patella::buildconfig::SpriteFileName);
-	LoadPictures(patella::buildconfig::PictureFileName);
+	LoadFiles();
 	InitMemoryCache(MemoryCacheBytes);
 	InitFonts();
 	ResetVideoCache();
@@ -1293,8 +1324,7 @@ bool patella::TGraphics::ReadOwnPicture(int PictureNumber, std::vector<std::uint
 // (InitVideoCache), when the surfaces exist.
 void patella::TGraphics::Init(int MemoryCacheBytes)
 {
-	LoadSprites(patella::buildconfig::SpriteFileName);
-	LoadPictures(patella::buildconfig::PictureFileName);
+	LoadFiles();
 	InitMemoryCache(MemoryCacheBytes);
 	InitFonts();
 }

@@ -955,7 +955,8 @@ public:
 		Repaint();
 		return Problems;
 	}
-	std::vector<std::pair<std::string, std::string>> OwnImages() override { return IsOver ? std::vector<std::pair<std::string, std::string>>() : Pictures.OwnImages(); }
+	// None without the game's files.
+	std::vector<std::pair<std::string, std::string>> OwnImages() override { return IsOver || !::ObjectTypes().HasFiles() ? std::vector<std::pair<std::string, std::string>>() : Pictures.OwnImages(); }
 
 	void End() noexcept override
 	{

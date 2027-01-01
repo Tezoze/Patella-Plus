@@ -150,6 +150,7 @@ public:
 	void LoadSprite(int SpriteNumber, uint8 *Buffer);
 	void LoadPictures(const char *FileName);
 	void LoadPictureTile(int PictureNumber, int TileX, int TileY, uint8 *Buffer);
+	void LoadFiles(); // Patella-Plus: both, or nothing where ObjectTypes has nothing
 	void InitFont(int FontName, int PictureNumber, int CharsPerLine, int CharWidth, int CharHeight,
 		int Spacing, int LineHeight);
 	void InitFonts();
@@ -235,6 +236,7 @@ private:
 	std::array<int, HASH_TABLE_SIZE> VideoHashTable{};
 	int NumberOfFonts{};
 	int NumberOfPictures{};
+	bool IsNothing = false; // Patella-Plus: LoadFiles had no files
 
 public:
 	uint32 PictureSignature{}; // sent at login

@@ -61,6 +61,7 @@ list(APPEND patella_core_sources
 	src/Communication.cpp
 	src/ServerPackets.cpp
 	src/Objects.cpp
+	src/ObjectTable.cpp
 	src/AutomapFile.cpp
 	src/Map.cpp
 	src/Creatures.cpp

@@ -51,6 +51,7 @@ public:
 	virtual bool SkinsAllowed() { return true; }
 	virtual std::string Skin() { return {}; } // an id, or empty; asked once
 	virtual void SetSkin(const std::string & /*Id*/) {}
+	virtual std::string NeededSkin() { return {}; } // an id: seen instead of the player's, whose choice stays; asked in each pass
 };
 
 // The word of TalkWords and TextWords for a mode of Talk.h, or an empty one. Here for ClientGame.cpp, which can compare them
@@ -366,6 +367,7 @@ private:
 	std::optional<double> NextRepair;              // where none runs, for its fault: when to try again
 	std::optional<std::string> Skin;               // the one that the player has chosen, once Patella.ini was read
 	bool HasSkins = false;                         // SkinsAllowed of the last pass
+	std::string NeededSkin;                        // the settings' of the last pass
 	bool WantsSkin = false;                        // it is read again
 	TSkinFiles UsedSkin;                           // what is seen of it
 	std::string SkinProblem;                       // why nothing is

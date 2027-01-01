@@ -8,3 +8,6 @@ not cover:
 - Tibia, its client and its data files (Tibia.exe, Tibia.dat, Tibia.spr,
   Tibia.pic, Tibia.cfg), which belong to CipSoft GmbH, are not part of this
   repository and are not licensed by it. Nothing here grants any right to them.
+- src/ObjectTable.cpp, the one thing here that was made from those files: for
+  each item number of a server with 7.4's rules, the number of its entry in
+  the Tibia.dat of 7.55, its speed and its flags. It has no pictures or texts.

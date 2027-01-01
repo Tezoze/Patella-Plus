@@ -1204,6 +1204,9 @@ public:
 		Save();
 	}
 
+	// Without its files the client has no pictures: those of the look "modern".
+	std::string NeededSkin() override { return ::ObjectTypes().HasFiles() ? std::string() : "modern"; }
+
 private:
 	TClientGame &Game;
 
