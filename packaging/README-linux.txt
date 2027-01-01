@@ -1,13 +1,17 @@
-Patella-Modern, a modernized reconstruction of the Tibia 7.72 client.
+Patella-Plus, a client for servers of Tibia 7.40, 7.72, 8.00, 8.60 and 10.98: choose the version in the login window. It is
+built on Patella-Modern, a modernized reconstruction of the Tibia 7.72 client.
 
-This package has no game data. You need your own copy of the Tibia 7.72 files: Tibia.dat, Tibia.spr and Tibia.pic,
-and a server to connect to. Tibia.cfg is optional (its options are imported once). They belong to CipSoft GmbH and
-are not distributed here.
+This package has no game data. For each version you play you need your own copy of its files Tibia.dat, Tibia.spr and
+Tibia.pic, and a server to connect to. They belong to CipSoft GmbH and are not distributed here. Each version has a
+folder of its own in the data folder:
+  data/772, data/800, data/860, data/1098
+  data/740   the files of 7.55, and the server's Objects.tbl
+The files of 7.72 may also lie in the data folder itself. Tibia.cfg is optional (its options are imported once).
 
-The client looks for the data files, in this order:
+The client looks for the data folder, in this order:
   1. --data <folder> on the command line
-  2. the working folder, if it has Tibia.dat
-  3. the folder of the program, if it has Tibia.dat
+  2. the working folder, if it has Tibia.dat or one of the folders above
+  3. the folder of the program, if it has them
   4. the DataFolder key of a Patella.ini (the working folder's, then the program's)
 Patella.ini, the settings file, is written next to the data files.
 
