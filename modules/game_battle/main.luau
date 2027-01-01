@@ -9,6 +9,8 @@ local NAME = "battle" -- the client's for this window
 local ROW = 22 -- its height
 local LEAST = 38 -- the height of a scroll bar
 local NAME_LEFT, NAME_WIDTH = 23, 110
+local HAS_MARKS_RIGHT = game.has("details") -- 10.98: they stand at the end of the row, and the name gets what they leave
+local ROOM = 122 -- for both, there
 local MARK = 13 -- from one mark to the next, and to the name
 local HEALTH = 120 -- the length of a full bar
 
@@ -21,7 +23,7 @@ type Row = {
 	length: number, color: string,
 }
 
-local data = ui.data({ rows = {}, height = 0 })
+local data = ui.data({ rows = {}, height = 0, hasLargeMarks = game.has("details") })
 local shown: { Row } = {} -- as the page has it
 local list: Element? = nil -- while the window is open
 local window: any = nil
@@ -44,17 +46,18 @@ local function healthColor(percent: number): string
 end
 
 -- They are measured once: in a fight the rows are made many times a second.
-local fits: { [string]: { string } } = {}
+local fits: { [string]: { string } } = {} -- by the width and the name
 local numberOfFits = 0
 
-local function fit(name: string): (string, string)
-	local its = fits[name]
+local function fit(name: string, width: number): (string, string)
+	local key = `{width} {name}`
+	local its = fits[key]
 	if its == nil then
 		if numberOfFits == 500 then
 			fits, numberOfFits = {}, 0
 		end
-		its = if list then { corelib.shortened(list, name, NAME_WIDTH) } else { name, "" }
-		fits[name] = its
+		its = if list then { corelib.shortened(list, name, width) } else { name, "" }
+		fits[key] = its
 		numberOfFits += 1
 	end
 	return its[1], its[2]
@@ -67,13 +70,26 @@ local function rowOf(creature: Creature, target: Creature?, following: Creature?
 			table.insert(marks, { picture = `skin({kind}-{number})`, left = NAME_LEFT + #marks * MARK, blinks = blinks })
 		end
 	end
-	add("shield", creature.shield, creature.shieldBlinks)
-	add("skull", creature.skull, creature.skullBlinks)
-	add("emblem", creature.emblem, false)
-	local name, tooltip = fit(creature.name)
+	if HAS_MARKS_RIGHT then
+		add("summon", creature.summon, false)
+		if creature.hasHelpers then
+			table.insert(marks, { picture = "skin(helpers)", left = 0, blinks = false })
+		end
+		add("emblem", creature.emblem, false)
+		add("shield", creature.shield, creature.shieldBlinks)
+		add("skull", creature.skull, creature.skullBlinks)
+		for index, mark in marks do
+			mark.left = NAME_LEFT + ROOM - (#marks - index + 1) * MARK + 2
+		end
+	else
+		add("shield", creature.shield, creature.shieldBlinks)
+		add("skull", creature.skull, creature.skullBlinks)
+		add("emblem", creature.emblem, false)
+	end
+	local name, tooltip = fit(creature.name, if HAS_MARKS_RIGHT then ROOM - 2 - #marks * MARK else NAME_WIDTH)
 	return {
 		id = string.format("%d", creature.id), -- all its digits
-		name = name, tooltip = tooltip, left = NAME_LEFT + #marks * MARK,
+		name = name, tooltip = tooltip, left = if HAS_MARKS_RIGHT then NAME_LEFT else NAME_LEFT + #marks * MARK,
 		marks = marks,
 		isAttacked = creature == target, isFollowed = creature == following,
 		length = creature.healthPercent * HEALTH // 100, color = healthColor(creature.healthPercent),

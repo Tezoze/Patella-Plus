@@ -227,15 +227,27 @@ const char *patella::THelp::GetText(int Handle)
 		TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpInformationButtons800);
 		break;
 	case HELP_COMBAT_CONTROLS_LARGE:
+		if (HasPvpMode(Preferences().GetClientVersion())) {
+			TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpCombatControls1098, int{SKIN_OFFENSIVE_BUTTON_UP}, int{SKIN_BALANCED_BUTTON_UP}, int{SKIN_DEFENSIVE_BUTTON_UP}, int{SKIN_STAND_BUTTON_UP}, int{SKIN_CHASE_BUTTON_UP}, int{SKIN_SECURE_BUTTON_UP}, int{SKIN_SECURE_BUTTON_DOWN}, int{SKIN_EXPERT_BUTTON_UP}, int{SKIN_DOVE_BUTTON_UP}, int{SKIN_WHITE_HAND_BUTTON_UP}, int{SKIN_YELLOW_HAND_BUTTON_UP}, int{SKIN_RED_FIST_BUTTON_UP});
+			break;
+		}
 		if (patella::UsesInterface800(Preferences().GetClientVersion()))
 			TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpCombatControls800, int{SKIN_OFFENSIVE_BUTTON_UP}, int{SKIN_BALANCED_BUTTON_UP}, int{SKIN_DEFENSIVE_BUTTON_UP}, int{SKIN_STAND_BUTTON_UP}, int{SKIN_CHASE_BUTTON_UP}, int{SKIN_SECURE_BUTTON_UP}, int{SKIN_SECURE_BUTTON_DOWN});
 		else
 			TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpCombatControlsLarge, int{SKIN_OFFENSIVE_BUTTON_UP}, int{SKIN_BALANCED_BUTTON_UP}, int{SKIN_DEFENSIVE_BUTTON_UP}, int{SKIN_STAND_BUTTON_UP}, int{SKIN_CHASE_BUTTON_UP}, int{SKIN_SECURE_BUTTON_UP}, int{SKIN_SECURE_BUTTON_DOWN});
 		break;
 	case HELP_COMBAT_CONTROLS_SMALL:
+		if (HasPvpMode(Preferences().GetClientVersion())) {
+			TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpCombatControls1098, int{SKIN_OFFENSIVE_BUTTON_UP}, int{SKIN_BALANCED_BUTTON_UP}, int{SKIN_DEFENSIVE_BUTTON_UP}, int{SKIN_STAND_BUTTON_UP}, int{SKIN_CHASE_BUTTON_UP}, int{SKIN_SECURE_BUTTON_UP}, int{SKIN_SECURE_BUTTON_DOWN}, int{SKIN_EXPERT_BUTTON_UP}, int{SKIN_DOVE_BUTTON_UP}, int{SKIN_WHITE_HAND_BUTTON_UP}, int{SKIN_YELLOW_HAND_BUTTON_UP}, int{SKIN_RED_FIST_BUTTON_UP});
+			break;
+		}
 		TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpCombatControlsSmall, int{SKIN_OFFENSIVE_BUTTON_UP}, int{SKIN_BALANCED_BUTTON_UP}, int{SKIN_DEFENSIVE_BUTTON_UP}, int{SKIN_STAND_BUTTON_UP}, int{SKIN_CHASE_BUTTON_UP}, int{SKIN_SECURE_BUTTON_UP}, int{SKIN_SECURE_BUTTON_DOWN}, int{SKIN_OPTIONS_BUTTON_UP}, int{SKIN_HELP_BUTTON_UP});
 		break;
 	case HELP_CONTROL_BUTTONS:
+		if (HasPvpMode(Preferences().GetClientVersion())) {
+			TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpControlButtons1098, int{SKIN_SKILLS_BUTTON_UP}, int{SKIN_BATTLE_BUTTON_UP}, int{SKIN_VIP_BUTTON_UP}, int{SKIN_QUESTS_BUTTON_UP}, int{SKIN_KILLS_BUTTON_UP}, int{SKIN_ROW_OPTIONS_BUTTON_UP}, int{SKIN_LEAVE_BUTTON_UP});
+			break;
+		}
 		TStringBuffer(HelpText, sizeof(HelpText)).Format(buildtexts::HelpControlButtons);
 		break;
 	case HELP_SKILLS:

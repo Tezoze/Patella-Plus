@@ -5,12 +5,12 @@
 </head>
 <body>
 	<div class="unjustified">
-		<div class="line" data-for="line : lines" data-attr-tooltip="line.tooltip">
-			<div class="name">{{line.name}}</div>
-			<div class="bar"><div class="fill" data-style-width="line.percent + '%'" data-style-background-color="line.color"/></div>
-			<div class="left">{{line.left}}</div>
+		<div class="skull" data-style-decorator="skull"/>
+		<div class="days" tooltip="Remaining skull time">{{days}}</div>
+		<div class="line" data-for="line : lines" data-attr-tooltip="line.tooltip" data-style-top="line.top + 'px'">
+			<div class="bar"><div class="fill" data-style-width="line.length + 'px'" data-style-decorator="line.picture"/></div>
+			<div class="next" data-style-decorator="line.skull"/>
 		</div>
-		<div class="skull">{{skull}}</div>
 	</div>
 </body>
 </rml>

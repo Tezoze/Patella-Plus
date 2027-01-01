@@ -7,6 +7,7 @@
 .battle outfit { position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; }
 .battle .frame { position: absolute; box-sizing: border-box; left: 1px; top: 1px; width: 20px; height: 20px; border: 1px #b0b0b0; visibility: hidden; }
 .battle .mark { position: absolute; top: 2px; width: 9px; height: 9px; }
+.battle.large-marks .mark { width: 11px; height: 11px; }
 .battle.without-blinking .mark.blinks { visibility: hidden; }
 .battle .name { position: absolute; top: 0; height: 14px; white-space: nowrap; }
 .battle .bar { position: absolute; box-sizing: border-box; left: 23px; top: 14px; width: 122px; height: 5px; border: 1px #000000; }

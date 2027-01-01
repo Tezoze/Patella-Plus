@@ -122,7 +122,7 @@ bool TChats::TChat::IsFlashing() const { return IsUnread && FlashEnd != 0 && ::I
 
 TChats::TChats() : InFront(::Talk().DefaultTextBuffer), SwitchTime(::Interaction().GetActionNumber() + QuietActions), NextVolume(TALK_SAY), Walks(::Preferences().GetWasdWalking()), WalksAgain(false)
 {
-	Append(::Talk().DefaultTextBuffer, "Default");
+	Append(::Talk().DefaultTextBuffer, HasStore(::Preferences().GetClientVersion()) ? "Local Chat" : "Default");
 	if (HasServerLog(::Preferences().GetClientVersion())) Append(::Talk().ServerLogBuffer, "Server Log");
 	int *Channels = nullptr;
 	const int Count = ::Preferences().GetOpenChannels(&Channels);

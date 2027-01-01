@@ -10,3 +10,19 @@
 /* Logout has the picture of the client's usual button. */
 .buttons button.wide, .buttons button.wide:active { width: 43px; decorator: skin(button); }
 .buttons button.wide:active:hover { decorator: skin(button-down); }
+/* 10.98's, which are pictures. */
+.buttons button[picture="skills"], .buttons button[picture="skills"]:active { width: 20px; padding: 0; decorator: skin(button-skills); }
+.buttons button[picture="skills"].pressed, .buttons button[picture="skills"]:active:hover { width: 20px; padding: 0; decorator: skin(button-skills-down); }
+.buttons button[picture="battle"], .buttons button[picture="battle"]:active { width: 20px; padding: 0; decorator: skin(button-battle); }
+.buttons button[picture="battle"].pressed, .buttons button[picture="battle"]:active:hover { width: 20px; padding: 0; decorator: skin(button-battle-down); }
+.buttons button[picture="vip"], .buttons button[picture="vip"]:active { width: 20px; padding: 0; decorator: skin(button-vip); }
+.buttons button[picture="vip"].pressed, .buttons button[picture="vip"]:active:hover { width: 20px; padding: 0; decorator: skin(button-vip-down); }
+.buttons button[picture="quests"], .buttons button[picture="quests"]:active { width: 20px; padding: 0; decorator: skin(button-quests); }
+.buttons button[picture="quests"].pressed, .buttons button[picture="quests"]:active:hover { width: 20px; padding: 0; decorator: skin(button-quests-down); }
+.buttons button[picture="kills"], .buttons button[picture="kills"]:active { width: 20px; padding: 0; decorator: skin(button-kills); }
+.buttons button[picture="kills"].pressed, .buttons button[picture="kills"]:active:hover { width: 20px; padding: 0; decorator: skin(button-kills-down); }
+.buttons button[picture="options"], .buttons button[picture="options"]:active { width: 20px; padding: 0; decorator: skin(button-options); }
+.buttons button[picture="options"].pressed, .buttons button[picture="options"]:active:hover { width: 20px; padding: 0; decorator: skin(button-options-down); }
+.buttons button[picture="leave"], .buttons button[picture="leave"]:active { width: 20px; padding: 0; decorator: skin(button-leave); }
+.buttons button[picture="leave"].pressed, .buttons button[picture="leave"]:active:hover { width: 20px; padding: 0; decorator: skin(button-leave-down); }
+.buttons .separator { position: absolute; left: 119px; top: 3px; width: 2px; height: 20px; decorator: skin(line-vertical); }

@@ -186,6 +186,8 @@ static_assert(check::FormatPictures(HelpCombatControls800) == 7, "HelpCombatCont
 static_assert(check::FormatPictures(HelpInformationButtons800) == 0, "HelpInformationButtons800 must be text with exactly 0 {} (a button's picture each; {{ and }} for a brace) and at most 2047 characters");
 static_assert(check::FormatPictures(HelpCombatControlsSmall) == 9, "HelpCombatControlsSmall must be text with exactly 9 {} (a button's picture each; {{ and }} for a brace) and at most 2047 characters");
 static_assert(check::FormatPictures(HelpControlButtons) == 0, "HelpControlButtons must be text with exactly 0 {} (a button's picture each; {{ and }} for a brace) and at most 2047 characters");
+static_assert(check::FormatPictures(HelpCombatControls1098) == 12, "HelpCombatControls1098 must be text with exactly 12 {} (a button's picture each; {{ and }} for a brace) and at most 2047 characters");
+static_assert(check::FormatPictures(HelpControlButtons1098) == 7, "HelpControlButtons1098 must be text with exactly 7 {} (a button's picture each; {{ and }} for a brace) and at most 2047 characters");
 static_assert(check::FormatPictures(HelpSkills) == 0, "HelpSkills must be text with exactly 0 {} (a button's picture each; {{ and }} for a brace) and at most 2047 characters");
 static_assert(check::FormatPictures(HelpBattle) == 0, "HelpBattle must be text with exactly 0 {} (a button's picture each; {{ and }} for a brace) and at most 2047 characters");
 static_assert(check::FormatPictures(HelpVip) == 0, "HelpVip must be text with exactly 0 {} (a button's picture each; {{ and }} for a brace) and at most 2047 characters");

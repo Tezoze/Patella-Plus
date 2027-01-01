@@ -38,7 +38,7 @@ progress fill { background-color: #3fd0d8; }
 .corelib-check.shut { color: #54707d; }
 .corelib-list-foot { background-color: #081117; }
 .corelib-list > .rows { color: #c3d3da; }
-.corelib-list > .rows > .bar { background-color: #1f5560; }
+.corelib-list > .rows > .bar, .corelib-list > .rows > .bar.dark { background-color: #1f5560; }
 .client-option-found { border-color: #3fd0d8; }
 
 /* ---- The panel ---- */

@@ -344,6 +344,9 @@ public:
 	TMarket Market;
 	TStore Store;
 	TUnjustifiedPoints Unjustified;
+	uint8 PvpMode{};      // 10.98's, 0 the most careful
+	bool HasExpertMode{}; // the player may choose it
+	bool IsBlessed{};     // the Adventurer's Blessing
 	TPremium Premium;
 	int StoreInbox{};                        // the object in the place STORE_INBOX_POSITION, 0 none
 	int CurrentMount{};                      // the player's, as the outfit dialog's packet has it
@@ -360,7 +363,6 @@ private:
 	// Patella-Plus: 8.60's sequence number of attack and follow (Tibia.exe 8.60 DAT_0063da40): one counter for both,
 	// raised before each SendAttack and SendFollow, never reset; 0xa3 cancels the attack only for 0 or the last number.
 	uint32 AttackSequence{};
-	uint8 PvpMode{};  // Patella-Plus: 10.98's, 0 the most careful: as the server set it last
 	int OwnChannel{}; // Patella-Plus: the player's private channel, for its invitations
 
 	TNetwork &Network;

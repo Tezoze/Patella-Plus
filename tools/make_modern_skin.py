@@ -413,6 +413,92 @@ def icons():
 	small("icons/mod", lambda c: question(c, ACCENT))
 
 
+# ---- 10.98's: the buttons that are pictures, the PvP modes and the Store ----
+
+def letters_of(folder, c, text, x, baseline, color, size=9):
+	font = ImageFont.truetype(os.path.join(folder, "NotoSans-Medium.ttf"), size * SCALE)
+	c.paint(c.mask(lambda pen: pen.text((x * SCALE, baseline * SCALE), text, 255, font, "ls")), color)
+
+
+def skull(c, color, x=10, y=9, size=1, hole="#13232c"):
+	c.disc(x, y, 5.4 * size, color)
+	c.box(x - 3 * size, y + 3 * size, x + 3 * size, y + 7.4 * size, color, 1)
+	for way in (-1, 1):
+		c.disc(x + way * 2.2 * size, y + 0.4 * size, 1.5 * size, hole)
+	c.box(x - 0.5 * size, y + 5 * size, x + 0.5 * size, y + 7.4 * size, hole)
+
+
+def coin(c, x, y):
+	"""The Store's coin."""
+	c.disc(x, y, 4.2, "#8a6420")
+	c.disc(x, y, 3.4, GOLD)
+	c.box(x - 1.6, y - 1.8, x + 1.6, y - 0.8, "#8a6420")
+	c.box(x - 0.5, y - 1.8, x + 0.5, y + 2.2, "#8a6420")
+
+
+def pictures_1098(folder):
+	def bars(c, color):
+		for y in (4.6, 9, 13.4):
+			c.framed(3.6, y - 1.2, 16.4, y + 2.2, color, rgba(color, 90), 1)
+	icon_button("buttons/skills", 20, bars)
+	icon_button("buttons/battle", 20, lambda c, color: (sword(c, color), sword(c, color, True)))
+	icon_button("buttons/vip", 20, lambda c, color: (c.disc(10, 6.6, 3, color), c.box(4.6, 11, 15.4, 16.6, color, 3)))
+	icon_button("buttons/quests", 20, lambda c, color: (c.line([(10, 5.6), (4, 4.4), (4, 14.4), (10, 15.8), (16, 14.4), (16, 4.4), (10, 5.6)], color, 1.6), c.line([(10, 5.6), (10, 15.8)], color, 1.4)))
+	icon_button("buttons/kills", 20, skull, RED)
+	icon_button("buttons/row-options", 20, lines)
+	icon_button("buttons/leave", 20, lambda c, color: (c.line([(11, 4), (15.6, 4), (15.6, 16), (11, 16)], color, 1.7), c.line([(4, 10), (11, 10)], color, 1.8), c.line([(8.4, 7), (11.4, 10), (8.4, 13)], color, 1.8)), RED)
+	icon_button("buttons/expert", 20, lambda c, color: c.line([(13.4, 5.4), (7.4, 5.4), (7.4, 10), (12.4, 10), (7.4, 10), (7.4, 14.6), (13.4, 14.6)], color, 1.9), GOLD, ("#35505c",))
+
+	def small_hand(c, color):
+		icon = Canvas(20, 20)
+		hand(icon, color)
+		c.image.alpha_composite(icon.image.resize((14 * SCALE, 14 * SCALE), Image.Resampling.LANCZOS), (1 * SCALE, 5 * SCALE))
+	icon_button("buttons/dove", 20, lambda c, color: (small_hand(c, color), c.shape([(12, 4), (17, 4), (17, 8), (14.5, 10.6), (12, 8)], color)), GREEN)
+	icon_button("buttons/white-hand", 20, lambda c, color: (small_hand(c, color), c.line([(12, 4), (17, 4), (17, 8), (14.5, 10.4), (12, 8), (12, 4)], color, 1.2)), WHITE)
+	icon_button("buttons/yellow-hand", 20, lambda c, color: (small_hand(c, color), c.line([(17, 3.6), (12.4, 8.2)], color, 1.6), c.line([(12, 6), (14.6, 8.6)], color, 1.3)), GOLD)
+	icon_button("buttons/red-fist", 20, lambda c, color: (small_hand(c, color), skull(c, color, 14.6, 5.6, 0.52)), RED)
+
+	def wide(look, color):
+		c = plate(43, 20, look)
+		letters_of(folder, c, "PvP", 5, 13.4, color)
+		icon = Canvas(20, 20)
+		hand(icon, color)
+		c.image.alpha_composite(icon.image, (22 * SCALE, 0))
+		return c
+	keep("buttons/secure-wide", [wide(UP, ICON), wide(DOWN, RED)], None, wide(OVER, WHITE))
+	button("buttons/stop", 42, 13)
+
+	def shop(name, width, height, text):
+		def state(look, color):
+			c = plate(width, height, look)
+			coin(c, 9, height / 2)
+			letters_of(folder, c, text, 17, height / 2 + 3.2, color)
+			return c
+		keep("buttons/" + name, [state(UP, ICON), state(DOWN, GOLD)], None, state(OVER, WHITE))
+	shop("store", 64, 13, "Store")
+	shop("experience-boost", 66, 14, "XP Boost")
+
+	def purse(look, color):
+		c = plate(42, 13, look)
+		c.framed(14, 3, 28, 11, color, "#13232c", 2)
+		c.line([(14.6, 6), (27.4, 6)], color, 1)
+		c.disc(21, 6.6, 1.5, GOLD)
+		return c
+	keep("buttons/store-inbox", [purse(UP, ICON), purse(DOWN, GOLD)], None, purse(OVER, WHITE))
+
+	def kills():
+		c = Canvas(12, 12)
+		skull(c, RED, 6, 4.8, 0.85, PANEL)
+		return c
+	keep("icons/kills", [kills()])
+	one("icons/blessing", 12, 12, lambda c: (c.box(5, 1, 7, 11, GOLD, 1), c.box(2.4, 3.4, 9.6, 5.4, GOLD, 1)))
+	one("ui/slot-blessed", 32, 32, lambda c: [c.box(*edge, GOLD) for edge in ((0, 0, 32, 1), (0, 31, 32, 32), (0, 1, 1, 31), (31, 1, 32, 31))])
+	for name, light, dark in (("many", GREEN, "#2f8a4e"), ("few", GOLD, "#a37a1c"), ("last", RED, "#98202a")):
+		one("ui/kills-" + name, 69, 3, lambda c, light=light, dark=dark: c.box(0, 0, 69, 3, (light, dark)))
+	for name, color in (("low", GREEN), ("medium", GOLD), ("heavy", RED)):
+		one("icons/lag-" + name, 15, 15, lambda c, color=color: (c.disc(7.5, 7.5, 6.6, "#060d12"), c.disc(7.5, 7.5, 5.4, color)))
+
+
 # ---- What an empty slot shows ----
 
 def slots():
@@ -473,6 +559,7 @@ def main():
 	frames()
 	buttons()
 	icons()
+	pictures_1098(sys.argv[1])
 	slots()
 	fonts(sys.argv[1])
 	for name, image in images.items():

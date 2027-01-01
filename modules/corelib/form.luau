@@ -422,6 +422,7 @@ function Form.list(self: Form, options: Place & { name: string?, rows: { Row }, 
 		local its = bar or ui.create("div", inside)
 		if bar == nil then
 			its:setClass("bar", true)
+			its:setClass("dark", game.has("details")) -- as 10.98's
 			its:setStyle("pointer-events", "none")
 			bar = its
 		end

@@ -84,3 +84,36 @@
 .inventory .combat.small .options:active:hover { decorator: skin(options-down); }
 .inventory .combat.small .help { left: 90px; top: 22px; decorator: skin(help); }
 .inventory .combat.small .help:active:hover { decorator: skin(help-down); }
+
+/* 10.98: the PvP modes, the Store and the blessing. */
+.inventory .slot .blessed { decorator: skin(slot-blessed); }
+.inventory .blessing { position: absolute; left: 22px; top: 4px; width: 12px; height: 12px; decorator: skin(blessing); }
+.inventory.small-panel .blessing { left: 8px; top: 48px; }
+.inventory .combat.pvp { top: 4px; height: 160px; }
+.inventory .combat.pvp .balanced, .inventory .combat.pvp .chase { top: 22px; }
+.inventory .combat.pvp .defensive { top: 44px; }
+.inventory .combat.pvp .secure { left: 0; top: 70px; width: 43px; decorator: skin(secure-wide); }
+.inventory .combat.pvp .secure.pressed, .inventory .combat.pvp .secure:active:hover { decorator: skin(secure-wide-down); }
+.inventory .combat.pvp .hint { top: 22px; }
+.inventory .combat .expert { left: 23px; top: 44px; decorator: skin(expert); }
+.inventory .combat .expert.pressed, .inventory .combat .expert:active:hover { decorator: skin(expert-down); }
+.inventory .combat .expert.off, .inventory .combat .expert.off:active:hover { decorator: skin(expert-off); }
+.inventory .combat button[picture="dove"] { decorator: skin(dove); }
+.inventory .combat button[picture="dove"].pressed, .inventory .combat button[picture="dove"]:active:hover { decorator: skin(dove-down); }
+.inventory .combat button[picture="white-hand"] { decorator: skin(white-hand); }
+.inventory .combat button[picture="white-hand"].pressed, .inventory .combat button[picture="white-hand"]:active:hover { decorator: skin(white-hand-down); }
+.inventory .combat button[picture="yellow-hand"] { decorator: skin(yellow-hand); }
+.inventory .combat button[picture="yellow-hand"].pressed, .inventory .combat button[picture="yellow-hand"]:active:hover { decorator: skin(yellow-hand-down); }
+.inventory .combat button[picture="red-fist"] { decorator: skin(red-fist); }
+.inventory .combat button[picture="red-fist"].pressed, .inventory .combat button[picture="red-fist"]:active:hover { decorator: skin(red-fist-down); }
+.inventory .combat button.halt { left: 0; top: 147px; width: 42px; height: 13px; line-height: 11px; decorator: skin(stop); }
+.inventory .combat button.halt:active:hover { padding: 1px 0 0 1px; decorator: skin(stop-down); }
+.inventory .combat.small button.halt { left: 68px; top: 44px; }
+.inventory .small-expert { left: 8px; top: 35px; line-height: 10px; decorator: skin(color-button); }
+.inventory .small-expert.pressed { color: #ffe040; decorator: skin(color-button-down); }
+.inventory .small-expert.off { color: #585858; decorator: skin(color-button); }
+.inventory .store { left: 30px; top: 166px; width: 64px; height: 13px; decorator: skin(store); }
+.inventory .store:active:hover { decorator: skin(store-down); }
+.inventory .store-inbox { left: 124px; top: 166px; width: 42px; height: 13px; decorator: skin(store-inbox); }
+.inventory .store-inbox:active:hover { decorator: skin(store-inbox-down); }
+.inventory.small-panel .store, .inventory.small-panel .store-inbox { top: 63px; }

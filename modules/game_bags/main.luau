@@ -9,7 +9,7 @@ local interface = modules.require("game_interface")
 local ROW = 37 -- the height of four places beside each other
 local AROUND = 7 -- above and below them
 local LEAST = 41
-local FOOTER = 20 -- what has pages has the buttons for them below
+local FOOTER = 24 -- what has pages has the buttons for them below
 
 type Bag = { window: any, data: any, opening: number, isEnding: boolean }
 local bags: { [string]: Bag } = {} -- by the client's name of the window, such as "bag-0"

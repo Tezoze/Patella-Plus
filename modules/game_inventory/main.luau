@@ -1,6 +1,6 @@
 --!strict
 -- The row of the panel with what you wear, your states and the combat controls, large or small, as the client's own ones showed it. The
--- pages are inventory.rml and small.rml. The client knows what the mouse does with an item: it takes and drops, uses and looks at what
+-- pages are inventory.rml and small.rml, and from 10.98 on inventory-1098.rml and small-1098.rml. The client knows what the mouse does with an item: it takes and drops, uses and looks at what
 -- has the attribute "slot", here "head" and the other nine, and "any" for any free place.
 
 local interface: any = modules.require("game_interface")
@@ -23,13 +23,38 @@ local SLOTS: { { name: Slot, left: number, top: number } } = {
 
 -- The first versions have no soul points: there the states are in that box, and the row is lower.
 local hasBox = not game.has("soul")
-local LARGE = if hasBox then 155 else 170
-local SMALL = if hasBox then 49 else 64
+local hasPvp = game.has("pvpModes") -- 10.98, which has also the Store below
+local LARGE = if hasPvp then 181 elseif hasBox then 155 else 170
+local SMALL = if hasPvp then 78 elseif hasBox then 49 else 64
+
+type Mode = "dove" | "whiteHand" | "yellowHand" | "redFist"
+local MODES: { { name: Mode, picture: string, text: string, large: { number }, small: { number } } } = {
+	{ name = "dove", picture = "dove", large = { 0, 96 }, small = { 68, 0 },
+		text = "Dove Mode: You are only able to defend yourself against\naggressors. You can't get a skull or a protection zone block." },
+	{ name = "whiteHand", picture = "white-hand", large = { 23, 96 }, small = { 90, 0 },
+		text = "White Hand Mode: You are able to defend yourself and your\ngroup against aggressors. You risk getting a yellow skull." },
+	{ name = "yellowHand", picture = "yellow-hand", large = { 0, 118 }, small = { 68, 22 },
+		text = "Yellow Hand Mode: You are able to attack any skulled player.\nYou risk getting a yellow skull and a protection zone block." },
+	{ name = "redFist", picture = "red-fist", large = { 23, 118 }, small = { 90, 22 },
+		text = "Red Fist Mode: You are able to attack and block anyone. You risk\nwhite, red and black skulls as well as a protection zone block." },
+}
+local SECURE = if hasPvp then "Secure Mode On: You are able to attack only those players\nyour expert mode allows. You risk skulls and protection zone\nblocks depending on your active expert mode."
+	else "You cannot attack unmarked characters"
+local INSECURE = if hasPvp then "Secure Mode Off: You are able to attack someone by targeting,\nregardless of your expert mode. You risk white, red and black\nskulls as well as a protection zone block."
+	else "You can attack any character"
 
 local isSmall = false
 local data = ui.data({
 	slots = {}, states = {}, capacity = 0, soul = 0, hasBox = hasBox, hasQuests = game.has("quests"),
 	informationHelp = if game.has("quests") then "information" else "combat", attack = "", isChasing = false, isSecure = true, secureText = "",
+	attackTexts = {
+		offensive = "Offensive: Increases your attack strength but reduces\nyour defense. Your magical damage is not affected.",
+		balanced = "Balanced: Balances out your attack strength as well as your\ndefense strength. Your magical damage is not affected.",
+		defensive = "Defensive: Increases your defense but reduces your\nattack strength. Your magical damage is not affected.",
+	},
+	hasExpert = false, isExpert = false, pvp = "dove", modes = {}, isBlessed = false,
+	soulText = "Soul Points: Necessary for supply spells, creating runes\nand enchanting. You can regain them by killing monsters\nor sleeping in a bed.",
+	blessingText = "You are blessed with the Adventurer's Blessing.\nYou are protected from any loss in a PvP death,\nuntil you reach Level 21 or attack another player.",
 })
 
 -- ---- What you wear ----
@@ -88,11 +113,29 @@ end
 
 -- ---- The combat controls ----
 
+local isExpert = false -- whether the PvP modes are shown, until the client ends
+
 local function refreshModes()
 	if game.isInside then
 		local modes = player.fightModes()
 		data.attack, data.isChasing, data.isSecure = modes.attack, modes.isChasing, modes.isSecure
-		data.secureText = if modes.isSecure then "You cannot attack unmarked characters" else "You can attack any character"
+		data.secureText = if modes.isSecure then SECURE else INSECURE
+		if hasPvp then
+			isExpert = modes.hasExpert and isExpert
+			data.hasExpert, data.isExpert, data.pvp = modes.hasExpert, isExpert, modes.pvp
+			local shown = {}
+			for index, its in if isExpert then MODES else {} do
+				local place = if isSmall then its.small else its.large
+				shown[index] = { name = its.name, picture = its.picture, text = its.text, left = place[1], top = place[2] }
+			end
+			data.modes = shown
+		end
+	end
+end
+
+local function refreshDetails()
+	if game.isInside and hasPvp then
+		data.isBlessed = player.details().isBlessed
 	end
 end
 
@@ -109,11 +152,26 @@ local actions = {
 		local modes = player.fightModes()
 		act.setFightModes(modes.attack, modes.isChasing, not modes.isSecure)
 	end,
+	expert = function()
+		local modes = player.fightModes()
+		if not modes.hasExpert then
+			return
+		end
+		isExpert = not isExpert
+		if not isExpert and modes.pvp ~= "dove" then
+			act.setFightModes(modes.attack, modes.isChasing, modes.isSecure, "dove")
+		end
+		refreshModes()
+	end,
+	protect = function(pvp: Mode)
+		local modes = player.fightModes()
+		act.setFightModes(modes.attack, modes.isChasing, modes.isSecure, pvp)
+	end,
 	stop = function()
 		act.stop()
 	end,
-	run = function(command: "quests" | "options" | "help")
-		client.run(command)
+	run = function(command: "quests" | "options" | "help" | "store" | "storeInbox")
+		client.run(command :: any)
 	end,
 	resize = function(size: "small" | "large")
 		client.press(NAME, size) -- the client keeps it, and opens the row anew
@@ -127,6 +185,7 @@ local function refresh()
 	refreshAmounts()
 	refreshStates()
 	refreshModes()
+	refreshDetails()
 end
 
 local row: { setHeight: (height: number) -> (), remove: () -> () }? = nil -- while the game is open
@@ -141,7 +200,7 @@ if interface.addPanelRow then
 		if isOpen then
 			isSmall = place ~= nil and place.isMinimized == true
 			refresh()
-			local element = ui.load(if isSmall then "small.rml" else "inventory.rml", { parent = interface.panelRows, data = data, actions = actions })
+			local element = ui.load(`{if isSmall then "small" else "inventory"}{if hasPvp then "-1098" else ""}.rml`, { parent = interface.panelRows, data = data, actions = actions })
 			row = interface.addPanelRow({ name = NAME, element = element, height = if isSmall then SMALL else LARGE })
 		end
 	end)
@@ -152,6 +211,9 @@ if interface.addPanelRow then
 	end
 	player.onStates(refreshStates)
 	player.onFightModes(refreshModes)
+	if hasPvp then
+		player.onDetails(refreshDetails)
+	end
 	game.onEnter(refresh)
 else
 	print("this screen has no place for the inventory: it gives no addPanelRow")

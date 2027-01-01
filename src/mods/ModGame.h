@@ -26,7 +26,7 @@ inline constexpr const char *TalkWords = "say whisper yell private channel npc m
 inline constexpr const char *SayWords = "say whisper yell private channel npc"; // the talk that a player can send
 inline constexpr const char *TextWords = "admin event eventStatus status info statusOnly red blue";
 inline constexpr const char *DirectionWords = "north east south west";
-inline constexpr const char *FeatureWords = "soul stamina itemHotkeys quests npcTrade addons experienceBar reportOffence details cooldowns store";
+inline constexpr const char *FeatureWords = "soul stamina itemHotkeys quests npcTrade addons experienceBar reportOffence details cooldowns store pvpModes";
 // Of the client's own modules: the client's commands, the windows that a key or button opens and closes, and the player's
 // options that they show and set.
 inline constexpr const char *CommandWords = "logout askLogout characterList options quests fullscreen bugReport help helpMode tutorChannel report ruleViolation reportOffence "
@@ -42,6 +42,7 @@ inline constexpr const char *SortBuyWords = "name price weight";
 inline constexpr const char *SortSellWords = "name price amount";
 inline constexpr const char *SideWords = "own partner"; // of a trade
 inline constexpr const char *AttackWords = "offensive balanced defensive";
+inline constexpr const char *PvpWords = "dove whiteHand yellowHand redFist"; // 10.98's, the most careful first
 
 // The word at Index, counted from 0; empty behind the last.
 [[nodiscard]] constexpr std::string_view Word(std::string_view Words, std::size_t Index)
@@ -105,6 +106,8 @@ struct TCreatureView {
 	bool ShieldBlinks = false; // from 8.60 on
 	bool SkullBlinks = false;  // the skull is about to go
 	int Emblem = 0;            // 1 to 3, from 8.60 on; 0: none
+	int Summon = 0;            // 10.98's: 1 the player's, 2 another's; 0: none
+	bool HasHelpers = false;   // 10.98's: five or more fight beside it
 };
 
 // A line of the VIP window.
@@ -217,6 +220,8 @@ struct TStateView {
 struct TFightModes {
 	std::string Attack; // of AttackWords
 	bool IsChasing = false, IsSecure = false;
+	std::string Pvp = "dove"; // of PvpWords
+	bool HasExpert = false;   // the server lets the player choose it
 	bool operator==(const TFightModes &) const = default;
 };
 
@@ -229,6 +234,8 @@ struct TDetailsView {
 	int BaseMagicLevel = 0;
 	int CriticalChance = 0, CriticalDamage = 0, LifeLeechChance = 0, LifeLeech = 0, ManaLeechChance = 0, ManaLeech = 0; // percent
 	int DayKills = 0, DayKillsLeft = 0, WeekKills = 0, WeekKillsLeft = 0, MonthKills = 0, MonthKillsLeft = 0, SkullDays = 0;
+	bool CanBoost = false;  // the Store sells more experience now
+	bool IsBlessed = false; // with the Adventurer's Blessing
 	bool operator==(const TDetailsView &) const = default;
 };
 
@@ -405,8 +412,8 @@ public:
 	virtual std::string LookAtWare(int Id, int Data) = 0;
 	virtual std::string BuyWare(int Id, int Data, int Amount) = 0;
 	virtual std::string SellWare(int Id, int Data, int Amount) = 0;
-	virtual std::string NpcTradeMenu(bool IsBuying) = 0;                                           // as VipMenu; none where the builder has fixed all its entries
-	virtual std::string SetFightModes(std::string_view Attack, bool IsChasing, bool IsSecure) = 0; // Attack: of AttackWords; tells the server
+	virtual std::string NpcTradeMenu(bool IsBuying) = 0;                                                                 // as VipMenu; none where the builder has fixed all its entries
+	virtual std::string SetFightModes(std::string_view Attack, bool IsChasing, bool IsSecure, std::string_view Pvp) = 0; // Attack: of AttackWords; Pvp: of PvpWords, or empty for the one it is; tells the server
 	// Of a channel by its key. These answer as actions; only what goes to the server is one.
 	virtual std::string ShowChat(std::string_view Key) = 0;
 	virtual std::string MoveChat(std::string_view Key, int Index) = 0; // from 1; past the last: to the end

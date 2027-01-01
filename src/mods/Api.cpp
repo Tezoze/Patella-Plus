@@ -204,6 +204,8 @@ constexpr TViewField<TDetailsView> DetailsFields[] = {
 	{"monthKills", TType::Integer, false, nullptr, "How near your unjustified kills of 30 days are to the next skull, in percent.", PushMember<&TDetailsView::MonthKills>},
 	{"monthKillsLeft", TType::Integer, false, nullptr, "How many are left until then.", PushMember<&TDetailsView::MonthKillsLeft>},
 	{"skullDays", TType::Integer, false, nullptr, "For so many days you still have your red or black skull.", PushMember<&TDetailsView::SkullDays>},
+	{"canBoost", TType::Boolean, false, nullptr, "Whether the Store sells you more experience now.", PushMember<&TDetailsView::CanBoost>},
+	{"isBlessed", TType::Boolean, false, nullptr, "Whether you have the Adventurer's Blessing.", PushMember<&TDetailsView::IsBlessed>},
 };
 
 constexpr TViewField<TCooldownView> CooldownFields[] = {
@@ -222,6 +224,8 @@ constexpr TViewField<TFightModes> FightModesFields[] = {
 	{"attack", TType::Text, false, AttackWords, "How you fight.", PushMember<&TFightModes::Attack>},
 	{"isChasing", TType::Boolean, false, nullptr, "Whether you run after the creature that you attack.", PushMember<&TFightModes::IsChasing>},
 	{"isSecure", TType::Boolean, false, nullptr, "Whether you can't attack unmarked characters.", PushMember<&TFightModes::IsSecure>},
+	{"pvp", TType::Text, false, PvpWords, "Whom you may attack in secure mode; always dove unless game.has(\"pvpModes\").", PushMember<&TFightModes::Pvp>},
+	{"hasExpert", TType::Boolean, false, nullptr, "Whether the server lets you choose pvp.", PushMember<&TFightModes::HasExpert>},
 };
 
 constexpr TViewField<TCreatureView> CreatureFields[] = {
@@ -237,6 +241,8 @@ constexpr TViewField<TCreatureView> CreatureFields[] = {
 	{"shieldBlinks", TType::Boolean, false, nullptr, "Whether the client blinks its shield.", PushMember<&TCreatureView::ShieldBlinks>},
 	{"skullBlinks", TType::Boolean, false, nullptr, "Whether the client blinks its skull, which is about to go.", PushMember<&TCreatureView::SkullBlinks>},
 	{"emblem", TType::Integer, false, nullptr, "The number of its guild war emblem, 1 to 3; 0 for none.", PushMember<&TCreatureView::Emblem>},
+	{"summon", TType::Integer, false, nullptr, "1 for your own summoned creature, 2 for another's; 0 for none, and always before 10.98.", PushMember<&TCreatureView::Summon>},
+	{"hasHelpers", TType::Boolean, false, nullptr, "Whether five or more fight beside it, from 10.98 on.", PushMember<&TCreatureView::HasHelpers>},
 };
 
 constexpr TViewField<TContainerView> ContainerFields[] = {
@@ -862,7 +868,7 @@ std::string WareProblem(const TCallContext &Call)
 	return {};
 }
 
-int ActSetFightModes(TCallContext &Call) { return Done(Call, Call.Context.Game.SetFightModes(Call.Text(1), lua_toboolean(Call.L, 2) != 0, lua_toboolean(Call.L, 3) != 0)); }
+int ActSetFightModes(TCallContext &Call) { return Done(Call, Call.Context.Game.SetFightModes(Call.Text(1), lua_toboolean(Call.L, 2) != 0, lua_toboolean(Call.L, 3) != 0, lua_isnoneornil(Call.L, 4) ? std::string_view() : Call.Text(4))); }
 int ActLook(TCallContext &Call) { return Done(Call, Call.Context.Game.Look(Call.Position(1))); }
 int ActCrosshair(TCallContext &Call) { return Done(Call, Call.Context.Game.Crosshair(Call.Integer(1))); }
 int ActUse(TCallContext &Call) { return Done(Call, Call.Context.Game.UseItem(Call.Integer(1), "")); }
@@ -1579,7 +1585,7 @@ std::vector<TApiEntry> MakeTable()
 		ForModulesInGame(MakeAction("lookAtWare", {{"ware", Ware}}, "Looks at a ware of the NPC.", ActLookAtWare, nullptr, WareProblem)),
 		ForModulesInGame(MakeAction("buyWare", {{"ware", Ware}, {"amount", Integer}}, "Buys 1 to ware.maxBuy of a ware, with the player's options.", ActBuyWare, nullptr, WareProblem<&TWareView::MaxBuy>)),
 		ForModulesInGame(MakeAction("sellWare", {{"ware", Ware}, {"amount", Integer}}, "Sells 1 to ware.maxSell of a ware, with the player's options.", ActSellWare, nullptr, WareProblem<&TWareView::MaxSell>)),
-		ForModulesInGame(MakeAction("setFightModes", {{"attack", Text, false, AttackWords}, {"isChasing", Boolean}, {"isSecure", Boolean}}, "Sets how you fight and tells the server, also when nothing is another.", ActSetFightModes)),
+		ForModulesInGame(MakeAction("setFightModes", {{"attack", Text, false, AttackWords}, {"isChasing", Boolean}, {"isSecure", Boolean}, {"pvp", Text, Optional, PvpWords}}, "Sets how you fight and tells the server, also when nothing is another. Without pvp that stays.", ActSetFightModes)),
 		MakeAction("crosshair", {{"itemId", Integer}}, "Starts the crosshair with an item you have; you click the target.", ActCrosshair),
 		MakeAction("use", {{"itemId", Integer}}, "Uses an item you have. An error unless game.has(\"itemHotkeys\").", ActUse, "itemHotkeys"),
 		MakeAction("useOn", {{"itemId", Integer}, {"on", Text, false, "self target"}},
@@ -2266,8 +2272,8 @@ void RegisterApi(TMachine &Machine, TModContext *const *Running)
 	MakeView<ItemFields, 2>(L, "Item");
 	MakeView<SkillFields, 3>(L, "Skill");
 	MakeView<StateFields, 2>(L, "State");
-	MakeView<FightModesFields, 3>(L, "FightModes");
-	MakeView<DetailsFields, 19>(L, "Details");
+	MakeView<FightModesFields, 5>(L, "FightModes");
+	MakeView<DetailsFields, 21>(L, "Details");
 	MakeView<CooldownFields, 4>(L, "Cooldown");
 	MakeView<CreatureFields, 1>(L, "Creature");
 	MakeView<ContainerFields, 1>(L, "Container");
