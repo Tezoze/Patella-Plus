@@ -73,13 +73,13 @@ std::string ApplyServer(const std::string &Text)
 }
 
 // A build without skins has no look of its own, and no start without the files either.
-constexpr bool CanBeWithoutFiles = buildconfig::Enforce(buildconfig::OptionSkins, true);
+constexpr bool CanBeWithoutFiles() { return buildconfig::Enforce(buildconfig::OptionSkins, true); }
 
 // The files of the client's version (data/772, data/1098), or nothing where they are missing.
 void ReadGameFiles()
 {
 	const int Version = Preferences().GetClientVersion();
-	if (Preferences().FindGameFiles() || !CanBeWithoutFiles) {
+	if (Preferences().FindGameFiles() || !CanBeWithoutFiles()) {
 		try {
 			ObjectTypes().Load(buildconfig::DataFileName, Version);
 		} catch (...) {
@@ -129,7 +129,7 @@ public:
 	explicit TLoginModel(void (*ItsOpenURL)(const char *URL)) : TDialogModel("login"), OpenURL(ItsOpenURL)
 	{
 		for (const int Known : ClientVersions)
-			if (CanBeWithoutFiles || Known == CLIENT_VERSION_772 || Known == Preferences().GetClientVersion() || Preferences().HasGameFolder(Known)) Versions.push_back(Known);
+			if (CanBeWithoutFiles() || Known == CLIENT_VERSION_772 || Known == Preferences().GetClientVersion() || Preferences().HasGameFolder(Known)) Versions.push_back(Known);
 		const settings::TServerValues &Its = Preferences().GetServerValues();
 		if constexpr (IsServerShown) LoginSecrets().FillServer(Its.Port != 0 && !Its.Address.empty() ? std::format("{}:{}", Its.Address, Its.Port) : std::string(Its.Address));
 		Open = this;
