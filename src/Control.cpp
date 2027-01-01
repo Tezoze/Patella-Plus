@@ -59,6 +59,9 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <ranges>
+#include <string_view>
+#include <algorithm>
 #include "vulkan/DeviceSettings.h"
 #include "vulkan/DeviceChoice.h"
 
@@ -184,8 +187,17 @@ void patella::TGUI::Redraw(bool Force)
 	if (Tooltip != nullptr) {
 		int x, y;
 		Interaction.GetMouseOverTextPosition(&x, &y);
-		const int Width = Graphics().GetTextWidth(SkinProperties().TooltipFont.FontNumber, Tooltip) + SkinProperties().TooltipBorder * 2;
-		const int Height = Graphics().GetTextHeight(SkinProperties().TooltipFont.FontNumber, Tooltip) + SkinProperties().TooltipBorder * 2;
+		// Patella-Plus: 10.98's have several lines.
+		const int Font = SkinProperties().TooltipFont.FontNumber;
+		std::vector<std::string> Lines;
+		for (const auto Line : std::views::split(std::string_view(Tooltip), '\n'))
+			Lines.emplace_back(Line.begin(), Line.end());
+		int Width = 0;
+		for (const std::string &Line : Lines)
+			Width = (std::max)(Width, Graphics().GetTextWidth(Font, Line.c_str()));
+		Width += SkinProperties().TooltipBorder * 2;
+		const int LineHeight = Graphics().GetFontHeight(Font);
+		const int Height = Graphics().GetTextHeight(Font, Tooltip) + (static_cast<int>(Lines.size()) - 1) * LineHeight + SkinProperties().TooltipBorder * 2;
 		y -= Height;
 		const int MaxX = Interaction.GetWindowWidth() - Width - 1;
 		if (MaxX >= 1) {
@@ -214,8 +226,10 @@ void patella::TGUI::Redraw(bool Force)
 		const TRect Rect = {x, y, Width, Height};
 		GraphicsEngine().GetSurface()->FillRectangle(1, Rect, SkinProperties().TooltipBackground);
 		GraphicsEngine().GetSurface()->DrawFrame(1, Rect, 1, SkinProperties().TooltipFrame);
-		Graphics().PrintFormattedText(1, SkinProperties().TooltipBorder + x, SkinProperties().TooltipBorder + y,
-			SkinProperties().TooltipFont, Tooltip);
+		for (int LineY = SkinProperties().TooltipBorder + y; const std::string &Line : Lines) {
+			Graphics().PrintFormattedText(1, SkinProperties().TooltipBorder + x, LineY, SkinProperties().TooltipFont, Line.c_str());
+			LineY += LineHeight;
+		}
 	}
 	const bool HasTopBar = MainWindow != nullptr && Mods().HasTopBar(); // Patella-Plus: which shows both
 	if (ShowFPS || (Preferences().GetShowFramerate() && !HasTopBar)) {
@@ -225,7 +239,17 @@ void patella::TGUI::Redraw(bool Force)
 		// than 10 digits fills the 20 characters (no NUL), which the type would cut.
 		MsvcSnprintf(Text, 20, "DX9 %.02f fps", FPS);
 		const TRGBColor Color = {200, 200, 200};
-		Graphics().PrintText(1, 4, 4, FONT_BORDERED, Color, Text, 0);
+		int Left = 4;
+		// Patella-Plus: 10.98's sign of how long the way to the server is (Tibia.exe 10.98 FUN_0049b880).
+		if (HasFiles1098(Preferences().GetClientVersion()) && Session().GetConnectionState() == CONNECTION_IN_GAME) {
+			const int Way = GetPing();
+			const int Sign = Way < 0 || Way >= 500 ? SKIN_LAG_HEAVY : Way < 200 ? SKIN_LAG_LOW
+																				: SKIN_LAG_MEDIUM;
+			const TSkin &Its = Skins()[Sign];
+			DrawSkin(1, Left, 4, Its.width, Its.height, Sign, 0, 0);
+			Left += Its.width + 4;
+		}
+		Graphics().PrintText(1, Left, 4, FONT_BORDERED, Color, Text, 0);
 	}
 	// Patella-Plus: a new number each second, below the framerate where that is shown.
 	if (Preferences().GetShowPing() && MainWindow != nullptr && !HasTopBar) {

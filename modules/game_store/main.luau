@@ -1,9 +1,8 @@
 --!strict
 -- The Store of 10.98, where things are bought with Tibia Coins, with the gift of coins and their history; and the list of what premium
--- gives. The pictures of the products are on a website, which the client does not ask: they have none. The buttons are in the panel.
+-- gives. The pictures of the products are on a website, which the client does not ask: they have none. The buttons for them are the inventory's.
 
 local corelib = modules.require("corelib")
-local buttons: any = modules.require("game_buttons")
 
 type Category = { name: string, description: string, isBelow: boolean, state: number }
 type Offer = { id: string, name: string, description: string, price: number, usualPrice: number, state: number, refusal: string, parts: { string } }
@@ -313,16 +312,4 @@ for name in kinds do
 	dialogs.claim(name, function(asked)
 		ask(asked)
 	end)
-end
-
-if game.has("store") then
-	buttons.add({ id = "store", text = "Store", tooltip = "Open the Store", onClick = function()
-		client.run("store")
-	end })
-	buttons.add({ id = "store-inbox", text = "Inbox", tooltip = "Open the Store inbox", onClick = function()
-		client.run("storeInbox")
-	end })
-	buttons.add({ id = "premium", text = "Prem.", tooltip = "Gain access to all Premium features", onClick = function()
-		client.run("premium")
-	end })
 end

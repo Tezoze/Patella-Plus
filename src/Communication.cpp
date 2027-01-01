@@ -1211,7 +1211,8 @@ void patella::TCommunication::ReceiveGameLogin()
 		Creatures.SetSpeedLaw(Law[0], Law[1], Law[2]);
 		Session.SetRight(40, Network.GetByte());
 		static_cast<void>(Network.GetByte());
-		static_cast<void>(Network.GetByte());
+		HasExpertMode = Network.GetByte() != 0;
+		IsBlessed = false;
 		const std::unique_ptr<char[]> Store(Network.GetString());
 		static_cast<void>(Network.GetWord());
 		PvpMode = 0;
@@ -2402,7 +2403,7 @@ void patella::TCommunication::ReceiveFightModes()
 	static_cast<void>(Network.GetByte());
 	static_cast<void>(Network.GetByte());
 	static_cast<void>(Network.GetByte());
-	PvpMode = Network.GetByte(); // the other three are the player's own settings, which the client told the server
+	PvpMode = static_cast<uint8>((std::min)(static_cast<int>(Network.GetByte()), 3)); // the other three are the player's own settings, which the client told the server
 }
 
 // Patella-Plus: 10.98's packets that Control.cpp does not know, also those the client reads but does not show: false for a packet it does not know.
@@ -2415,7 +2416,7 @@ bool patella::TCommunication::ReceiveUnshown(int Type)
 	const auto SkipText = [this] { const std::unique_ptr<char[]> Text(Network.GetString()); };
 	switch (Type) {
 	case GAME_RECEIVE_GAMEMASTER_STATE: Skip(2); return true;
-	case GAME_RECEIVE_BLESSINGS: Skip(2); return true;
+	case GAME_RECEIVE_BLESSINGS: IsBlessed = (Network.GetWord() & 1) != 0; return true;
 	case GAME_RECEIVE_SWITCH_PRESET: Skip(4); return true;
 	case GAME_RECEIVE_PREMIUM_TRIGGER: Skip(Network.GetByte()); return true;
 	case GAME_RECEIVE_PLAYER_BASIC_DATA: ReceiveBasicData(); return true;
@@ -2540,9 +2541,9 @@ void patella::TCommunication::ReceivePlayerStats1098()
 	Details.BaseSpeed = Network.GetWord();
 	Details.Food = Network.GetWord();
 	Details.OfflineTraining = Network.GetWord();
+	const int Boost = Network.GetWord(); // the seconds left of the one from the Store
+	Details.CanBoost = Network.GetByte() != 0 && Boost == 0;
 	PlayerState.SetDetails(Details);
-	static_cast<void>(Network.GetWord()); // the store's boost, and whether it can be bought
-	static_cast<void>(Network.GetByte());
 	PlayerState.SetHealth(Health, MaxHealth);
 	PlayerState.SetCapacityHundredths(Capacity);
 	PlayerState.SetMana(Mana, MaxMana);

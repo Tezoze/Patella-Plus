@@ -10,7 +10,8 @@
 			<div class="line" data-for="line : lines" data-class-with-bar="line.hasBar" data-class-better="line.change == 'better'" data-class-worse="line.change == 'worse'" data-attr-tooltip="line.tooltip">
 				<div class="name" data-if="!line.isSeparator">{{line.name}}</div>
 				<div class="value" data-if="!line.isSeparator">{{line.value}}</div>
-				<div class="separator" data-if="line.isSeparator"/>
+				<div class="separator" data-if="line.isSeparator && !line.isBoost"/>
+				<button class="boost" data-if="line.isBoost" tooltip="Increase your experience gain with a temporary XP Boost!" data-event-click="boost()"/>
 				<div class="bar" data-if="line.hasBar">
 					<div class="fill" data-style-width="line.length + 'px'" data-style-background-color="line.color"/>
 				</div>

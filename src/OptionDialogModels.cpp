@@ -757,7 +757,9 @@ public:
 	std::string Answer(std::string_view Button, const TJson &Its) override
 	{
 		NotePage(Its);
-		if (Button == "help") {
+		// From 10.98 on the panel has no button for the help menu: the options have it.
+		const bool IsHelpMenu = Button == "help" && HasPvpMode(Preferences().GetClientVersion()) && Session().GetConnectionState() == CONNECTION_IN_GAME;
+		if (Button == "help" && !IsHelpMenu) {
 			Links.OpenURL(LastPage == "graphics" ? buildconfig::LinkGraphicsHelp : LastPage == "console" ? buildconfig::LinkConsoleHelp
 					: LastPage == "network"                                                              ? buildconfig::LinkNetworkHelp
 																										 : buildconfig::LinkOptionsHelp);
@@ -767,7 +769,7 @@ public:
 			Cancel();
 			return {};
 		}
-		const bool Picks = Button == "pick", IsOut = Button == "mods" || Button == "motd" || Button == "make-skin";
+		const bool Picks = Button == "pick", IsOut = Button == "mods" || Button == "motd" || Button == "make-skin" || IsHelpMenu;
 		if (!Picks && !IsOut && Button != "ok" && Button != "apply") return {};
 		if (Picks && !Hotkeys.CanPick(Its)) return {};
 		if (std::string Problem = Hotkeys.Problem(Its); !Problem.empty()) return Problem;
@@ -785,9 +787,10 @@ public:
 				Mods().MakeSkin();
 				Interaction().AddMessageFirst(MESSAGE_OPTIONS_DIALOG, 0, 0);
 			});
+			else if (IsHelpMenu) Interaction().AddMessage(MESSAGE_HELP_DIALOG, 0, 0);
 			else if (Button == "motd") Interaction().AddMessage(MESSAGE_MESSAGE_OF_THE_DAY, 0, 0);
 			else if (Preferences().GetModsAllowed()) Interaction().AddMessage(MESSAGE_MODS_DIALOG, 0, 0); // the classic client has none
-			if (Button != "make-skin") Interaction().AddMessage(MESSAGE_OPTIONS_DIALOG, 0, 0);
+			if (Button != "make-skin" && !IsHelpMenu) Interaction().AddMessage(MESSAGE_OPTIONS_DIALOG, 0, 0);
 		} else if (Button == "apply" && !IsOther) {
 			++Applied;
 			++Version;

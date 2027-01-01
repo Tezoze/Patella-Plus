@@ -1,0 +1,39 @@
+<rml>
+<head>
+	<title>Inventory</title>
+	<link type="text/rcss" href="inventory.rcss"/>
+</head>
+<body>
+	<div class="inventory small-panel" id="inventory" help="small-inventory">
+		<button class="size restore" tooltip="Maximise inventory" data-event-click="resize('large')"/>
+		<button class="size small-expert" tooltip="Toggle expert pvp settings" data-class-pressed="isExpert" data-class-off="!hasExpert" data-event-click="expert()">E</button>
+		<div class="blessing" data-if="isBlessed" data-attr-tooltip="blessingText"/>
+		<div class="drop" slot="any">
+			<div class="amount capacity"><div class="caption">Cap:</div><div class="value">{{capacity}}</div></div>
+			<div class="amount soul"><div class="caption">Soul:</div><div class="value">{{soul}}</div></div>
+			<div class="aim"/>
+		</div>
+		<div class="states small">
+			<div class="edge"/>
+			<div class="state" data-for="state : states" data-attr-tooltip="state.text" data-style-left="state.left + 'px'" data-style-top="state.top + 'px'"
+				data-style-decorator="state.picture"><div/></div>
+		</div>
+		<div class="combat small" help="small-combat">
+			<button class="offensive" data-attr-tooltip="attackTexts.offensive" data-class-pressed="attack == 'offensive'" data-event-click="fight('offensive')"/>
+			<button class="balanced" data-attr-tooltip="attackTexts.balanced" data-class-pressed="attack == 'balanced'" data-event-click="fight('balanced')"/>
+			<button class="defensive" data-attr-tooltip="attackTexts.defensive" data-class-pressed="attack == 'defensive'" data-event-click="fight('defensive')"/>
+			<button class="stand" tooltip="Stand while fighting" data-class-pressed="!isChasing" data-event-click="chase(false)"/>
+			<button class="chase" tooltip="Chase opponent" data-class-pressed="isChasing" data-event-click="chase(true)"/>
+			<button class="secure" data-attr-tooltip="secureText" data-class-pressed="!isSecure" data-event-click="secure()"/>
+			<div data-for="mode : modes">
+				<button data-attr-picture="mode.picture" data-attr-tooltip="mode.text" data-class-pressed="pvp == mode.name" data-style-left="mode.left + 'px'"
+					data-style-top="mode.top + 'px'" data-event-click="protect(mode.name)"/>
+			</div>
+			<div class="hint of-chase"/>
+			<button class="halt" tooltip="Stop current action (ESC)" data-event-click="stop()">Stop</button>
+		</div>
+		<button class="store" tooltip="Open the Store" data-event-click="run('store')"/>
+		<button class="store-inbox" tooltip="Open the Store inbox" data-event-click="run('storeInbox')"/>
+	</div>
+</body>
+</rml>

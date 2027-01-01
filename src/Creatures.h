@@ -294,6 +294,7 @@ struct TPlayerDetails {
 	int Food = 0;             // seconds
 	int OfflineTraining = 0;  // minutes
 	int ExperienceRate = 100; // percent
+	bool CanBoost = false;    // the Store sells more experience now
 	int BaseMagicLevel = 0;
 	std::array<int, SKILLS> BaseSkills{};
 	std::array<int, 6> Bonuses{}; // percent: critical hits, life leech and mana leech, each its chance and its amount

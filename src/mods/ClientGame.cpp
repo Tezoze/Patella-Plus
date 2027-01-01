@@ -236,6 +236,11 @@ TCreatureView CreatureView(const TCreature &Creature)
 	View.Skull = Marks.Skull;
 	View.SkullBlinks = Marks.SkullBlinks;
 	View.Emblem = Marks.Emblem;
+	if (HasFiles1098(::Preferences().GetClientVersion())) {
+		View.Summon = Creature.CreatureType == CREATURE_TYPE_OWN_SUMMON ? 1 : Creature.CreatureType == CREATURE_TYPE_OTHER_SUMMON ? 2
+																																  : 0;
+		View.HasHelpers = Creature.Helpers >= 5;
+	}
 	return View;
 }
 
@@ -406,6 +411,7 @@ public:
 		if (Feature == "reportOffence") return HasReportOffence(Client);
 		if (Feature == "details") return HasStats1098(Client);
 		if (Feature == "store") return HasStore(Client);
+		if (Feature == "pvpModes") return HasPvpMode(Client);
 		if (Feature == "cooldowns") return HasCooldowns(Client);
 		return Feature == "experienceBar" && HasExperienceBar(Client);
 	}
@@ -446,6 +452,8 @@ public:
 			View.Details.MonthKills = Kills.Percent[2];
 			View.Details.MonthKillsLeft = Kills.Left[2];
 			View.Details.SkullDays = Kills.SkullDays;
+			View.Details.CanBoost = Its.CanBoost;
+			View.Details.IsBlessed = ::Communication().IsBlessed;
 		}
 		if (HasCooldowns(Version()))
 			for (const std::int64_t Now = TPlayerState::CooldownClock(); const TCooldown &Its : State.GetCooldowns())
@@ -457,7 +465,8 @@ public:
 			if (const TObject &Object = *::Inventory().GetBodyObject(Slot); Object.Type != 0)
 				View.Equipment[static_cast<std::size_t>(Slot) - 1] = ItemView(Object);
 		View.States = PlayerStates();
-		View.FightModes = {std::string(Word(AttackWords, static_cast<std::size_t>(::Preferences().GetAttackMode() - ATTACK_OFFENSIVE))), ::Preferences().GetChaseMode() != CHASE_STAND, ::Preferences().GetSecureMode()};
+		View.FightModes = {std::string(Word(AttackWords, static_cast<std::size_t>(::Preferences().GetAttackMode() - ATTACK_OFFENSIVE))), ::Preferences().GetChaseMode() != CHASE_STAND, ::Preferences().GetSecureMode(),
+			std::string(Word(PvpWords, ::Communication().PvpMode)), ::Communication().HasExpertMode};
 		return View;
 	}
 
@@ -1003,12 +1012,14 @@ public:
 		return {};
 	}
 
-	std::string SetFightModes(std::string_view Attack, bool IsChasing, bool IsSecure) override
+	std::string SetFightModes(std::string_view Attack, bool IsChasing, bool IsSecure, std::string_view Pvp) override
 	{
 		if (const char *Reason = Obstacle()) return Reason;
+		if (!Pvp.empty() && Pvp != "dove" && !::Communication().HasExpertMode) return "the server has no expert mode";
 		::Preferences().SetAttackMode(ATTACK_OFFENSIVE + static_cast<int>(WordIndex(AttackWords, Attack).value_or(1)));
 		::Preferences().SetChaseMode(IsChasing ? CHASE_ON : CHASE_STAND);
 		::Preferences().SetSecureMode(IsSecure);
+		if (!Pvp.empty()) ::Communication().PvpMode = static_cast<uint8>(WordIndex(PvpWords, Pvp).value_or(0));
 		::Communication().SendFightModes();
 		return {};
 	}

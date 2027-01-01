@@ -25,6 +25,7 @@ type Line = {
 	color: string?,
 	least: (() -> number)?, -- the value without spells and equipment: another one has another colour
 	number: (() -> number)?, -- that is compared with it
+	isBoost: (() -> boolean)?, -- whether the separator is the button for more experience
 }
 
 -- ---- What the lines say ----
@@ -115,6 +116,10 @@ if hasDetails then
 		tooltip = function()
 			return `Your current XP gain rate amounts to {player.details().experienceRate}%.`
 		end,
+	})
+	add("details", {
+		name = "", value = function() return "" end,
+		isBoost = function() return player.details().canBoost end,
 	})
 else
 	add("level", level)
@@ -218,7 +223,7 @@ end
 
 -- ---- The page ----
 
-type Shown = { name: string, value: string, tooltip: string, isSeparator: boolean, hasBar: boolean, length: number, color: string, change: string }
+type Shown = { name: string, value: string, tooltip: string, isSeparator: boolean, hasBar: boolean, length: number, color: string, change: string, isBoost: boolean }
 
 local data = ui.data({ lines = {}, height = 0 })
 local shown: { Shown } = {} -- as the page has it
@@ -256,7 +261,7 @@ local function whatOf(line: Line): Shown
 		name = line.name, value = value, tooltip = tooltip, isSeparator = isSeparator, hasBar = isWithBar,
 		length = (textWidth - 2) * percent // 100,
 		color = if line.name == "Stamina" and percent < 25 then YELLOW else line.color or RED,
-		change = change,
+		change = change, isBoost = isKnown and line.isBoost ~= nil and line.isBoost(),
 	}
 end
 
@@ -368,7 +373,7 @@ local function open(place: Place?)
 	data.height = most
 	window = corelib.window({
 		id = NAME, title = "Skills", icon = "icon-skills",
-		file = "skills.rml", data = data,
+		file = "skills.rml", data = data, actions = { boost = function() client.run("store") end },
 		height = if place and place.height then place.height else most, minHeight = LEAST, maxHeight = most,
 		canFloat = options.get("floatingWindows"),
 	})

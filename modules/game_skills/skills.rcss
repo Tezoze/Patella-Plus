@@ -9,7 +9,9 @@
 .skills .name { left: 0; }
 .skills .value { right: 1px; }
 .skills .better .value { color: #44ad25; }
-.skills .worse .value { color: #ff9800; }
+.skills .worse .value { color: #ff9854; }
 .skills .separator { position: absolute; left: 0; top: 4px; right: 0; height: 1px; background-color: #b0b0b0; }
+.skills .boost, .skills .boost:active { position: absolute; left: 39px; top: -2px; width: 66px; height: 14px; padding: 0; decorator: skin(experience-boost); }
+.skills .boost:active:hover { decorator: skin(experience-boost-down); }
 .skills .bar { position: absolute; box-sizing: border-box; left: 0; top: 12px; right: 0; height: 5px; border: 1px #000000; }
 .skills .fill { height: 3px; }

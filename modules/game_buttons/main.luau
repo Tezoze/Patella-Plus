@@ -1,6 +1,6 @@
 --!strict
 -- The row of small buttons in the panel. The client's four are in the table below; other modules add more with add, which come under
--- them, four in a row; those of mods stand last. The page is buttons.rml.
+-- them, four in a row; those of mods stand last. From 10.98 on the client's are pictures, and there are more. The page is buttons.rml.
 
 local interface: any = modules.require("game_interface")
 
@@ -9,6 +9,13 @@ local HEIGHT = 26 -- of the row with one line of buttons
 local LINE = 23 -- what each more adds
 local TOP = 3
 local LEFT = { 8, 45, 82, 124 }
+-- 10.98's row, by the button's id: unjustified is that of its module.
+local PICTURES: { [string]: { left: number, picture: string } } = if game.has("store") then {
+	skills = { left = 8, picture = "skills" }, battle = { left = 30, picture = "battle" }, vip = { left = 52, picture = "vip" },
+	quests = { left = 74, picture = "quests" }, unjustified = { left = 96, picture = "kills" }, options = { left = 124, picture = "options" },
+	logout = { left = 146, picture = "leave" },
+} else {}
+local hasPictures = next(PICTURES) ~= nil
 
 type Button = { id: string, text: string, tooltip: string, isPressed: boolean, onClick: () -> () }
 
@@ -30,16 +37,32 @@ table.insert(buttons, {
 	id = "logout", text = "Logout", tooltip = "Leave the game (Ctrl+Q or Ctrl+L)", isPressed = false,
 	onClick = function() client.run("askLogout") end,
 })
+if hasPictures then
+	for id, tooltip in { quests = "Open quest log", options = "Open options" } do
+		table.insert(buttons, { id = id, text = "", tooltip = tooltip, isPressed = false, onClick = function() client.run(id) end })
+	end
+end
 
 -- ---- The row ----
 
-local data = ui.data({ buttons = {} })
+local data = ui.data({ buttons = {}, hasPictures = hasPictures })
 local row: { setHeight: (height: number) -> (), remove: () -> () }? = nil -- while the game is open
 
 local ofMods: { Button } = {} -- in this game
 
+-- How many stand four in a row.
+local function inLines(): number
+	local count = #buttons + #ofMods
+	for _, its in buttons do
+		if PICTURES[its.id] then
+			count -= 1
+		end
+	end
+	return count
+end
+
 local function height(): number
-	return HEIGHT + ((#buttons + #ofMods + 3) // 4 - 1) * LINE
+	return HEIGHT + ((inLines() + 3) // 4 - if hasPictures then 0 else 1) * LINE
 end
 
 local function askMods()
@@ -60,11 +83,16 @@ local function refresh()
 	end
 	local all, shown = table.clone(buttons), {}
 	table.move(ofMods, 1, #ofMods, #all + 1, all)
+	local place = if hasPictures then 4 else 0 -- the next one's, from 0 on
 	for index, its in all do
+		local own = PICTURES[its.id]
 		shown[index] = {
-			id = its.id, text = its.text, tooltip = its.tooltip, isPressed = its.isPressed,
-			isWide = its.id == "logout", left = LEFT[(index - 1) % 4 + 1], top = TOP + (index - 1) // 4 * LINE,
+			id = its.id, text = if own then "" else its.text, tooltip = its.tooltip, isPressed = its.isPressed, picture = if own then own.picture else "",
+			isWide = its.id == "logout" and not own, left = if own then own.left else LEFT[place % 4 + 1], top = if own then TOP else TOP + place // 4 * LINE,
 		}
+		if not own then
+			place += 1
+		end
 	end
 	data.buttons = shown
 	if row then

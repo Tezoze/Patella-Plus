@@ -188,4 +188,5 @@ textarea.corelib-field { padding: 1px 3px 3px 3px; }
 .corelib-list-foot { position: absolute; background-color: #404040; }
 .corelib-list > .rows { position: relative; box-sizing: border-box; min-height: 100%; padding: 0 2px 4px 2px; overflow: hidden; color: #b0b0b0; }
 .corelib-list > .rows > .lines { white-space: pre; line-height: 14px; }
+.corelib-list > .rows > .bar.dark { background-color: #585858; }
 .corelib-list > .rows > .bar { position: absolute; box-sizing: border-box; padding-left: 1px; overflow: hidden; background-color: #707070; color: #ffffff; white-space: pre; line-height: 12px; }
