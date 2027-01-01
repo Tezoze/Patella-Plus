@@ -1,5 +1,5 @@
-Patella-Modern, a modernized reconstruction of the Tibia 7.72 client. It also plays on servers of Tibia 7.40, 8.00, 8.60
-and 10.98: choose the version in the login window.
+Patella-Plus, a client for servers of Tibia 7.40, 7.72, 8.00, 8.60 and 10.98: choose the version in the login window. It is
+built on Patella-Modern, a modernized reconstruction of the Tibia 7.72 client.
 
 This package has no game data. For each version you play you need your own copy of its files Tibia.dat, Tibia.spr and
 Tibia.pic, and a server to connect to. They belong to CipSoft GmbH and are not distributed here. Each version has a

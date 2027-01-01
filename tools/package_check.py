@@ -729,14 +729,14 @@ def self_test():
 			path = os.path.join(folder, name)
 			with zipfile.ZipFile(path, "w") as z:
 				for entry, data in files.items():
-					z.writestr("Patella-Modern-dev-windows-x64/" + entry, data)
+					z.writestr("Patella-Plus-dev-windows-x64/" + entry, data)
 			return path
 
 		def tar_package(files, name):
 			path = os.path.join(folder, name)
 			with tarfile.open(path, "w:gz") as t:
 				for entry, data in files.items():
-					info = tarfile.TarInfo("Patella-Modern-dev-linux-x64/" + entry)
+					info = tarfile.TarInfo("Patella-Plus-dev-linux-x64/" + entry)
 					info.size = len(data)
 					t.addfile(info, io.BytesIO(data))
 			return path
@@ -776,7 +776,7 @@ def self_test():
 		expect("a file off the list fails", any("not on this package's list" in p for p in found))
 		found = problems(zip_package(windows_files(drop=["licenses/SDL3.txt"]), "nolicence.zip"))
 		expect("a missing licence fails", any("licenses/SDL3.txt: missing" in p for p in found))
-		stage = os.path.join(folder, "stage", "Patella-Modern-dev-windows-x64")
+		stage = os.path.join(folder, "stage", "Patella-Plus-dev-windows-x64")
 		for entry, data in windows_files().items():
 			path = os.path.join(stage, entry)
 			os.makedirs(os.path.dirname(path), exist_ok=True)
