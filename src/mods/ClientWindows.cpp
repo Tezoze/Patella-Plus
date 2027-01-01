@@ -498,9 +498,7 @@ public:
 			return true;
 		}
 		return Try([&] {
-			constexpr std::array Numbers{FONT_SMOOTH, FONT_SHARP, FONT_BORDERED, FONT_SMALL}; // in TPageFont's order
-			static_assert(Numbers.size() == ui::PageFonts);
-			const TFontInfo &Its = ::Graphics().FontInfo(Numbers[static_cast<std::size_t>(Font)]);
+			const TFontInfo &Its = ::Graphics().FontInfo(FontNumbers[static_cast<std::size_t>(Font)]);
 			Out.PerLine = Its.CharsPerLine;
 			Out.CellWidth = Its.CharWidth;
 			Out.CellHeight = Its.CharHeight;
@@ -549,6 +547,10 @@ public:
 			} else if (const auto Entry = std::ranges::find(SkinImages(), File.Name, &TSkinImage::File); Entry != SkinImages().end()) Problem = Add(*Entry, File, std::move(Its));
 			if (!Problem.empty()) Problems.push_back(std::format("images/{}.png: {}", File.Name, Problem));
 		}
+		for (std::size_t Index = 0; Index < Fonts.size(); ++Index)
+			::Graphics().SetPageFont(FontNumbers.at(Index), Fonts.at(Index).transform([](const ui::TLetters &Its) {
+				return TFontInfo{0, Its.PerLine, Its.CellWidth, Its.CellHeight, Its.Widths, Its.Heights, Its.Spacing, Its.Height, Its.LineHeight};
+			}));
 		return Problems;
 	}
 	// Over the client's picture 4, whose size Out has; first what the pages see of that.
@@ -806,6 +808,8 @@ private:
 			return true;
 		});
 	}
+
+	static constexpr std::array<int, ui::PageFonts> FontNumbers{FONT_SMOOTH, FONT_SHARP, FONT_BORDERED, FONT_SMALL}; // in TPageFont's order
 
 	int HintsTop = 0; // in what ClientSkins gave
 	TImageSet Images;

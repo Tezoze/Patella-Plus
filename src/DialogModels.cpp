@@ -15,6 +15,7 @@
 #include "ScreenWindow.h"
 #include "Status.h"
 #include "Talk.h"
+#include "graphics.h"
 #include "mods/ClientScreen.h"
 #include "mods/ClientWindows.h"
 #include "types/Cp1252.h"
@@ -90,6 +91,7 @@ const TList &ListOf(const TJson &Table, const std::string &Name)
 // The client's own layout says where they are; the pieces of it are its components.
 void AddParts(TTable &To, const char *Formatted, int Width, int MostHeight)
 {
+	const TPageMeasures Measures;
 	const auto Delete = [](TFormattedText *Its) { DeleteComponent(Its); };
 	const std::unique_ptr<TFormattedText, decltype(Delete)> Laid(new TFormattedText(Formatted), Delete);
 	Laid->SetSize(Width, MostHeight);
@@ -122,6 +124,19 @@ void AddParts(TTable &To, const char *Formatted, int Width, int MostHeight)
 	To.insert_or_assign("parts", TJson{std::move(Parts)});
 	To.insert_or_assign("width", Number(Right));
 	To.insert_or_assign("height", Number(Bottom));
+}
+
+void AddMessageParts(TTable &To, const char *Formatted)
+{
+	constexpr int Step = 20, Widest = 600, Unlimited = 10000;
+	int Width = SkinProperties().FormattedMessageWidth;
+	const int MostHeight = SkinProperties().FormattedMessageHeight;
+	for (; Graphics().HasPageFont() && Width < Widest; Width += Step) {
+		TTable Its;
+		AddParts(Its, Formatted, Width, Unlimited);
+		if (NumberOf({Its}, "height", 0) <= MostHeight) break;
+	}
+	AddParts(To, Formatted, Width, MostHeight);
 }
 
 void Close() { Interaction().SetActionState(ACTIONSTATE_NONE); }
@@ -329,9 +344,15 @@ private:
 	int MouseX, MouseY;
 };
 
+THelpBubble *NewBubble()
+{
+	const TPageMeasures Measures;
+	return new THelpBubble(Help().GetCurrentText());
+}
+
 class THelpModel final : public TWindowModel<THelpBubble> {
 public:
-	THelpModel() : TWindowModel(HelpKind, new THelpBubble(Help().GetCurrentText()))
+	THelpModel() : TWindowModel(HelpKind, NewBubble())
 	{
 		const TRect Margins = SkinProperties().HelpBubbleTextMargins;
 		AddParts(Fields, Help().GetCurrentText(), Its->Width - Margins.x + Margins.width, SkinProperties().HelpBubbleMaximumHeight);
@@ -579,7 +600,7 @@ TDialogModelOwner MessageModel(const char *Caption, const char *Text) { return P
 TDialogModelOwner FormattedModel(const char *Caption, const char *Text)
 {
 	TTable Its{{"title", model::Text(Caption)}};
-	AddParts(Its, Text, SkinProperties().FormattedMessageWidth, SkinProperties().FormattedMessageHeight);
+	AddMessageParts(Its, Text);
 	return Plain("formatted", std::move(Its), {{"ok", Close}}, "ok");
 }
 
@@ -685,7 +706,7 @@ TDialogModelOwner HintsModel() { return std::make_unique<THintsModel>(); }
 TDialogModelOwner TutorialHintModel(int Hint)
 {
 	TTable Its{{"title", Text("Tutorial Hint")}};
-	AddParts(Its, THelp::GetTutorialHintText(Hint), SkinProperties().FormattedMessageWidth, SkinProperties().FormattedMessageHeight);
+	AddMessageParts(Its, THelp::GetTutorialHintText(Hint));
 	return Plain("tutorial-hint", std::move(Its), {{"cancel", [Hint] { EndTutorialHint(Hint); }}}, "cancel");
 }
 

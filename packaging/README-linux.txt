@@ -17,6 +17,9 @@ The client looks for the data folder, in this order:
   4. the DataFolder key of a Patella.ini (the working folder's, then the program's)
 Patella.ini, the settings file, is written next to the data files.
 
+Servers have to use the usual Open Tibia RSA key. For one with a key of its own, put RsaModulus=<the number> into
+Patella.ini.
+
 Linux: run bin/Patella from the folder with your data files, or start it with --data <folder>; or the same with the
 AppImage (the AppImage needs FUSE and bash, or run it with --appimage-extract-and-run). --xdg-config keeps Patella.ini in
 $XDG_CONFIG_HOME/patella instead.

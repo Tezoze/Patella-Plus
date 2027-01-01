@@ -17,6 +17,9 @@ The client looks for the data folder, in this order:
   4. the DataFolder key of a Patella.ini (the working folder's, then the program's)
 Patella.ini, the settings file, is written next to the data files.
 
+Servers have to use the usual Open Tibia RSA key. For one with a key of its own, put RsaModulus=<the number> into
+Patella.ini.
+
 Windows: run Patella.exe. Put your data files, or the folder data with them, next to it, or start it with --data <folder>.
 
 You need a Vulkan 1.3 driver and the Vulkan loader (vulkan-1.dll), which every GPU driver with Vulkan support installs.
