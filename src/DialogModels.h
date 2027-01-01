@@ -155,6 +155,7 @@ constexpr const char *NoValues = "This window gave no values.";
 // Where each piece of a text with the client's tokens stands, for a width: "parts", "width" and "height". What is below MostHeight is
 // left out.
 void AddParts(TTable &To, const char *Formatted, int Width, int MostHeight);
+void AddMessageParts(TTable &To, const char *Formatted); // for a window of its own, which gets wider where a skin's larger letters need it
 
 void Close();                             // the dialog that is open
 void Later(std::function<void()> Does);   // another screen, another device: DoLater

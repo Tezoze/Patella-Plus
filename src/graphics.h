@@ -17,10 +17,13 @@
 #include "compat/span.h"
 #include "types/FixedString.h"
 #include "types/GraphicsTypes.h" // IWYU pragma: export (TRect, TRGBColor, TFont)
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 struct TObject; // Objects.h, passed to DrawObject
@@ -170,6 +173,17 @@ public:
 	bool ReadSprite(int SpriteNumber, std::span<std::uint32_t, 1024> Pixels);
 	bool ReadPicture(int PictureNumber, std::vector<std::uint32_t> &Pixels, int &Width, int &Height);
 	[[nodiscard]] const TFontInfo &FontInfo(int FontNumber) const { return Fonts[FontNumber - 1]; }
+	// Patella-Plus: the measures of a skin's letters, which only the pages draw; without a value they have the client's.
+	void SetPageFont(int FontNumber, std::optional<TFontInfo> Its) { PageFonts.at(static_cast<std::size_t>(FontNumber) - 1) = std::move(Its); }
+	[[nodiscard]] bool HasPageFont() const
+	{
+		return std::ranges::any_of(PageFonts, [](const auto &Its) { return Its.has_value(); });
+	}
+	void SwapPageFonts() // TPageMeasures
+	{
+		for (std::size_t Index = 0; Index < PageFonts.size(); ++Index)
+			if (PageFonts[Index]) std::swap(Fonts[Index], *PageFonts[Index]);
+	}
 
 	// The video cache.
 	void TouchVideoItem(int Position);
@@ -262,6 +276,7 @@ private:
 	std::unique_ptr<TSprite[]> Sprites{};
 	std::unique_ptr<TPicture[]> Pictures{};
 	std::unique_ptr<TFontInfo[]> Fonts{};
+	std::array<std::optional<TFontInfo>, 4> PageFonts{};
 	unsigned FileGeneration{1};
 	std::vector<std::uint32_t> SkinPixels; // as wide as the picture
 	int SkinPictureNumber{};
@@ -271,3 +286,16 @@ private:
 
 // The one client's graphics (Client.cpp).
 patella::TGraphics &Graphics();
+
+namespace patella {
+
+// Patella-Plus: while there is one, and only one, texts are measured as the pages draw them. Nothing is drawn meanwhile.
+class TPageMeasures {
+public:
+	TPageMeasures() { ::Graphics().SwapPageFonts(); }
+	~TPageMeasures() { ::Graphics().SwapPageFonts(); }
+	TPageMeasures(const TPageMeasures &) = delete;
+	TPageMeasures &operator=(const TPageMeasures &) = delete;
+};
+
+} // namespace patella
